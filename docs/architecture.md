@@ -169,6 +169,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   běží, bez zvuku; F1 i 9V UNREG v pořádku (proud omezí C45), C66, kolektor
   Q5 i pin 28 SID mají 0 V. Typická závada stárnoucích elektrolytů, ne jedna
   konkrétní zdokumentovaná oprava.
+- Případ 008: zkrat uvnitř CIA U1 (VCC–GND) → zdroj na limitu 1,5 A, +5 V
+  spadne na ~2 V, LED sotva svítí, žádný signál; U1 pálí, ostatní čipy
+  studené. Typický druh závady, ne jedna konkrétní oprava.
 - Kondenzátory (druh `capacitor`, piny `+`/`-`, parametry `uf`, `v_rated`):
   C63 (filtr 9V UNREG), C45 (čerpací) a C66 (zásobník) nábojové pumpy, C43
   (reset, parametr `pullup_ohms` = RP3). Závady `dried` (zbývá `remaining`
@@ -230,8 +233,18 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    odporové sítě. Každý signálový pin čipu má přechod od GND (~0,55 V
    s červenou na GND). Měření mezi dvěma body: černý hrot je na GND, tlačítkem
    „Black → this pin“ se připne na vybraný pin; Ω a Diode pak měří mezi
-   vybraným pinem (červený) a černým hrotem. Dál: stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
-   řešení stejnosměrného obvodu napájení.
+   vybraným pinem (červený) a černým hrotem.
+   Proudy a teploty (`sim/load.rs`): odporový model zátěže. Čip = odpor
+   `nominal / i_ma` od napájecího pinu k GND (`i_ma`, u SID `i9_ma` pro
+   +9 V; odhady, celkem ~0,5 A na +5 V), zkratovaný díl = jeho odpor pro
+   ohmmetr (čip se závadou `short` = 1,5 Ω VCC–GND). Zdroj (PSU) má
+   `r_int_ohms` a `i_limit_a` (1,5 A): nad limitem větev +5 V spadne na
+   napětí, při kterém zátěž bere právě limit. Výkon dílu = U·I (u průchozího
+   tranzistoru Q5 navíc úbytek C–E krát proud větve), teplota = 25 °C +
+   P·θja (odhad podle pouzdra, přepsatelné `theta_ja`). Ampérmetr „A“ jen
+   v sérii s přívodem zdroje (PSU pin +5 V); „Touch“ = zkouška prstem
+   (studený / vlažný / teplý / horký / nejde udržet). Dál: zvlnění a proudy
+   větve 9 V AC, ověřit odběry čipů proti datasheetům.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý
    monitor/BASIC v našem KERNALu; časování po cyklech (VIC-II krade cykly);

@@ -1,0 +1,19 @@
+id = "008_shorted_cia"
+board = "250469"
+title = "Dead, power light barely glows"
+customer = "It just died. The red light is very faint now and the TV shows nothing at all, not even a black screen. The power supply is a new one."
+faults = [ { kind = "short", component = "U1" } ]
+background = """
+CIA #1 (U1) has failed with an internal short from VCC (pin 20) to GND.
+The brick holds 5 V at the normal ~0.5 A, but the short asks for several
+amps: the brick hits its 1.5 A limit and the +5 V rail folds down to about
+2 V. Nothing on the board runs, the power LED is faint, and U1 is too hot
+to touch while the other chips stay cold. Power off, +5 V to GND measures
+about 1.5 ohm; with U1 lifted the short is gone. The finger test (or an
+ammeter in the +5 V lead of the brick) leads to the culprit fastest.
+Based on a typical failure mode (shorted chip loading the 5 V rail), not
+on one documented repair.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-left-corrected2.gif (U1 6526 VCC pin 20, +5V rail)",
+]

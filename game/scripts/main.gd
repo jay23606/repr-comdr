@@ -388,7 +388,7 @@ func _build_ui() -> void:
 	to_gnd.pressed.connect(_set_black_gnd)
 	black_row.add_child(to_gnd)
 	_show_black()
-	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"], ["Diode", "diode", "measure"], ["Logic probe", "logic", "probe"]]:
+	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"], ["Diode", "diode", "measure"], ["A", "amp", "measure"], ["Touch", "touch", "measure"], ["Logic probe", "logic", "probe"]]:
 		var b := Button.new()
 		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
 		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
@@ -818,12 +818,33 @@ func _measure(tool: String) -> void:
 					_black_name(), selected, pin, _diode_text(d[0]), _black_name(), _diode_text(d[1])]
 		"logic":
 			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
+		"amp":
+			var a: float = bench.measure_current(selected, pin)
+			if is_nan(a):
+				ui.reading.text = "The ammeter goes in series with a supply lead: select PSU and its +5 V pin."
+				return
+			r = "%s pin %d: %.3f A DC" % [selected, pin, a]
+		"touch":
+			r = "%s feels %s" % [selected, _feel(bench.touch(selected))]
 	ui.reading.text = r
 	var state := "on" if bench.is_powered() else "off"
 	readings.push_front("%s  (power %s)" % [r, state])
 	readings.resize(mini(readings.size(), 6))
 	ui.history.text = "\n".join(readings.slice(1))
 	_refresh()
+
+
+# A fingertip on the part: no number, just how it feels.
+func _feel(celsius: float) -> String:
+	if celsius < 32.0:
+		return "cold"
+	if celsius < 45.0:
+		return "lukewarm"
+	if celsius < 60.0:
+		return "warm"
+	if celsius < 75.0:
+		return "hot"
+	return "too hot to touch: you pull your finger back"
 
 
 var black_part := ""  # "" = black probe on GND

@@ -10,7 +10,9 @@ pub enum Fault {
     /// Open circuit through the part (blown fuse, cracked trace inside a part).
     Open { component: String },
     /// Short circuit through the part: a diode conducting both ways, a
-    /// transistor shorted collector to emitter.
+    /// transistor shorted collector to emitter. On a chip: an internal
+    /// short from its supply pin to GND that loads the rail down and heats
+    /// the chip (see `sim/load.rs`).
     Short { component: String },
     /// Power supply delivers this voltage on its +5 V DC output (the classic
     /// failing C64 brick that kills chips).

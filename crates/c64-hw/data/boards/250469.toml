@@ -16,6 +16,11 @@
 # 371 x 126 mm from the same photo, to confirm with a ruler. Parts not
 # visible on the photo (and off-board PSU) keep placeholder positions.
 #
+# Supply current: chip param `i_ma` = typical draw from its +5 V pin
+# (`i9_ma`: SID from +9 V), in mA. ESTIMATES for the HMOS/LS parts of a C64C
+# (data-sheet typicals where known, maxima are higher); together about
+# 0.5 A on +5 V. To refine against data sheets and bench measurements.
+#
 # Sockets: on the same photo every chip is soldered straight into the board,
 # so no part has `socketed = true`. The player can fit sockets at the bench.
 #
@@ -80,6 +85,9 @@ designator = "PSU"
 part = "External power supply (9 V AC + 5 V DC)"
 kind = "power_supply"
 off_board = true
+# Brick rating 5 V DC 1.5 A (label of the original 251053 brick); internal
+# resistance an estimate. Above the limit the +5 V output folds down.
+params = { r_int_ohms = 0.02, i_limit_a = 1.5 }
 pos_mm = [385.0, 30.0]
 size_mm = [50.0, 80.0]
 sources = ["rr", "sch"]
@@ -307,6 +315,7 @@ pins = [
 designator = "U6"
 part = "MOS 8500 CPU (6510 compatible)"
 kind = "cpu"
+params = { i_ma = 40.0 }
 pos_mm = [81.0, 24.3]
 size_mm = [16.2, 58.8]
 verified = true
@@ -353,6 +362,7 @@ pins = [
 designator = "U8"
 part = "MOS 252535-01 Super PLA (64-pin; Rev A boards: 251715-01)"
 kind = "pla"
+params = { i_ma = 60.0 }
 pos_mm = [118.0, 56.9]
 size_mm = [20.8, 63.4]
 verified = true
@@ -382,6 +392,7 @@ pins = [
 designator = "U4"
 part = "251913-01 BASIC+KERNAL ROM (23128)"
 kind = "rom_kernal"
+params = { i_ma = 40.0 }
 pos_mm = [44.7, 67.2]
 size_mm = [17.5, 40.1]
 verified = true
@@ -404,6 +415,7 @@ pins = [
 designator = "U5"
 part = "901225-01 Character ROM (2332)"
 kind = "rom_char"
+params = { i_ma = 40.0 }
 pos_mm = [24.7, 72.8]
 size_mm = [18.0, 34.5]
 verified = true
@@ -426,6 +438,7 @@ pins = [
 designator = "U7"
 part = "MOS 8565 VIC-II (PAL, 5 V only; NTSC: 8562)"
 kind = "vic"
+params = { i_ma = 100.0 }
 pos_mm = [161.7, 54.7]
 size_mm = [16.3, 52.6]
 verified = true
@@ -451,6 +464,7 @@ pins = []
 designator = "U9"
 part = "MOS 8580 SID (9 V VDD)"
 kind = "sid"
+params = { i_ma = 25.0, i9_ma = 10.0 }
 pos_mm = [216.3, 79.9]
 size_mm = [15.8, 39.6]
 verified = true
@@ -466,6 +480,7 @@ pins = [
 designator = "U1"
 part = "MOS 6526 CIA #1 (keyboard/joystick)"
 kind = "cia"
+params = { i_ma = 60.0 }
 pos_mm = [250.5, 62.5]
 size_mm = [15.8, 55.0]
 verified = true
@@ -481,6 +496,7 @@ pins = [
 designator = "U2"
 part = "MOS 6526 CIA #2 (serial/user port)"
 kind = "cia"
+params = { i_ma = 60.0 }
 pos_mm = [3.0, 50.4]
 size_mm = [18.3, 56.9]
 verified = true
@@ -498,6 +514,7 @@ pins = [
 designator = "U10"
 part = "41464 DRAM 64Kx4 (D0-D3)"
 kind = "dram"
+params = { i_ma = 25.0 }
 pos_mm = [83.0, 92.4]
 size_mm = [10.0, 24.3]
 verified = true
@@ -517,6 +534,7 @@ pins = [
 designator = "U11"
 part = "41464 DRAM 64Kx4 (D4-D7)"
 kind = "dram"
+params = { i_ma = 25.0 }
 pos_mm = [98.0, 92.4]
 size_mm = [9.2, 24.3]
 verified = true
@@ -546,6 +564,7 @@ pins = [
 designator = "U3"
 part = "74LS08 quad 2-input AND (AEC/RDY, PHI0 gating)"
 kind = "logic"
+params = { i_ma = 4.0 }
 pos_mm = [110.9, 18.9]
 size_mm = [10.0, 19.0]
 verified = true
@@ -559,6 +578,7 @@ pins = [
 designator = "U22"
 part = "7406 hex inverter, open collector (reset driver, serial bus)"
 kind = "logic"
+params = { i_ma = 30.0 }
 pos_mm = [131.1, 18.9]
 size_mm = [10.0, 19.0]
 verified = true
@@ -576,6 +596,7 @@ pins = [
 designator = "U21"
 part = "4066 quad analog switch"
 kind = "logic"
+params = { i_ma = 0.1 }
 pos_mm = [152.2, 18.9]
 size_mm = [10.0, 19.0]
 sources = ["sm"]
@@ -588,6 +609,7 @@ pins = [
 designator = "U18"
 part = "4066 quad analog switch (paddle POT X/Y select)"
 kind = "logic"
+params = { i_ma = 0.1 }
 pos_mm = [266.4, 60.1]
 size_mm = [9.0, 19.0]
 verified = true
@@ -618,6 +640,7 @@ pins = [
 designator = "U23"
 part = "74LS14 hex Schmitt inverter (power-on reset, TOD 50/60 Hz)"
 kind = "logic"
+params = { i_ma = 10.0 }
 pos_mm = [30.9, 40.0]
 size_mm = [10.0, 19.0]
 verified = true

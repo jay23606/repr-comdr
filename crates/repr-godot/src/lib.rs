@@ -215,6 +215,38 @@ impl RepairBench {
         r.unwrap_or(f64::NAN)
     }
 
+    /// DC amps through a supply lead (ammeter in series at the power
+    /// socket), or NAN where the meter cannot go in series.
+    #[func]
+    fn measure_current(&mut self, designator: GString, pin: i64) -> f64 {
+        let r = self.with_pin(&designator, pin, |s, d, p| {
+            s.measure_current(d, p).map(f64::from)
+        });
+        if r.is_some() {
+            self.charge(
+                format!("Current {designator} pin {pin}"),
+                effort::COST_MEASURE,
+            );
+        }
+        r.unwrap_or(f64::NAN)
+    }
+
+    /// Touch a part with a finger: its body temperature in °C (the UI turns
+    /// it into cold / warm / hot), NAN for an unknown part.
+    #[func]
+    fn touch(&mut self, designator: GString) -> f64 {
+        let Some(s) = self.sim.as_ref() else {
+            return f64::NAN;
+        };
+        let d = designator.to_string();
+        if s.board().component(&d).is_none() {
+            return f64::NAN;
+        }
+        let t = f64::from(s.part_temperature_c(&d));
+        self.charge(format!("Touch {designator}"), effort::COST_MEASURE);
+        t
+    }
+
     /// Ohms from a pin to GND with the power off: INF for an open circuit
     /// ("OL"), NAN if the pin is not modelled or the board is powered.
     #[func]

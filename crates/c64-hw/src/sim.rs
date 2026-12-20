@@ -21,6 +21,9 @@ use crate::fault::{Fault, PinLevel};
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 use crate::network::{self, Element, Junction, Network};
 
+mod load;
+pub use load::{AMBIENT_C, PartLoad};
+
 /// What a logic probe shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogicLevel {
@@ -85,6 +88,9 @@ pub enum MeasureError {
     /// Ohmmeter on a live board: the reading would be meaningless and a
     /// real meter can be damaged.
     Powered,
+    /// The ammeter goes in series only with a supply lead (break-out cable
+    /// at the power socket), not into a trace on the board.
+    NotInSeries(String, u8),
 }
 
 impl std::fmt::Display for MeasureError {
@@ -94,6 +100,12 @@ impl std::fmt::Display for MeasureError {
             MeasureError::NoSuchPin(d, p) => write!(f, "{d} has no modelled pin {p}"),
             MeasureError::Removed(d) => write!(f, "{d} is out of the board"),
             MeasureError::Powered => write!(f, "switch the power off before measuring resistance"),
+            MeasureError::NotInSeries(d, p) => {
+                write!(
+                    f,
+                    "{d} pin {p}: current is measured in series with the supply lead only"
+                )
+            }
         }
     }
 }
@@ -635,7 +647,10 @@ impl Simulation {
                 };
                 let volts = match (dead, net.kind, over) {
                     (true, _, _) | (_, NetKind::Gnd | NetKind::Logic, _) => 0.0,
-                    (false, NetKind::Dc, Some(o)) => o,
+                    (false, NetKind::Dc, Some(o)) => self.loaded_supply_volts(psu, &net.name, o),
+                    (false, NetKind::Dc, None) => {
+                        self.loaded_supply_volts(psu, &net.name, net.typical())
+                    }
                     (false, _, _) => net.typical(),
                 };
                 v.insert(net.name.clone(), volts);
@@ -1217,10 +1232,33 @@ impl Simulation {
                         }
                         _ => None,
                     });
+                    // Electrolytics have pins `+`/`-`, ceramics `1`/`2`.
+                    let (a, b) = if c.pin_named("+").is_some() {
+                        ("+", "-")
+                    } else {
+                        ("1", "2")
+                    };
                     match (short, leak) {
-                        (true, _) => add("+", "-", SHORT_OHMS),
-                        (false, Some(r)) => add("+", "-", r),
+                        (true, _) => add(a, b, SHORT_OHMS),
+                        (false, Some(r)) => add(a, b, r),
                         _ => {}
+                    }
+                }
+                // A chip failed short: its lowest supply rail to GND.
+                k if short && is_chip(k) => {
+                    let gnd = c.pins.iter().find(|p| {
+                        self.board
+                            .net(&p.net)
+                            .is_some_and(|n| n.kind == NetKind::Gnd)
+                    });
+                    let vcc = c
+                        .pins
+                        .iter()
+                        .filter_map(|p| self.board.net(&p.net).map(|n| (p, n)))
+                        .filter(|(_, n)| n.kind == NetKind::Dc)
+                        .min_by(|a, b| a.1.nominal.total_cmp(&b.1.nominal));
+                    if let (Some(g), Some((p, _))) = (gnd, vcc) {
+                        add(&p.name, &g.name, CHIP_SHORT_OHMS);
                     }
                 }
                 ComponentKind::Zener if short => add("A", "K", SHORT_OHMS),
@@ -1404,6 +1442,9 @@ fn is_chip(kind: ComponentKind) -> bool {
 const RECTIFIER_VF: f32 = 0.52;
 /// A part that has failed short.
 const SHORT_OHMS: f32 = 0.3;
+/// A chip failed short inside, supply to GND: lower than the rest of the
+/// board together, enough to fold the brick down and cook the chip.
+const CHIP_SHORT_OHMS: f32 = 1.5;
 
 /// Bit number of a data net: D0-D7 (CPU bus), D8-D11 (VIC-II colour).
 fn data_bit(net: &str) -> Option<u8> {
@@ -1547,7 +1588,8 @@ mod tests {
     fn healthy_machine_boots() {
         let s = sim(vec![]);
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
-        assert!((s.measure_dc("U6", 6).unwrap() - 5.05).abs() < 1e-3);
+        // 5.05 V brick less the drop over its internal resistance at ~0.5 A.
+        assert!((s.measure_dc("U6", 6).unwrap() - 5.04).abs() < 0.01);
         assert!((s.measure_dc("U9", 28).unwrap() - 9.0).abs() < 0.05);
         assert_eq!(s.probe_logic("U6", 39).unwrap(), LogicLevel::Pulsing);
         assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Pulsing);
