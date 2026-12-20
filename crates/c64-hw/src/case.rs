@@ -46,6 +46,7 @@ impl Case {
 pub fn evaluate(sim: &Simulation) -> CaseOutcome {
     let mut probe = Simulation::new(sim.board().clone(), sim.faults().to_vec());
     probe.set_power(true);
+    probe.settle();
     let sym = probe.symptoms();
     match (sym == Symptoms::HEALTHY, probe.faults().is_empty()) {
         (true, true) => CaseOutcome::Fixed,

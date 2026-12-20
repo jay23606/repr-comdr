@@ -40,6 +40,7 @@ var ui := {}
 
 var _noise_t := 0.0
 var _emu_t := 0.0
+var _tv_judge_t := 0.0
 var tv_texture: ImageTexture
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
@@ -825,22 +826,17 @@ func _refresh() -> void:
 	var m: StandardMaterial3D = tv_screen.material_override
 	tv_label.text = ""
 	m.albedo_texture = null
+	if bench.is_running():
+		# The picture comes from the emulated VIC-II; `screen` only judges it.
+		m.albedo_color = Color.WHITE
+		_update_tv_picture()
+		m.albedo_texture = tv_texture
+		return
 	match screen:
-		"emulated":
-			m.albedo_color = Color.WHITE
-			_update_tv_picture()
-			m.albedo_texture = tv_texture
 		"off":
 			m.albedo_color = Color(0.05, 0.06, 0.05)
 		"black":
 			m.albedo_color = Color.BLACK
-		"ready":
-			m.albedo_color = Color("3e31a2")
-			tv_label.text = "    **** COMMODORE 64 BASIC V2 ****\n\n 64K RAM SYSTEM  38911 BASIC BYTES FREE\n\nREADY.\n█"
-			tv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		"garbage":
-			m.albedo_color = Color("3e31a2")
-			tv_label.text = "@#%&*!?▒▓░@#%&\n*!?▒▓░@#%&*!?▒\n▓░@#%&*!?▒▓░@#"
 		"no_signal":
 			m.albedo_color = Color(0.5, 0.5, 0.5)
 
@@ -881,7 +877,7 @@ func _update_tv_picture() -> void:
 
 
 func _process(delta: float) -> void:
-	if bench and bench.screen() == "emulated":
+	if bench and bench.is_running():
 		# Run the 6510 in real time, at most a few frames per redraw.
 		_emu_t += delta
 		var n := 0
@@ -893,6 +889,10 @@ func _process(delta: float) -> void:
 		if n > 0:
 			_update_tv_picture()
 			tv_screen.material_override.albedo_texture = tv_texture
+			_tv_judge_t += n * EMU_FRAME
+			if _tv_judge_t > 0.5:  # what the TV shows changes as it boots
+				_tv_judge_t = 0.0
+				ui.sym_tv.text = bench.screen().replace("_", " ")
 	if bench and bench.screen() == "no_signal":
 		_noise_t += delta
 		if _noise_t > 0.05:

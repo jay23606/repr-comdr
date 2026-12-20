@@ -26,6 +26,8 @@ chargen*
 characters*.bin
 dos1541*
 1541*.bin
+# Our own MIT firmware sources (not Commodore images) are allowed:
+!crates/c64-hw/rom/*.s
 # --- Third-party media images: never commit; own test files can be whitelisted with !path ---
 *.d64
 *.d71

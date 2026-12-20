@@ -40,7 +40,10 @@ func _initialize() -> void:
 	b.set_power(false)
 	check(b.replace("U8") == "", "replace U8 powered off")
 	b.set_power(true)
-	check(b.screen() == "ready", "READY after replacing PLA")
+	check(b.is_running(), "the 6510 runs our KERNAL")
+	b.boot()
+	check(b.screen() == "ready", "READY after replacing PLA: " + b.screen())
+	check(b.probe_logic("U4", 22) == "pulsing", "KERNAL /CS pulses while the KERNAL runs")
 	check(b.evaluate() == "fixed", "case evaluates as fixed")
 
 	var e: Dictionary = b.effort()
@@ -57,8 +60,14 @@ func _initialize() -> void:
 	b.hand_back()
 	check(not b.effort().closed and b.effort().spent > 1, "unfixed hand back costs extra")
 
+	b.load_case("004_char_rom")
+	b.set_power(true)
+	b.boot()
+	check(b.screen() == "garbage", "dead character ROM garbles the screen: " + b.screen())
+
 	b.load_case("002_blown_fuse")
 	b.set_power(true)
+	b.boot()
 	check(b.screen() == "ready" and b.audio() == "silent", "blown fuse: picture ok, no sound")
 
 	# Diagnostic cartridge: the real CPU runs our ROM and shows results.
@@ -81,7 +90,8 @@ func _initialize() -> void:
 	b.set_power(false)
 	check(b.remove_cart() == "" and not b.has_cart(), "pull cartridge")
 	b.set_power(true)
-	check(b.screen() == "ready", "without cartridge the old model answers")
+	b.boot()
+	check(b.screen() == "ready", "without cartridge the KERNAL boots to READY")
 
 	# Take parts out, put them back, swap in a good one.
 	b.load_case("001_dead_pla")
@@ -96,7 +106,8 @@ func _initialize() -> void:
 	b.remove("U8")
 	check(b.install("U8", true, false) == "", "fit a known good PLA")
 	b.set_power(true)
-	check(b.screen() == "ready", "READY with the good PLA")
+	b.boot()
+	check(b.screen() == "ready", "READY with the good PLA: " + b.screen())
 
 	# Main scene builds and runs a few frames.
 	var scene: Node = load("res://scenes/main.tscn").instantiate()

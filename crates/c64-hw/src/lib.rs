@@ -21,6 +21,7 @@ pub mod case;
 pub mod docs;
 pub mod effort;
 pub mod fault;
+pub mod firmware;
 pub mod machine;
 pub mod pla;
 pub mod sim;

@@ -260,6 +260,21 @@ impl RepairBench {
         self.sim.as_ref().is_some_and(|s| s.cartridge().is_some())
     }
 
+    /// The 6510 is clocked and runs a program (KERNAL or cartridge).
+    #[func]
+    fn is_running(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.machine().is_some())
+    }
+
+    /// Run until the machine has booted (2 s of 6510 time), like a customer
+    /// waiting before judging the screen. For tests and quick checks.
+    #[func]
+    fn boot(&mut self) {
+        if let Some(s) = &mut self.sim {
+            s.settle();
+        }
+    }
+
     /// Run the machine for one PAL frame (1/50 s of 6510 time).
     #[func]
     fn run_frame(&mut self) {

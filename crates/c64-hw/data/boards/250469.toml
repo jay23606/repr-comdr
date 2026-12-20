@@ -275,7 +275,15 @@ size_mm = [17.5, 40.1]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
+  { number = 11, name = "D0", net = "D0" },
+  { number = 12, name = "D1", net = "D1" },
+  { number = 13, name = "D2", net = "D2" },
   { number = 14, name = "GND", net = "GND" },
+  { number = 15, name = "D3", net = "D3" },
+  { number = 16, name = "D4", net = "D4" },
+  { number = 17, name = "D5", net = "D5" },
+  { number = 18, name = "D6", net = "D6" },
+  { number = 19, name = "D7", net = "D7" },
   { number = 22, name = "/CS", net = "KERNAL_CS", src = "gs" },
   { number = 28, name = "VCC", net = "+5V" },
 ]
@@ -289,7 +297,15 @@ size_mm = [18.0, 34.5]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
+  { number = 9,  name = "D0", net = "D0" },
+  { number = 10, name = "D1", net = "D1" },
+  { number = 11, name = "D2", net = "D2" },
   { number = 12, name = "GND", net = "GND" },
+  { number = 13, name = "D3", net = "D3" },
+  { number = 14, name = "D4", net = "D4" },
+  { number = 15, name = "D5", net = "D5" },
+  { number = 16, name = "D6", net = "D6" },
+  { number = 17, name = "D7", net = "D7" },
   { number = 20, name = "/CS", net = "CHAROM_CS", src = "gs" },
   { number = 24, name = "VCC", net = "+5V" },
 ]
