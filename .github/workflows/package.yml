@@ -1,0 +1,49 @@
+# Distributable packages (docs/packaging.md). Run by hand from the Actions tab,
+# or by pushing a tag v*. Archives are attached to the run as artifacts.
+name: Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+  GODOT_VERSION: "4.8-stable"   # keep in sync with scripts/package.sh
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux + Windows
+            os: ubuntu-latest
+            targets: linux windows
+          - name: macOS
+            os: macos-latest
+            targets: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: MinGW for the Windows cross build
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Cache Godot and export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/opt/godot
+            ~/.local/bin/godot
+            ~/.local/share/godot/export_templates
+            ~/Library/Application Support/Godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-${{ runner.os }}
+      - run: scripts/package.sh ${{ matrix.targets }} --install-godot
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repr-comdr-${{ runner.os }}
+          path: build/dist/*
+          if-no-files-found: error

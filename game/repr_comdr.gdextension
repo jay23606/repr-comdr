@@ -13,3 +13,6 @@ windows.debug.x86_64 = "res://../target/debug/repr_godot.dll"
 windows.release.x86_64 = "res://../target/release/repr_godot.dll"
 macos.debug = "res://../target/debug/librepr_godot.dylib"
 macos.release = "res://../target/release/librepr_godot.dylib"
+; Web (experimental): scripts/package.sh web, single-threaded build.
+web.debug.wasm32 = "res://../target/wasm32-unknown-emscripten/debug/repr_godot.wasm"
+web.release.wasm32 = "res://../target/wasm32-unknown-emscripten/release/repr_godot.wasm"
