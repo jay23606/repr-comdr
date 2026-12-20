@@ -14,6 +14,8 @@ crates/
     src/sim.rs             vyhodnocení: napájecí větve, signály, příznaky, měření
     src/pla.rs             paměťová mapa C64 podle PLA
     src/case.rs            případ opravy = deska + skryté závady + příběh zákazníka
+    src/effort.rs          body úsilí: ceny akcí, rozpočet případu, hodnocení
+    src/docs.rs            odkazy na dokumentaci k dílům (data/docs.toml)
     data/boards/250469.toml   deska ASSY 250469 (Rev B), každý údaj se zdrojem
     data/cases/*.toml         případy oprav
   repr-godot/              GDExtension (godot-rust), jen převod typů pro Godot
@@ -39,10 +41,41 @@ game/                      Godot 4 projekt
   Ze zdrojů bereme jen fakta, žádné texty ani obrázky.
 - **Případy ze skutečných oprav.** Každý případ cituje zdroj (opravářský deník,
   service manual). Test hlídá, že žádný případ ani součástka nejsou bez zdroje.
-- **Napájení je řízené daty.** Sítě mají jmenovité napětí, pojistky a stabilizátory
-  se vyhodnocují podle pinů IN/OUT a čip „běží“, jen když všechny jeho napájecí piny
-  vidí svou větev. Proto třeba přerušená F1 na 250469 vypne jen SID (8580 bere 9 V),
-  zatímco VIC-II 8565 jede na 5 V a obraz zůstane.
+- **Napájení je řízené daty.** Sítě mají jmenovité napětí, pojistky, usměrňovací
+  můstky, zenerky a tranzistory se vyhodnocují podle svých pinů a elektrických
+  parametrů (`params` v TOML: `vz`, `vbe`, `ripple_v` …) a čip „běží“, jen když všechny
+  jeho napájecí piny vidí svou větev. Proto třeba přerušená F1 na 250469 vypne jen
+  SID (8580 bere 9 V), zatímco VIC-II 8565 jede na 5 V a obraz zůstane.
+- **Napájení SID na 250469 je diskrétní** (ověřeno: service manual, C64-Wiki,
+  homecomputerguy.de, MJK): deska nemá třívývodový stabilizátor. 9 V AC → F1 →
+  můstek CR2 (S2VB10) → surové ss napětí ~11,4 V → emitorový sledovač Q3 (2SC1815),
+  jehož bázi drží zenerka CR7 (~10 V, RD10ESB2/HZ11A1; pro 6581 RD13/HZ12) → SID
+  pin 28 ≈ 9,0 V. Předřadný odpor zenerky a filtrační kondenzátor zatím nemají
+  ověřené označení, proto jsou zahrnuty v parametrech (`fed_from`, `ripple_v`).
+- **Závady na úrovni součástek:** `dead`, `open`, `short`, `overvoltage`. Zkrat
+  v můstku CR2 při zapnutí přepálí F1; samotná nová pojistka se znovu přepálí,
+  dokud se nevymění i můstek.
+
+## Body úsilí (effort)
+
+Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
+měření multimetrem nebo sondou 1, výměna součástky podle počtu pinů k vypájení
+(10 + piny/4, tedy PLA 26, CPU 20, DRAM 15; pojistka 5, zdroj 2), vrácení
+neopraveného stroje zákazníkovi 15. Čtení dokumentace je zdarma.
+
+Případ má **štědrý rozpočet**: dvojnásobek ideální cesty (20 bodů na diagnózu
+plus výměny vadných dílů), lze ho přepsat klíčem `effort_budget` v TOML případu.
+Překročení rozpočtu případ nezkazí, jen sníží hodnocení: 3 hvězdy do 60 %
+rozpočtu, 2 do 100 %, 1 nad rozpočet. Hráč je tak odměněn za přemýšlení před
+pájením, ale nikdy neuvízne. Rozpočet místo prostého sčítání bodů proto, že
+hráč průběžně vidí, kolik mu zbývá, a ví, co je „dobrý výkon“.
+
+## Dokumentace k dílům
+
+`data/docs.toml` přiřazuje k dílům odkazy (datasheet, pinout, wiki, schéma,
+servisní manuál, měření osciloskopem) podle textu `part`, takže nové díly
+z dat desky dostanou odkazy bez změny kódu. **Jen odkazy**, nic se nekopíruje.
+Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 ## Co umí první vertikální řez
 
@@ -51,6 +84,8 @@ game/                      Godot 4 projekt
 - Případ 002: přerušená pojistka F1 → obraz OK, bez zvuku, chybí 9 V AC za pojistkou.
 - Případ 003: mrtvá DRAM U11 (D4–D7) → černá obrazovka (podle deníku Retro Repairs).
 - Případ 004: vadná znaková ROM U5 → rozsypané znaky (podle deníku breadbox64).
+- Případ 005: vadný tranzistor Q3 v napájení SID → bez zvuku; F1, 9 V AC, surové
+  napětí i zenerka v pořádku, chybí jen napětí na emitoru (podle homecomputerguy.de).
 - Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
@@ -58,8 +93,8 @@ game/                      Godot 4 projekt
 
 ## Další kroky (návrh pořadí)
 
-1. **Dokončit data desky 250469:** typ a označení stabilizátoru +9 V, zapojení
-   pojistky, napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
+1. **Dokončit data desky 250469:** předřadný odpor CR7 a filtrační kondenzátor
+   za CR2, zapojení pojistky (že je v 9 V AC větvi), napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
    a pasivní součástky ze schématu 252312. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty

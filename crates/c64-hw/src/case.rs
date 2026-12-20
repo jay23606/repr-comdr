@@ -16,6 +16,9 @@ pub struct Case {
     pub background: String,
     #[serde(default)]
     pub sources: Vec<String>,
+    /// Effort points budget; default: twice the ideal path, see [`crate::effort`].
+    #[serde(default)]
+    pub effort_budget: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

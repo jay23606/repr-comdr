@@ -24,6 +24,9 @@ moc = "myoldcomputer.nl, Board 250469: https://myoldcomputer.nl/technical-info/m
 gs = "tech.guitarsite.de, C64 oscilloscope measurements: http://tech.guitarsite.de/c64_scope.html"
 rrr = "Retro Repairs & Refurbs, ASSY 250469 board repairs: https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/"
 bb = "breadbox64.com, Assy 250469 Rev 4: https://breadbox64.com/c64-hardware/commodore-64c/assy-250469-rev-4/"
+wiki = "C64-Wiki, Mainboard (250469: SID supply by a transistor circuit, CR2 bridge S2VB10): https://www.c64-wiki.com/wiki/Mainboard"
+hcg = "homecomputerguy.de, C64C with a too quiet sound chip (250469: CR7, Q3 2SC1815, 9 V at SID pin 28): https://homecomputerguy.de/en/2021/12/17/c64c-against-nuclear-power-with-a-to-quiet-sound-chip/"
+mjk = "Marko Makela/MJK, Replace SID 8580 by SID 6581 (CR7 = 9.1/10 V zener next to the keyboard connector): https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html"
 
 # kind: "dc" = DC rail, "ac" = AC supply, "logic" = digital signal, "gnd" = ground.
 # nominal = spec value; typical = what a healthy machine measures (optional).
@@ -71,25 +74,80 @@ kind = "fuse"
 pos_mm = [262.0, 20.0]
 size_mm = [18.0, 6.0]
 # Rating from the parts list; that it sits in the 9 V AC line is still to verify.
-sources = ["sm"]
+sources = ["sm", "rrr"]
 pins = [
   { number = 1, name = "IN",  net = "9VAC_IN" },
   { number = 2, name = "OUT", net = "9VAC" },
 ]
 
-# The +9 V for the SID VDD is derived from 9 V AC (gs). The regulator's
-# designator and type are NOT confirmed yet: placeholder.
+# SID VDD supply. 250469 has NO three-pin regulator (the parts list has no VR
+# entries: sm, wiki). 9 V AC is rectified by bridge CR2 and the +9 V comes
+# from a discrete series regulator: zener CR7 sets the base of emitter
+# follower Q3, whose emitter feeds SID pin 28 (sm, wiki, hcg, mjk).
+# The zener bias resistor and the filter capacitor are not identified yet,
+# so they are folded into the CR2/CR7 parameters instead of being invented.
+#
+# Parameters (params) are electrical values the simulation uses:
+# - CR2 ripple_v: average sag below peak under load (estimate, to measure).
+# - CR7 vz: zener voltage. Parts list: RD10ESB2 / HZ11A1 for 8580 boards
+#   (RD13ESB2 / HZ12B2 for 6581); chosen so that pin 28 reads the 9.02 V
+#   measured on a healthy board (gs).
+# - Q3 vbe: base-emitter drop; vce_sat: minimum collector-emitter voltage.
+[[nets]]
+name = "VUNREG"
+kind = "dc"
+nominal = 11.0
+[[nets]]
+name = "VZ"
+kind = "dc"
+nominal = 9.7
+
 [[components]]
-designator = "VR1"
-part = "+9 V regulator for SID VDD (designator/type unconfirmed)"
-kind = "regulator"
-pos_mm = [266.0, 48.0]
-size_mm = [8.0, 12.0]
-sources = ["gs"]
+designator = "CR2"
+part = "Bridge rectifier 100 V 2 A S2VB10 (alt. DBA20B/DBA20C), 9 V AC"
+kind = "bridge_rectifier"
+pos_mm = [262.0, 34.0]
+size_mm = [10.0, 10.0]
+verified = true
+sources = ["sm", "wiki"]
+params = { ripple_v = 0.8 }
+# Simplified: the floating 9 V AC pair is one AC pin measured against GND.
 pins = [
-  { number = 1, name = "IN",  net = "9VAC" },
-  { number = 2, name = "GND", net = "GND" },
-  { number = 3, name = "OUT", net = "+9V" },
+  { number = 1, name = "AC", net = "9VAC" },
+  { number = 2, name = "+",  net = "VUNREG" },
+  { number = 3, name = "-",  net = "GND" },
+]
+
+[[components]]
+designator = "CR7"
+part = "Zener diode ~10 V (RD10ESB2 / HZ11A1), SID VDD reference"
+kind = "zener"
+pos_mm = [250.0, 150.0]
+size_mm = [4.0, 2.0]
+verified = true
+sources = ["sm", "hcg", "mjk"]
+# Sits next to the keyboard connector (mjk); coordinates still placeholder.
+params = { vz = 9.7 }
+# Biased from VUNREG through a resistor not identified yet.
+fed_from = "VUNREG"
+pins = [
+  { number = 1, name = "A", net = "GND" },
+  { number = 2, name = "K", net = "VZ" },
+]
+
+[[components]]
+designator = "Q3"
+part = "NPN transistor 2SC1815, SID VDD series pass"
+kind = "npn"
+pos_mm = [256.0, 150.0]
+size_mm = [5.0, 4.0]
+verified = true
+sources = ["sm", "hcg"]
+params = { vbe = 0.68, vce_sat = 0.2 }
+pins = [
+  { number = 1, name = "E", net = "+9V" },
+  { number = 2, name = "C", net = "VUNREG" },
+  { number = 3, name = "B", net = "VZ" },
 ]
 
 [[components]]

@@ -7,8 +7,14 @@ use serde::Deserialize;
 pub enum ComponentKind {
     PowerSupply,
     Fuse,
-    /// Linear regulator: pins named IN, GND, OUT.
+    /// Three-pin linear regulator: pins named IN, GND, OUT.
     Regulator,
+    /// Full-wave bridge: pins AC, +, -. Param `ripple_v`.
+    BridgeRectifier,
+    /// Zener diode: pins A, K. Param `vz`.
+    Zener,
+    /// NPN transistor: pins B, C, E. Params `vbe`, `vce_sat`.
+    Npn,
     Cpu,
     Pla,
     /// Clock generator (8701 on 250469).
@@ -76,9 +82,21 @@ pub struct ComponentDef {
     pub sources: Vec<String>,
     #[serde(default)]
     pub pins: Vec<PinDef>,
+    /// Net that feeds this part through an element not modelled (yet), e.g.
+    /// the bias resistor of a zener reference.
+    #[serde(default)]
+    pub fed_from: Option<String>,
+    /// Electrical parameters used by the simulation (volts, ohms, ...).
+    #[serde(default)]
+    pub params: std::collections::BTreeMap<String, f32>,
 }
 
 impl ComponentDef {
+    /// Parameter value, or `default` when the board file does not give one.
+    pub fn param(&self, name: &str, default: f32) -> f32 {
+        self.params.get(name).copied().unwrap_or(default)
+    }
+
     pub fn pin(&self, number: u8) -> Option<&PinDef> {
         self.pins.iter().find(|p| p.number == number)
     }
@@ -145,6 +163,14 @@ impl Board {
                         c.designator
                     )));
                 }
+            }
+            if let Some(n) = &c.fed_from
+                && self.net(n).is_none()
+            {
+                return Err(BoardError::Invalid(format!(
+                    "{}: fed_from unknown net {n}",
+                    c.designator
+                )));
             }
             if c.verified && c.sources.len() < 2 {
                 return Err(BoardError::Invalid(format!(

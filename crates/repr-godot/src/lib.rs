@@ -2,6 +2,8 @@
 //! `c64-hw`, this crate only converts to/from Variants.
 
 use c64_hw::case::{self, Case};
+use c64_hw::docs::{DocIndex, DocLink};
+use c64_hw::effort::{self, Ledger};
 use c64_hw::{Audio, CaseOutcome, LogicLevel, Screen, Simulation, builtin};
 use godot::prelude::*;
 
@@ -16,7 +18,30 @@ unsafe impl ExtensionLibrary for ReprComdr {}
 pub struct RepairBench {
     case: Option<Case>,
     sim: Option<Simulation>,
+    effort: Option<Ledger>,
+    #[init(val = DocIndex::builtin())]
+    docs: DocIndex,
     base: Base<RefCounted>,
+}
+
+fn outcome_name(o: Option<CaseOutcome>) -> &'static str {
+    match o {
+        Some(CaseOutcome::Fixed) => "fixed",
+        Some(CaseOutcome::PartiallyFixed) => "partially_fixed",
+        _ => "not_fixed",
+    }
+}
+
+fn link_dicts(links: &[DocLink]) -> Array<VarDictionary> {
+    let mut out = Array::new();
+    for l in links {
+        let mut d = VarDictionary::new();
+        d.set("title", l.title.as_str());
+        d.set("kind", l.kind.as_str());
+        d.set("url", l.url.as_str());
+        out.push(&d);
+    }
+    out
 }
 
 fn level_name(l: LogicLevel) -> &'static str {
@@ -49,6 +74,7 @@ impl RepairBench {
             return false;
         };
         self.sim = Some(sim);
+        self.effort = Some(Ledger::for_case(&case));
         self.case = Some(case);
         true
     }
@@ -114,8 +140,15 @@ impl RepairBench {
 
     #[func]
     fn set_power(&mut self, on: bool) {
-        if let Some(s) = &mut self.sim {
-            s.set_power(on);
+        let Some(s) = &mut self.sim else { return };
+        if s.is_powered() == on {
+            return;
+        }
+        s.set_power(on);
+        if on {
+            self.charge("Power on", effort::COST_POWER_ON);
+        } else {
+            self.charge("Power off", effort::COST_POWER_OFF);
         }
     }
 
@@ -155,26 +188,41 @@ impl RepairBench {
 
     /// DC volts at a pin, or NAN if the pin is not modelled.
     #[func]
-    fn measure_dc(&self, designator: GString, pin: i64) -> f64 {
-        self.with_pin(designator, pin, |s, d, p| s.measure_dc(d, p).map(f64::from))
-            .unwrap_or(f64::NAN)
+    fn measure_dc(&mut self, designator: GString, pin: i64) -> f64 {
+        let r = self.with_pin(&designator, pin, |s, d, p| {
+            s.measure_dc(d, p).map(f64::from)
+        });
+        if r.is_some() {
+            self.charge(format!("DC V {designator} pin {pin}"), effort::COST_MEASURE);
+        }
+        r.unwrap_or(f64::NAN)
     }
 
     /// AC volts at a pin, or NAN if the pin is not modelled.
     #[func]
-    fn measure_ac(&self, designator: GString, pin: i64) -> f64 {
-        self.with_pin(designator, pin, |s, d, p| s.measure_ac(d, p).map(f64::from))
-            .unwrap_or(f64::NAN)
+    fn measure_ac(&mut self, designator: GString, pin: i64) -> f64 {
+        let r = self.with_pin(&designator, pin, |s, d, p| {
+            s.measure_ac(d, p).map(f64::from)
+        });
+        if r.is_some() {
+            self.charge(format!("AC V {designator} pin {pin}"), effort::COST_MEASURE);
+        }
+        r.unwrap_or(f64::NAN)
     }
 
     /// "low" | "high" | "pulsing" | "floating", or "" if not modelled.
     #[func]
-    fn probe_logic(&self, designator: GString, pin: i64) -> GString {
-        self.with_pin(designator, pin, |s, d, p| {
+    fn probe_logic(&mut self, designator: GString, pin: i64) -> GString {
+        let r = self.with_pin(&designator, pin, |s, d, p| {
             s.probe_logic(d, p).map(level_name)
-        })
-        .map(GString::from)
-        .unwrap_or_default()
+        });
+        if r.is_some() {
+            self.charge(
+                format!("Logic probe {designator} pin {pin}"),
+                effort::COST_PROBE,
+            );
+        }
+        r.map(GString::from).unwrap_or_default()
     }
 
     /// Replace a component. Returns "" on success, otherwise the reason.
@@ -182,22 +230,105 @@ impl RepairBench {
     fn replace(&mut self, designator: GString) -> GString {
         match self.sim.as_mut() {
             None => GString::from("no case loaded"),
-            Some(s) => match s.replace(&designator.to_string()) {
-                Ok(()) => GString::new(),
-                Err(e) => GString::from(e.as_str()),
-            },
+            Some(s) => {
+                let d = designator.to_string();
+                let cost = s.board().component(&d).map(effort::replace_cost);
+                match s.replace(&d) {
+                    Ok(()) => {
+                        self.charge(format!("Replace {d}"), cost.unwrap_or(0));
+                        GString::new()
+                    }
+                    Err(e) => GString::from(e.as_str()),
+                }
+            }
         }
+    }
+
+    /// Effort points it costs to replace this part (0 if unknown).
+    #[func]
+    fn replace_cost(&self, designator: GString) -> i64 {
+        self.sim
+            .as_ref()
+            .and_then(|s| s.board().component(&designator.to_string()))
+            .map_or(0, |c| i64::from(effort::replace_cost(c)))
+    }
+
+    /// Cost of each instrument action, for labelling buttons.
+    #[func]
+    fn action_costs() -> VarDictionary {
+        let mut d = VarDictionary::new();
+        d.set("power_on", i64::from(effort::COST_POWER_ON));
+        d.set("measure", i64::from(effort::COST_MEASURE));
+        d.set("probe", i64::from(effort::COST_PROBE));
+        d.set("return_unfixed", i64::from(effort::COST_RETURN_UNFIXED));
+        d
+    }
+
+    /// Give the machine back to the customer: evaluates, books the effort and
+    /// closes the case when fixed. Same result strings as `evaluate`.
+    #[func]
+    fn hand_back(&mut self) -> GString {
+        let outcome = self.sim.as_ref().map(case::evaluate);
+        if let (Some(o), Some(l)) = (outcome, self.effort.as_mut()) {
+            l.hand_back(o);
+        }
+        GString::from(outcome_name(outcome))
+    }
+
+    /// budget, spent, remaining (negative = over budget), stars (0-3), closed.
+    #[func]
+    fn effort(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(l) = &self.effort {
+            d.set("budget", i64::from(l.budget()));
+            d.set("spent", i64::from(l.spent()));
+            d.set("remaining", l.remaining());
+            d.set("stars", i64::from(l.stars()));
+            d.set("closed", l.closed().is_some());
+        }
+        d
+    }
+
+    /// Work log: [{action, cost}], oldest first.
+    #[func]
+    fn effort_log(&self) -> Array<VarDictionary> {
+        let mut out = Array::new();
+        for e in self.effort.as_ref().map(Ledger::log).unwrap_or_default() {
+            let mut d = VarDictionary::new();
+            d.set("action", e.action.as_str());
+            d.set("cost", i64::from(e.cost));
+            out.push(&d);
+        }
+        out
+    }
+
+    /// Documentation links for a part: [{title, kind, url}].
+    #[func]
+    fn docs(&self, designator: GString) -> Array<VarDictionary> {
+        let links = self
+            .sim
+            .as_ref()
+            .and_then(|s| s.board().component(&designator.to_string()))
+            .map(|c| self.docs.for_component(c))
+            .unwrap_or_default();
+        link_dicts(&links)
+    }
+
+    /// Documentation for the whole board (service manual, schematics...).
+    #[func]
+    fn board_docs(&self) -> Array<VarDictionary> {
+        let links = self
+            .sim
+            .as_ref()
+            .map(|s| self.docs.for_board(&s.board().id))
+            .unwrap_or_default();
+        link_dicts(&links)
     }
 
     /// "fixed" | "partially_fixed" | "not_fixed"
     #[func]
     fn evaluate(&self) -> GString {
-        let r = match self.sim.as_ref().map(case::evaluate) {
-            Some(CaseOutcome::Fixed) => "fixed",
-            Some(CaseOutcome::PartiallyFixed) => "partially_fixed",
-            _ => "not_fixed",
-        };
-        GString::from(r)
+        GString::from(outcome_name(self.sim.as_ref().map(case::evaluate)))
     }
 
     #[func]
@@ -215,9 +346,15 @@ impl RepairBench {
 }
 
 impl RepairBench {
+    fn charge(&mut self, action: impl Into<String>, cost: u32) {
+        if let Some(l) = &mut self.effort {
+            l.charge(action, cost);
+        }
+    }
+
     fn with_pin<T, E>(
         &self,
-        designator: GString,
+        designator: &GString,
         pin: i64,
         f: impl FnOnce(&Simulation, &str, u8) -> Result<T, E>,
     ) -> Option<T> {

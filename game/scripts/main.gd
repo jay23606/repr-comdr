@@ -192,67 +192,147 @@ func _update_camera() -> void:
 
 
 # ------------------------------------------------------------------- UI ----
+# Left panel, top to bottom in the order of a repair: the job (customer story
+# and effort budget), the machine (power and visible symptoms), the selected
+# part (documentation, replacement), the instruments, and the work log.
+
+const PANEL_W := 400
+const ACCENT := Color("e0a040")
+const KIND_TAG := {
+	"datasheet": "DATASHEET", "reference": "REF", "schematic": "SCHEMATIC",
+	"manual": "MANUAL", "measurements": "SCOPE",
+}
+
+var costs := {}
+var readings: Array[String] = []
+
 
 func _build_ui() -> void:
+	costs = RepairBench.action_costs()
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var panel := PanelContainer.new()
-	panel.position = Vector2(12, 12)
-	panel.custom_minimum_size = Vector2(380, 0)
-	layer.add_child(panel)
+	var bg := PanelContainer.new()
+	bg.anchor_bottom = 1.0
+	bg.offset_right = PANEL_W + 16
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.92)
+	sb.set_content_margin_all(8)
+	bg.add_theme_stylebox_override("panel", sb)
+	layer.add_child(bg)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bg.add_child(scroll)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	panel.add_child(v)
+	v.custom_minimum_size = Vector2(PANEL_W, 0)
+	v.add_theme_constant_override("separation", 8)
+	scroll.add_child(v)
 
+	# 1. Job
+	var job := _section(v, "JOB")
 	ui.case_select = OptionButton.new()
 	ui.case_select.item_selected.connect(func(i): _load_case(ui.case_select.get_item_text(i)))
-	v.add_child(ui.case_select)
+	job.add_child(ui.case_select)
+	ui.title = _label(job, "", 20)
+	ui.customer = _wrap(_label(job, ""))
+	ui.customer.add_theme_color_override("font_color", Color(0.8, 0.8, 0.75))
+	ui.effort_bar = ProgressBar.new()
+	ui.effort_bar.show_percentage = false
+	ui.effort_bar.custom_minimum_size = Vector2(0, 10)
+	job.add_child(ui.effort_bar)
+	ui.effort = _label(job, "")
+	ui.effort.tooltip_text = ("Every action costs effort points (1 point = about a minute "
+		+ "at the bench).\nThe budget is generous: about twice what a careful technician "
+		+ "needs.\nGoing over budget never fails the job, it only lowers the rating:\n"
+		+ "3 stars within 60 % of the budget, 2 within budget, 1 over budget.\n"
+		+ "Reading documentation is free.")
+	ui.effort.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	ui.title = _label(v, "", 20)
-	ui.customer = _label(v, "")
-	ui.customer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui.customer.custom_minimum_size = Vector2(360, 0)
-
-	v.add_child(HSeparator.new())
+	# 2. Machine
+	var machine := _section(v, "MACHINE")
 	ui.power = Button.new()
 	ui.power.toggle_mode = true
 	ui.power.text = "Power: OFF"
 	ui.power.toggled.connect(_on_power)
-	v.add_child(ui.power)
-	ui.symptoms = _label(v, "")
+	machine.add_child(ui.power)
+	var sym := GridContainer.new()
+	sym.columns = 2
+	machine.add_child(sym)
+	_label(sym, "TV")
+	ui.sym_tv = _label(sym, "")
+	_label(sym, "Sound")
+	ui.sym_audio = _label(sym, "")
+	_label(sym, "Power LED")
+	ui.sym_led = _label(sym, "")
 
-	v.add_child(HSeparator.new())
-	ui.selected = _label(v, "Click a part on the board.")
-	ui.selected.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui.selected.custom_minimum_size = Vector2(360, 0)
+	# 3. Selected part
+	var part := _section(v, "PART")
+	ui.selected = _wrap(_label(part, "Click a part on the board.", 18))
+	ui.verified = _wrap(_label(part, ""))
+	ui.docs_box = VBoxContainer.new()
+	ui.docs_box.add_theme_constant_override("separation", 0)
+	part.add_child(ui.docs_box)
+	ui.replace = Button.new()
+	ui.replace.text = "Replace part"
+	ui.replace.pressed.connect(_on_replace)
+	part.add_child(ui.replace)
+
+	# 4. Instruments
+	var meas := _section(v, "INSTRUMENTS")
 	ui.pin_select = OptionButton.new()
-	v.add_child(ui.pin_select)
+	ui.pin_select.fit_to_longest_item = false
+	meas.add_child(ui.pin_select)
 	var tools := HBoxContainer.new()
-	v.add_child(tools)
-	for t in [["DC V", "dc"], ["AC V", "ac"], ["Logic probe", "logic"]]:
+	meas.add_child(tools)
+	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Logic probe", "logic", "probe"]]:
 		var b := Button.new()
-		b.text = t[0]
+		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
+		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(_measure.bind(t[1]))
 		tools.add_child(b)
-	ui.reading = _label(v, "—", 22)
+	ui.reading = _label(meas, "—", 22)
+	ui.reading.add_theme_color_override("font_color", Color("9fe870"))
+	ui.history = _wrap(_label(meas, ""))
+	ui.history.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 
-	v.add_child(HSeparator.new())
-	var actions := HBoxContainer.new()
-	v.add_child(actions)
-	var rep := Button.new()
-	rep.text = "Replace part"
-	rep.pressed.connect(_on_replace)
-	actions.add_child(rep)
+	# 5. Work log and hand-back
+	var work := _section(v, "WORK LOG")
 	var done := Button.new()
 	done.text = "Return to customer"
+	done.tooltip_text = ("If the machine is not fixed, the customer brings it back: "
+		+ "%d points." % costs.get("return_unfixed", 0))
 	done.pressed.connect(_on_evaluate)
-	actions.add_child(done)
-	ui.log = _label(v, "")
-	ui.log.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui.log.custom_minimum_size = Vector2(360, 0)
+	work.add_child(done)
+	ui.log = _wrap(_label(work, ""))
+	ui.log.add_theme_color_override("font_color", ACCENT)
+	ui.worklog = _wrap(_label(work, ""))
+	ui.worklog.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+
+	# 6. Board documentation
+	ui.board_docs = _section(v, "BOARD DOCUMENTATION")
 
 	var help := _label(layer, "Right drag: orbit   Wheel: zoom   Left click: select part")
-	help.position = Vector2(12, 870)
+	help.anchor_top = 1.0
+	help.anchor_bottom = 1.0
+	help.offset_top = -28
+	help.offset_left = PANEL_W + 32
+
+
+## Titled block of the left panel; returns the box to put content in.
+func _section(parent: Node, title: String) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.14, 0.17)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", sb)
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	panel.add_child(box)
+	var head := _label(box, title, 13)
+	head.add_theme_color_override("font_color", ACCENT)
+	return box
 
 
 func _label(parent: Node, text: String, size := 0) -> Label:
@@ -264,18 +344,47 @@ func _label(parent: Node, text: String, size := 0) -> Label:
 	return l
 
 
+func _wrap(l: Label) -> Label:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(PANEL_W - 24, 0)
+	return l
+
+
+## Clickable documentation links: opened in the system browser.
+func _fill_links(box: Control, links: Array, keep_first := 0) -> void:
+	var kids := box.get_children()
+	for i in range(keep_first, kids.size()):
+		kids[i].queue_free()
+	for l in links:
+		var b := Button.new()
+		b.flat = true
+		b.text = "↗ [%s] %s" % [KIND_TAG.get(l.kind, l.kind.to_upper()), l.title]
+		b.tooltip_text = l.url
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_color_override("font_color", Color("80b8ff"))
+		b.add_theme_color_override("font_hover_color", Color("b0d4ff"))
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.pressed.connect(OS.shell_open.bind(l.url))
+		b.custom_minimum_size = Vector2(PANEL_W - 24, 0)
+		box.add_child(b)
+
+
 func _load_case(id: String) -> void:
 	if not bench.load_case(id):
 		push_error("unknown case " + id)
 		return
 	var info: Dictionary = bench.case_info()
 	ui.title.text = info.get("title", "")
-	ui.customer.text = "Customer: \"%s\"" % info.get("customer", "")
+	ui.customer.text = "\"%s\"" % info.get("customer", "")
 	ui.power.set_pressed_no_signal(false)
 	ui.power.text = "Power: OFF"
 	ui.reading.text = "—"
+	readings.clear()
+	ui.history.text = ""
 	ui.log.text = ""
 	selected = ""
+	_fill_links(ui.board_docs, bench.board_docs(), 1)
 	_build_board()
 	_select("")
 	_refresh()
@@ -288,15 +397,29 @@ func _select(d: String) -> void:
 	ui.pin_select.clear()
 	if d == "":
 		ui.selected.text = "Click a part on the board."
+		ui.verified.text = ""
+		ui.replace.disabled = true
+		ui.replace.text = "Replace part"
+		_fill_links(ui.docs_box, [])
 		return
 	var c: Dictionary = component_data[d]
 	var m: StandardMaterial3D = component_nodes[d].material_override
 	m.emission_enabled = true
 	m.emission = Color(0.9, 0.6, 0.1)
 	m.emission_energy_multiplier = 0.6
-	var note := "verified, %d sources" % c.sources.size() if c.verified else "NOT verified yet"
-	ui.selected.text = "%s — %s\n[%s]" % [d, c.part, note]
-	ui.selected.tooltip_text = "\n".join(c.sources)
+	ui.selected.text = "%s  %s" % [d, c.part]
+	if c.verified:
+		ui.verified.text = "✔ verified, %d sources" % c.sources.size()
+		ui.verified.add_theme_color_override("font_color", Color("9fe870"))
+	else:
+		ui.verified.text = "⚠ not verified yet"
+		ui.verified.add_theme_color_override("font_color", Color("e8c070"))
+	ui.verified.tooltip_text = "\n".join(c.sources)
+	ui.verified.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fill_links(ui.docs_box, bench.docs(d))
+	ui.replace.disabled = false
+	ui.replace.text = "Replace %s  ·%d" % [d, bench.replace_cost(d)]
+	ui.replace.tooltip_text = "Desolder, clean, solder a known good part: %d effort points." % bench.replace_cost(d)
 	for p in c.pins:
 		var mark := "" if p.sourced else "  (unsourced)"
 		ui.pin_select.add_item("pin %d  %s%s" % [p.number, p.name, mark], p.number)
@@ -312,13 +435,20 @@ func _measure(tool: String) -> void:
 	if pin < 0:
 		ui.reading.text = "No pins modelled for this part yet."
 		return
+	var r := ""
 	match tool:
 		"dc":
-			ui.reading.text = "%s pin %d: %.2f V DC" % [selected, pin, bench.measure_dc(selected, pin)]
+			r = "%s pin %d: %.2f V DC" % [selected, pin, bench.measure_dc(selected, pin)]
 		"ac":
-			ui.reading.text = "%s pin %d: %.2f V AC" % [selected, pin, bench.measure_ac(selected, pin)]
+			r = "%s pin %d: %.2f V AC" % [selected, pin, bench.measure_ac(selected, pin)]
 		"logic":
-			ui.reading.text = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
+			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
+	ui.reading.text = r
+	var state := "on" if bench.is_powered() else "off"
+	readings.push_front("%s  (power %s)" % [r, state])
+	readings.resize(mini(readings.size(), 6))
+	ui.history.text = "\n".join(readings.slice(1))
+	_refresh()
 
 
 func _on_power(on: bool) -> void:
@@ -337,20 +467,30 @@ func _on_replace() -> void:
 
 
 func _on_evaluate() -> void:
-	match bench.evaluate():
+	var was_closed: bool = bench.effort().get("closed", false)
+	var result: String = bench.hand_back()
+	var e: Dictionary = bench.effort()
+	match result:
 		"fixed":
-			ui.log.text = "Customer is happy: the machine works. Case closed!"
+			var stars := "★".repeat(e.stars) + "☆".repeat(3 - e.stars)
+			ui.log.text = "Case closed! The customer is happy.\n%s   %d of %d effort points" % [
+				stars, e.spent, e.budget]
+			if was_closed:
+				ui.log.text += "\n(Already closed: pick another case.)"
 		"partially_fixed":
-			ui.log.text = "It boots, but the customer says something is still wrong."
+			ui.log.text = "It boots, but the customer says something is still wrong. (+%d)" % costs.return_unfixed
 		_:
-			ui.log.text = "Customer: \"It still doesn't work.\""
+			ui.log.text = "Customer: \"It still doesn't work.\" (+%d)" % costs.return_unfixed
+	_refresh()
 
 
 func _refresh() -> void:
 	var screen: String = bench.screen()
 	var audio: String = bench.audio()
-	ui.symptoms.text = "TV: %s   Sound: %s   LED: %s" % [
-		screen.replace("_", " "), audio, "on" if bench.power_led() else "off"]
+	ui.sym_tv.text = screen.replace("_", " ")
+	ui.sym_audio.text = audio
+	ui.sym_led.text = "on" if bench.power_led() else "off"
+	_refresh_effort()
 	var led_mat := _mat(Color(0.25, 0.02, 0.02))
 	if bench.power_led():
 		led_mat.emission_enabled = true
@@ -374,6 +514,28 @@ func _refresh() -> void:
 			tv_label.text = "@#%&*!?▒▓░@#%&\n*!?▒▓░@#%&*!?▒\n▓░@#%&*!?▒▓░@#"
 		"no_signal":
 			m.albedo_color = Color(0.5, 0.5, 0.5)
+
+
+func _refresh_effort() -> void:
+	var e: Dictionary = bench.effort()
+	if e.is_empty():
+		return
+	ui.effort_bar.max_value = e.budget
+	ui.effort_bar.value = mini(e.spent, e.budget)
+	var over: bool = e.remaining < 0
+	var fill := StyleBoxFlat.new()
+	var ratio := float(e.spent) / float(e.budget)
+	fill.bg_color = Color("70c050") if ratio <= 0.6 else (Color("e0a040") if not over else Color("e05040"))
+	ui.effort_bar.add_theme_stylebox_override("fill", fill)
+	if over:
+		ui.effort.text = "Effort: %d / %d points   (%d over budget)" % [e.spent, e.budget, -e.remaining]
+	else:
+		ui.effort.text = "Effort: %d / %d points   (%d left)" % [e.spent, e.budget, e.remaining]
+	var lines: Array[String] = []
+	var log: Array = bench.effort_log()
+	for i in range(log.size() - 1, maxi(-1, log.size() - 9), -1):
+		lines.append("%3d  %s" % [log[i].cost, log[i].action])
+	ui.worklog.text = "\n".join(lines)
 
 
 func _process(delta: float) -> void:
