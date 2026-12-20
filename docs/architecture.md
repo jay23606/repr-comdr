@@ -14,6 +14,8 @@ crates/
     src/sim.rs             vyhodnocení: napájecí větve, signály, příznaky, měření
     src/pla.rs             paměťová mapa C64 podle PLA
     src/case.rs            případ opravy = deska + skryté závady + příběh zákazníka
+    src/effort.rs          body úsilí: ceny akcí, rozpočet případu, hodnocení
+    src/docs.rs            odkazy na dokumentaci k dílům (data/docs.toml)
     data/boards/250469.toml   deska ASSY 250469 (Rev B), každý údaj se zdrojem
     data/cases/*.toml         případy oprav
   repr-godot/              GDExtension (godot-rust), jen převod typů pro Godot
@@ -53,6 +55,27 @@ game/                      Godot 4 projekt
 - **Závady na úrovni součástek:** `dead`, `open`, `short`, `overvoltage`. Zkrat
   v můstku CR2 při zapnutí přepálí F1; samotná nová pojistka se znovu přepálí,
   dokud se nevymění i můstek.
+
+## Body úsilí (effort)
+
+Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
+měření multimetrem nebo sondou 1, výměna součástky podle počtu pinů k vypájení
+(10 + piny/4, tedy PLA 26, CPU 20, DRAM 15; pojistka 5, zdroj 2), vrácení
+neopraveného stroje zákazníkovi 15. Čtení dokumentace je zdarma.
+
+Případ má **štědrý rozpočet**: dvojnásobek ideální cesty (20 bodů na diagnózu
+plus výměny vadných dílů), lze ho přepsat klíčem `effort_budget` v TOML případu.
+Překročení rozpočtu případ nezkazí, jen sníží hodnocení: 3 hvězdy do 60 %
+rozpočtu, 2 do 100 %, 1 nad rozpočet. Hráč je tak odměněn za přemýšlení před
+pájením, ale nikdy neuvízne. Rozpočet místo prostého sčítání bodů proto, že
+hráč průběžně vidí, kolik mu zbývá, a ví, co je „dobrý výkon“.
+
+## Dokumentace k dílům
+
+`data/docs.toml` přiřazuje k dílům odkazy (datasheet, pinout, wiki, schéma,
+servisní manuál, měření osciloskopem) podle textu `part`, takže nové díly
+z dat desky dostanou odkazy bez změny kódu. **Jen odkazy**, nic se nekopíruje.
+Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 ## Co umí první vertikální řez
 
