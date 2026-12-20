@@ -130,6 +130,21 @@ func _initialize() -> void:
 	await process_frame
 	check(scene.tv_texture != null, "TV shows the emulated picture")
 
+	# Blown F1 (#25): boots to READY, but the missing sound must stand out.
+	scene.ui.power.button_pressed = false
+	scene._load_case("002_blown_fuse")
+	scene.ui.power.button_pressed = true
+	check(scene.ui.sym_audio.text.begins_with("SILENT"), "002: silence highlighted: " + scene.ui.sym_audio.text)
+	check(scene.ui.sym_audio.get_theme_color("font_color") == Color(1.0, 0.35, 0.3), "002: silence shown in red")
+	scene.ui.power.button_pressed = false
+
+	# The scene is centred in the part of the window the left panel leaves free (#23).
+	var free_x: float = scene.ui.panel.size.x
+	var view_w: float = scene.get_viewport().get_visible_rect().size.x
+	var centre: Vector2 = scene.camera.unproject_position(scene.cam_target)
+	check(absf(centre.x - (free_x + view_w) * 0.5) < 2.0,
+		"camera target centred right of the panel: x=%.1f" % centre.x)
+
 	# Camera input: the left panel swallows the wheel, the 3D view zooms.
 	var wheel := func(pos: Vector2) -> void:
 		var ev := InputEventMouseButton.new()
