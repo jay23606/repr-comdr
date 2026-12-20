@@ -23,6 +23,7 @@ Licenses of Cargo dependencies are enforced in CI by `cargo-deny` (see `deny.tom
 | Asset | Location in repo | Source (URL) | Author | License | Verified on | Modifications |
 |---|---|---|---|---|---|---|
 | Diagnostic cartridge ROM (`crates/c64-hw/rom/diag.s`) and its 5x7 font (`rom/font.s`) | `crates/c64-hw/rom/` | own work | repr-comdr | MIT | 2026-12-20 | written from scratch; no Commodore or Dead Test code |
+| Open KERNAL (`rom/kernal.s`) and character ROM fonts (`rom/font_lower.s`, `rom/font_gfx.s`) | `crates/c64-hw/rom/` | own work | repr-comdr | MIT | 2026-12-20 | written from scratch; replaces the Commodore KERNAL and character ROM, no Commodore code, text or glyphs |
 | VIC-II colour palette (16 RGB values) | `crates/c64-hw/src/machine.rs` (`PALETTE`) | https://www.pepto.de/projects/colorvic/ | Philip "Pepto" Timmermann (measurements) | facts (measured values), no text copied | 2026-12-20 | numbers only |
 
 ## External references (not included in the repo)

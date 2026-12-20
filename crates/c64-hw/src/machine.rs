@@ -19,6 +19,7 @@ use mos6502::cpu::CPU;
 use mos6502::instruction::Nmos6502;
 use mos6502::memory::Bus;
 
+use crate::firmware::{self, Firmware};
 use crate::pla::{self, Lines, Target};
 use crate::sim::LogicLevel;
 
@@ -96,6 +97,9 @@ pub struct Wiring {
     pub dram: Vec<ChipLink>,
     /// Colour RAM (1K x 4); on 250469 it sits inside the Super PLA.
     pub color_ram: ChipLink,
+    /// BASIC+KERNAL ROM (U4 on 250469) and character ROM (U5).
+    pub rom: ChipLink,
+    pub char_rom: ChipLink,
     /// CPU pins stuck: address bits and data bits forced on every access.
     pub cpu_addr_stuck: (u16, u16),
     pub cpu_data_stuck: (u8, u8),
@@ -112,6 +116,8 @@ impl Wiring {
             cia2: true,
             dram: vec![ChipLink::good(0x0F), ChipLink::good(0xF0)],
             color_ram: ChipLink::good(0x0F),
+            rom: ChipLink::good(0xFF),
+            char_rom: ChipLink::good(0xFF),
             cpu_addr_stuck: (0, 0),
             cpu_data_stuck: (0, 0),
         }
@@ -128,20 +134,13 @@ pub struct Cartridge {
     pub romh: Vec<u8>,
 }
 
-pub const DIAG_SOURCE: &str = include_str!("../rom/diag.s");
-pub const DIAG_FONT: &str = include_str!("../rom/font.s");
-
 impl Cartridge {
     /// Our own diagnostic cartridge (rom/diag.s), assembled on the fly.
     pub fn diagnostic() -> Cartridge {
-        let img = crate::asm::assemble("diag.s", DIAG_SOURCE, &|name| {
-            (name == "font.s").then(|| DIAG_FONT.to_string())
-        })
-        .unwrap_or_else(|e| panic!("diagnostic ROM does not assemble: {e}"));
         Cartridge {
             name: "repr-comdr diagnostic cartridge".into(),
             ultimax: true,
-            romh: img.window(0xE000, 0x2000),
+            romh: firmware::diag_romh().to_vec(),
         }
     }
 
@@ -369,6 +368,7 @@ fn noise(addr: u32) -> u8 {
 /// Everything the CPU sees.
 pub struct C64Bus {
     wiring: Wiring,
+    fw: &'static Firmware,
     cart: Option<Cartridge>,
     ram: Vec<u8>,
     color: [u8; 1024],
@@ -393,6 +393,7 @@ impl C64Bus {
             .collect();
         C64Bus {
             wiring,
+            fw: Firmware::open(),
             cart,
             ram,
             color: [0; 1024],
@@ -502,22 +503,29 @@ impl C64Bus {
                 self.select(Some(Sig::Casram));
                 self.dram_read(addr)
             }
-            // No Commodore ROM images ship with the game: the board ROMs read
-            // as an empty socket until our own replacement firmware exists.
+            // Our own open firmware sits in the board ROMs.
             Target::BasicRom => {
                 self.select(Some(Sig::Basic));
-                (0, 0)
+                Self::rom_byte(self.wiring.rom, &self.fw.basic, addr)
             }
             Target::KernalRom => {
                 self.select(Some(Sig::Kernal));
-                (0, 0)
+                Self::rom_byte(self.wiring.rom, &self.fw.kernal, addr)
             }
             Target::CharRom => {
                 self.select(Some(Sig::Charom));
-                (0, 0)
+                Self::rom_byte(self.wiring.char_rom, &self.fw.chargen, addr)
             }
             Target::Io => self.io_read(addr),
         }
+    }
+
+    fn rom_byte(chip: ChipLink, image: &[u8], addr: u16) -> (u8, u8) {
+        if !chip.alive {
+            return (0, 0);
+        }
+        let v = image[addr as usize & (image.len() - 1)];
+        (chip.apply_stuck(v), 0xFF)
     }
 
     fn io_read(&mut self, addr: u16) -> (u8, u8) {
@@ -665,8 +673,12 @@ impl C64Bus {
                 .map_or(0xFF, |c| c.romh[(0x1000 | (va & 0x0FFF)) as usize]);
         }
         if !ultimax && bank & 1 == 0 && va & 0x3000 == 0x1000 {
-            // Character ROM: not shipped (no Commodore ROMs in the game).
-            return noise(u32::from(full) | 0x10000);
+            let c = self.wiring.char_rom;
+            return if c.alive {
+                c.apply_stuck(self.fw.chargen[(va & 0x0FFF) as usize])
+            } else {
+                noise(u32::from(full) | 0x10000)
+            };
         }
         let mut v = 0u8;
         for chip in &self.wiring.dram {
@@ -816,6 +828,9 @@ impl Machine {
 
     /// What a logic probe shows on a bus net, if the bus model knows it.
     pub fn probe(&self, net: &str) -> Option<LogicLevel> {
+        if self.history.is_empty() {
+            return None; // nothing seen yet
+        }
         let all = self
             .history
             .iter()
