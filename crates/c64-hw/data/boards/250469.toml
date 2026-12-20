@@ -94,13 +94,13 @@ pins = [
 # Power switch SW1 (DPDT rocker): CN7 -> L1 line filter -> SW1 -> 9 V AC
 # to F1 and +5 V to the board (sch; sm: SW1 rocker DPDT 904500-01 /
 # power rocker 252182-01). Position: placeholder at the right edge, next to
-# CN7. Not modelled: L1 and R19 10 ohm (drawn beside the switch).
+# CN7 (position from the board photo). Not modelled: L1 and R19 10 ohm (drawn beside the switch).
 [[components]]
 designator = "SW1"
 part = "Power switch, rocker DPDT (9 V AC and +5 V poles)"
 kind = "switch"
-pos_mm = [352.0, 8.0]
-size_mm = [14.0, 21.0]
+pos_mm = [345.7, 24.8]
+size_mm = [24.0, 15.6]
 verified = true
 sources = ["sm", "sch"]
 pins = [
@@ -617,17 +617,17 @@ pins = [
 # --- +5 V input filter and decoupling ---------------------------------------
 # CN7 pins 4-5 -> L1 line filter -> power switch SW1 -> +5V with C58
 # 100 uF/16 V to GND (sch; sm parts list: 100 uF 16 V electrolytic). The
-# switch is not modelled yet, so C58 sits straight on the +5V net.
+# switch SW1 feeds the +5V net. C58 and C1 are placed from the photo.
 # Ceramic 0.1 uF decoupling: sm lists C1, 7, 28-30, 34, 35, 37, 39, 40, 47,
 # 48, 55, 61, 69, 79, 84 as 0.1 uF 25 V; only those whose place on the
 # schematic was read are entered (the rest: TODO from sch).
-# Positions: placeholders (not located on the board photo yet).
+# Positions: placeholders unless noted (C58, C1 from the board photo).
 [[components]]
 designator = "C58"
 part = "Electrolytic 100 uF/16 V, +5 V input filter after the power switch"
 kind = "capacitor"
-pos_mm = [330.0, 14.0]
-size_mm = [6.5, 6.5]
+pos_mm = [320.7, 37.5]
+size_mm = [10.0, 10.0]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 100.0, v_rated = 16.0 }
@@ -654,8 +654,8 @@ pins = [
 designator = "C1"
 part = "Ceramic 0.1 uF, +5 V decoupling at the cassette port (CN3 pin B/2)"
 kind = "capacitor"
-pos_mm = [60.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [122.9, 2.2]
+size_mm = [5.7, 4.5]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -686,7 +686,8 @@ pins = [
 # sm parts list: Q1 2SD880 / 2SD313E/F / TIP29A / 2SD476AC / 2SD1310 (sch
 # draws 2SD313), Q2 2SC1815 (alt. 2SC945, 2SC2458), CR1 RD6.8EB / 1N754A.
 # Simplification: P5 counts as high while the CPU is alive and powered.
-# Positions: placeholders next to the cassette port.
+# Q1 (2SD313 marking readable) and Q2 placed from the board photo, CR1 still
+# a placeholder.
 [[nets]]
 name = "CASS_MOTOR"
 kind = "dc"
@@ -719,8 +720,8 @@ pins = [
 designator = "Q1"
 part = "NPN power transistor 2SD313 (alt. 2SD880, TIP29A), cassette motor driver"
 kind = "npn"
-pos_mm = [40.0, 6.0]
-size_mm = [10.0, 4.5]
+pos_mm = [40.0, 39.1]
+size_mm = [15.0, 13.0]
 verified = true
 sources = ["sm", "sch"]
 params = { vbe = 0.65, vce_sat = 0.3 }
@@ -734,8 +735,8 @@ pins = [
 designator = "Q2"
 part = "NPN transistor 2SC1815, cassette motor switch (CPU P5)"
 kind = "npn"
-pos_mm = [52.0, 18.0]
-size_mm = [4.5, 3.5]
+pos_mm = [51.7, 59.2]
+size_mm = [5.0, 4.5]
 verified = true
 sources = ["sm", "sch"]
 params = { vbe = 0.6, vce_sat = 0.2 }
@@ -789,8 +790,9 @@ pins = [
 ]
 
 # More 0.1 uF ceramic decoupling, read on the schematic (sch) and listed as
-# 0.1 uF 25 V in the sm parts list. Positions: placeholders in a row along
-# the rear edge (to be measured on the board photo). Still to place: C30,
+# 0.1 uF 25 V in the sm parts list. Positions: C37 and C36 from the board
+# photo (next to U7); the others are placeholders in a row along the rear
+# edge (labels not readable on the photo). Still to place: C30,
 # C34, C47, C48 (and the signal filters C28, C29, C79, C84).
 
 [[components]]
@@ -811,8 +813,8 @@ pins = [
 designator = "C37"
 part = "Ceramic 0.1 uF, +5V decoupling at VIC-II U7 (pins 40/20)"
 kind = "capacitor"
-pos_mm = [177.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [183.7, 55.2]
+size_mm = [8.3, 3.1]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -895,8 +897,8 @@ pins = [
 designator = "C36"
 part = "Electrolytic 47 uF/16 V, +5V bulk decoupling at VIC-II U7"
 kind = "capacitor"
-pos_mm = [222.0, 4.0]
-size_mm = [6.3, 6.3]
+pos_mm = [181.2, 64.4]
+size_mm = [8.0, 7.0]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 47.0, v_rated = 16.0 }
