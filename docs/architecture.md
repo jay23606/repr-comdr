@@ -219,13 +219,15 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    kondenzátor a zkratované polovodiče přidávají cesty, čipy a přechody
    diod jsou rozpojené. Rezistory ze schématu Rev B: R1, R3, R5, R9, R12,
    R14, R16, R100 a odporové sítě (druh `resistor_network`, společný pin
-   `C`) RP3 a RP5 (zatím jen modelované piny). Chybí R101 (sériový v
-   /CASRAM, potřebuje rezistor průchozí pro logiku), R17, R19, zbytek RP3/
-   RP4/RP6 (sítě zatím nejsou v modelu); R2 a R8 se na 8580 neosazují.
+   `C`) RP3, RP4 (A12-A15), RP5, RP6 (pull-upy RESET/EXTRES), R101 v
+   /CASRAM (logika bere CASRAM a CASRAM_D jako jeden signál). Chybí R17 a
+   R19 (sken neukazuje jasně druhý konec) a piny packů na sítích mimo model;
+   R2 a R8 se na 8580 neosazují.
    Diodový test „Diode“ (oba směry proti GND): přechody `Junction`
    (zenerky, B-E/B-C tranzistorů, můstek, nábojová pumpa), měřicí proud
    1 mA, nad 2 V „OL“; čtení = nejmenší součet úbytků na cestě nebo I·R
-   odporové sítě. Ochranné diody vstupů čipů zatím nejsou. Dál: měření mezi
+   odporové sítě. Každý signálový pin čipu má přechod od GND (~0,55 V
+   s červenou na GND). Dál: měření mezi
    dvěma body v UI, potom stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
    řešení stejnosměrného obvodu napájení.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
