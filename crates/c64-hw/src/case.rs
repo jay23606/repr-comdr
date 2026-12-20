@@ -19,6 +19,40 @@ pub struct Case {
     /// Effort points budget; default: twice the ideal path, see [`crate::effort`].
     #[serde(default)]
     pub effort_budget: Option<u32>,
+    /// 1 ..= [`DIFFICULTY_NAMES`].len(); see [`difficulty_name`].
+    pub difficulty: u8,
+}
+
+/// Named difficulty levels, index 0 = level 1.
+pub const DIFFICULTY_NAMES: [&str; 5] =
+    ["Apprentice", "Technician", "Repairer", "Expert", "Wizard"];
+
+/// Name of a difficulty level (1-based), or `None` when out of range.
+pub fn difficulty_name(level: u8) -> Option<&'static str> {
+    DIFFICULTY_NAMES
+        .get(usize::from(level).checked_sub(1)?)
+        .copied()
+}
+
+/// Ids of the cases a random job at `level` may draw from: the cases of
+/// exactly that level, or if there are none, of the nearest lower level that
+/// has some, then of the nearest higher one. Empty only if `cases` is empty.
+pub fn ids_for_difficulty(cases: &[Case], level: u8) -> Vec<String> {
+    let at = |l: u8| -> Vec<String> {
+        cases
+            .iter()
+            .filter(|c| c.difficulty == l)
+            .map(|c| c.id.clone())
+            .collect()
+    };
+    let max = DIFFICULTY_NAMES.len() as u8;
+    let lower = (1..=level.min(max)).rev();
+    let higher = level.saturating_add(1)..=max;
+    lower
+        .chain(higher)
+        .map(at)
+        .find(|ids| !ids.is_empty())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

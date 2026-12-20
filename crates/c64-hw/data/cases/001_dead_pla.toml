@@ -2,6 +2,7 @@ id = "001_dead_pla"
 board = "250469"
 title = "Black screen after the summer"
 customer = "It worked fine last year. Now the power LED lights up, but the TV stays black."
+difficulty = 2
 # Ground truth, hidden from the player.
 faults = [ { kind = "dead", component = "U8" } ]
 background = """

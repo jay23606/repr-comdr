@@ -2,6 +2,7 @@ id = "006_stuck_reset"
 board = "250469"
 title = "Power light on, nothing else"
 customer = "The red light comes on, the screen stays black. No READY, no cursor, not even a flicker when I switch it on."
+difficulty = 3
 faults = [ { kind = "dead", component = "U23" } ]
 background = """
 The CPU only starts once its /RES line (pin 40) goes high. On 250469 the

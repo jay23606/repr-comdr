@@ -2,6 +2,7 @@ id = "004_char_rom"
 board = "250469"
 title = "Funny letters"
 customer = "It starts, but the letters in the middle of the screen are all scrambled."
+difficulty = 1
 faults = [ { kind = "dead", component = "U5" } ]
 background = """
 Based on a documented repair of a 250469 Rev 4.1 that started with garbled

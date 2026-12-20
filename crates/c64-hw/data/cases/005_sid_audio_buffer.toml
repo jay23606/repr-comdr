@@ -2,6 +2,7 @@ id = "005_sid_audio_buffer"
 board = "250469"
 title = "The sound chip faded away"
 customer = "The sound got quieter and noisier over weeks. Now it is completely gone, the picture is fine."
+difficulty = 3
 faults = [ { kind = "open", component = "Q3" } ]
 background = """
 On 250469 the SID's AUDIO OUT (pin 27) does not go to the A/V socket

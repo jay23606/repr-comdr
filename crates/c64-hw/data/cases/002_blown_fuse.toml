@@ -2,6 +2,7 @@ id = "002_blown_fuse"
 board = "250469"
 title = "Silent after a thunderstorm"
 customer = "It starts and BASIC works, but games have no sound at all."
+difficulty = 1
 faults = [ { kind = "open", component = "F1" } ]
 background = """
 On 250469 the SID's +9 V VDD is derived from the 9 V AC supply (bridge CR2,

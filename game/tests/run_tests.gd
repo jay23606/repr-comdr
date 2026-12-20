@@ -239,5 +239,24 @@ func _initialize() -> void:
 	scene._set_black_gnd()
 	check(scene.ui.black.text.ends_with("GND"), "black probe back on GND")
 
+	# New Repair: random job of the chosen difficulty, case hidden until fixed.
+	check(RepairBench.difficulty_names().size() == 5, "five named difficulties")
+	scene.ui.difficulty.select(0)
+	scene._on_new_repair()
+	var job: Dictionary = scene.bench.case_info()
+	check(job.get("difficulty", 0) == 1, "random job is level 1: %s" % job)
+	check(scene.job_hidden and scene.ui.title.text.begins_with("Repair job #"),
+		"random job title hidden: " + scene.ui.title.text)
+	check(scene.ui.case_select.selected == -1, "case dropdown hides the random job")
+	check(scene.ui.customer.text.length() > 5, "customer story shown")
+	for f in ["002_blown_fuse:F1", "004_char_rom:U5"]:
+		if job.get("id", "") == f.get_slice(":", 0):
+			scene._select(f.get_slice(":", 1))
+			scene._on_replace()
+	scene._on_evaluate()
+	check(not scene.job_hidden and scene.ui.title.text == job.get("title", ""),
+		"fixed random job reveals the case: " + scene.ui.title.text)
+	check(scene.ui.log.text.contains(job.get("id", "?")), "log names the case: " + scene.ui.log.text)
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
