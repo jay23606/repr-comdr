@@ -237,7 +237,10 @@ impl RepairBench {
     fn measure_diode(&mut self, designator: GString, pin: i64) -> PackedFloat64Array {
         let r = self.with_pin(&designator, pin, |s, d, p| s.measure_diode_to_gnd(d, p));
         if r.is_some() {
-            self.charge(format!("Diode {designator} pin {pin}"), effort::COST_MEASURE);
+            self.charge(
+                format!("Diode {designator} pin {pin}"),
+                effort::COST_MEASURE,
+            );
         }
         let volts = |v: Option<f32>| v.map_or(f64::INFINITY, f64::from);
         let (a, b) = match r {

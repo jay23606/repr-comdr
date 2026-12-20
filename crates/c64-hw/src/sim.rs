@@ -1438,7 +1438,10 @@ mod tests {
         assert!(near(s.measure_ohms(("U9", 27), ("Q3", 3)).unwrap(), 10e3)); // R9
         assert!(near(s.measure_ohms(("CR6", 2), ("F1", 2)).unwrap(), 560.0)); // R16
         // Two RP5 pull-ups in series between LORAM and HIRAM.
-        assert!(near(s.measure_ohms(("U6", 29), ("U6", 28)).unwrap(), 6600.0));
+        assert!(near(
+            s.measure_ohms(("U6", 29), ("U6", 28)).unwrap(),
+            6600.0
+        ));
         assert!(near(s.measure_ohms(("C43", 1), ("U6", 6)).unwrap(), 3300.0)); // RP3
     }
 
