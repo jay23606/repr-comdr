@@ -119,6 +119,31 @@ func _initialize() -> void:
 	await process_frame
 	check(scene.tv_texture != null, "TV shows the emulated picture")
 
+	# Camera input: the left panel swallows the wheel, the 3D view zooms.
+	var wheel := func(pos: Vector2) -> void:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_WHEEL_UP
+		ev.pressed = true
+		ev.position = pos
+		scene._unhandled_input(ev)
+	var d0: float = scene.cam_dist
+	wheel.call(Vector2(20, 20))
+	check(scene.cam_dist == d0, "wheel over the left panel does not zoom the scene")
+	wheel.call(Vector2(1000, 20))
+	check(scene.cam_dist < d0, "wheel over the 3D view zooms")
+	var t0: Vector3 = scene.cam_target
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	drag.relative = Vector2(-50, 0)
+	drag.position = Vector2(1000, 20)
+	scene._unhandled_input(drag)
+	check(scene.cam_target.distance_to(t0) > 0.005, "middle drag pans the camera")
+	var home := InputEventKey.new()
+	home.keycode = KEY_HOME
+	home.pressed = true
+	scene._unhandled_input(home)
+	check(scene.cam_target == scene.CAM_TARGET_HOME, "Home resets the view")
+
 	# Part in hand: remove, inspect, rotate, put back.
 	scene.ui.power.button_pressed = false
 	scene._select("U7")
@@ -128,11 +153,11 @@ func _initialize() -> void:
 		"VIC-II in hand with its legs")
 	check(not scene.component_nodes["U7"].visible and scene.footprint_nodes["U7"].pads.visible,
 		"empty holes on the board")
-	var drag := InputEventMouseMotion.new()
-	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
-	drag.relative = Vector2(40, 10)
+	var turn := InputEventMouseMotion.new()
+	turn.button_mask = MOUSE_BUTTON_MASK_LEFT
+	turn.relative = Vector2(40, 10)
 	var before: Basis = scene.hand_root.basis
-	scene._on_hand_input(drag)
+	scene._on_hand_input(turn)
 	check(not scene.hand_root.basis.is_equal_approx(before), "mouse drag turns the part")
 	scene.ui.socket.button_pressed = true
 	scene._on_install(false)
