@@ -293,6 +293,21 @@ impl Simulation {
         }
     }
 
+    /// Sound at the A/V socket since the last call (see
+    /// [`Machine::take_audio`]): the SID's output when the audio path works
+    /// ([`Audio::Ok`]), silence otherwise.
+    pub fn take_audio(&mut self) -> Vec<f32> {
+        let ok = self.audio() == Audio::Ok;
+        let Some(m) = &mut self.machine else {
+            return Vec::new();
+        };
+        let mut a = m.take_audio();
+        if !ok {
+            a.fill(0.0);
+        }
+        a
+    }
+
     /// The picture on the TV while a program runs.
     pub fn frame(&self) -> Option<Frame> {
         self.machine.as_ref().map(Machine::frame)
@@ -1634,6 +1649,24 @@ mod tests {
         assert_eq!(s.measure_ac("F1", 2).unwrap(), 0.0);
         assert_eq!(s.measure_dc("CR2", 2).unwrap(), 0.0);
         assert_eq!(s.measure_dc("U9", 28).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn diagnostic_cart_sound_reaches_the_socket_only_when_the_path_works() {
+        let loud = |faults: Vec<Fault>| {
+            let mut s = off(faults);
+            s.insert_cartridge(Cartridge::diagnostic()).unwrap();
+            s.set_power(true);
+            s.run(250 * crate::machine::CYCLES_PER_FRAME);
+            s.take_audio().iter().filter(|x| x.abs() > 0.05).count()
+        };
+        assert!(loud(vec![]) > 1000);
+        assert_eq!(
+            loud(vec![Fault::Open {
+                component: "F1".into()
+            }]),
+            0
+        );
     }
 
     fn approx(a: f32, b: f32) -> bool {

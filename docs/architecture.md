@@ -103,8 +103,7 @@ zásobníku dřív, než nastaví VIC-II), mrtvá U5 = smetí, ostatní READY.
 Napájení, hodiny a zvuk dál počítá funkční model.
 
 Zjednodušení: časování po instrukcích (ne po půlcyklech), VIC-II nekrade cykly,
-jen textový režim; CIA jen registry a časovače A/B bez přerušení; SID jen
-registry; open bus = poslední bajt, který CPU na sběrnici viděl.
+jen textový režim; CIA jen registry a časovače A/B bez přerušení; open bus = poslední bajt, který CPU na sběrnici viděl.
 
 **Diagnostická cartridge** (`rom/diag.s`, vlastní kód pod MIT, žádný kód
 Commodore ani Dead Test) je Ultimax cartridge 8 KB na $E000. Nepotřebuje
@@ -115,6 +114,18 @@ KERNAL ani znakovou ROM (VIC-II bere tvary znaků z ROMH na $F000). Postup:
    počet bliknutí = nejnižší vadný datový bit + 1 (1–4 = U10, 5–8 = U11 na 250469).
 3. Test obrazové RAM a barevné RAM, pak ve smyčce RAM $0200–$0FFF a obě CIA
    (DDRB a časovač A); výsledky „OK“ / „BAD“ s vadnými bity, počítadlo průchodů.
+4. Na konci každého průchodu zvukový test (#30): tóny C, E, G postupně na
+   hlasech 1–3 (trojúhelník, pila, pulz), každý ~0,26 s. Technik poslouchá.
+
+**Zvuk ze SID** (`src/sid.rs`, vlastní kód pod MIT podle popisu registrů, nic
+z reSID): tři hlasy s 24bitovým akumulátorem, čtyři průběhy (kombinace = AND),
+test bit, šum z 23bitového LFSR, ADSR s časy z datasheetu (lineárně) a hlasitost.
+Chybí filtr, ring modulace, synchronizace a rozdíly 6581/8580. `Machine`
+zapisuje zápisy do SID s časem v cyklech a na konci snímku z nich vyrenderuje
+44,1 kHz (`take_audio`, drží max. 0,5 s). `Simulation::take_audio` pustí zvuk
+na A/V konektor jen při `Audio::Ok` (pojistka, napájení 9 V, buffer Q3), jinak
+ticho. Godot ho přehrává přes `AudioStreamGenerator`. Zda je slyšet, dál
+rozhoduje funkční model, syntéza jen dodá, co zní.
 
 ROM se sestaví vlastním assemblerem (`src/asm.rs`) při startu hry, takže repo
 nepotřebuje cizí nástroje. Pro skutečný C64 (např. C64 Ultimate):
@@ -266,7 +277,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý
    monitor/BASIC v našem KERNALu; časování po cyklech (VIC-II krade cykly);
-   závady adresních linek DRAM a zaseknuté piny dalších čipů; zvuk ze SID.
+   závady adresních linek DRAM a zaseknuté piny dalších čipů; ~~zvuk ze SID~~
+   (hotovo bez filtru; dál filtr a čtení OSC3/ENV3).
 4. **Osciloskop** nad průběhy signálů z cyklové emulace.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
 6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export

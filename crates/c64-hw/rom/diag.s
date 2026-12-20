@@ -17,6 +17,8 @@
 ;     whole screen flashes: N flashes = lowest bad data bit + 1, then a pause.
 ;  3. With a working stack: test screen RAM and colour RAM once, then loop
 ;     testing RAM $0200-$03FF/$0800-$0FFF and both CIAs, redrawing results.
+;  4. At the end of every pass a sound test: one tone on each SID voice
+;     (triangle, sawtooth, pulse), about a quarter of a second each.
 ;
 ; Build: cargo run -p c64-hw --bin diagcart -- diag.crt   (or .bin)
 
@@ -27,6 +29,7 @@ BGCOL    = $D021
 RASTER   = $D012
 SCROLY   = $D011
 SPR7X    = $D00E        ; scratch counter while RAM is not trusted
+SID      = $D400
 SIDVOL   = $D418
 CIA1     = $DC00
 CIA2     = $DD00
@@ -243,6 +246,8 @@ main_loop:
         ora cia2bad
         sta cia2bad
 
+        jsr sound_test
+
         sed
         clc
         lda pass
@@ -255,6 +260,59 @@ main_loop:
 
         jsr draw
         jmp main_loop
+
+; --------------------------------------------------------------------------
+; Sound test: C, E, G on voices 1, 2, 3 with triangle, sawtooth, pulse.
+; Nothing to check in software: the technician listens.
+sound_test:
+        lda #$0F
+        sta SIDVOL
+        ldx #0
+@voice: ldy voice_off,x
+        lda notes_lo,x
+        sta SID,y
+        lda notes_hi,x
+        sta SID+1,y
+        lda #$00
+        sta SID+2,y
+        lda #$08                ; pulse width 50 %
+        sta SID+3,y
+        lda #$09                ; attack 2 ms, decay 750 ms
+        sta SID+5,y
+        lda #$A0                ; sustain 10, release 6 ms
+        sta SID+6,y
+        lda waves,x
+        ora #1                  ; gate on
+        sta SID+4,y
+        jsr wait
+        ldy voice_off,x
+        lda waves,x             ; gate off
+        sta SID+4,y
+        inx
+        cpx #3
+        bne @voice
+        jsr wait                ; let the last tone die away
+        rts
+
+; About 0.26 s: 200 x 256 x 5 cycles. Keeps X.
+wait:   stx tmp
+        ldx #200
+@outer: ldy #0
+@inner: dey
+        bne @inner
+        dex
+        bne @outer
+        ldx tmp
+        rts
+
+voice_off:
+        .byte 0, 7, 14
+notes_lo:
+        .byte $CA, $D6, $26     ; C5, E5, G5 at the PAL clock
+notes_hi:
+        .byte $22, $2B, $34
+waves:
+        .byte $10, $20, $40
 
 ; --------------------------------------------------------------------------
 ; RAM test of pages [ptr+1, endpg). Patterns $00 $FF $55 $AA, then each byte
@@ -656,6 +714,9 @@ texts:
         .byte $FF
         .byte 9, 1, LGREY
         .scr "CIA 2      $DD00"
+        .byte $FF
+        .byte 10, 1, LGREY
+        .scr "SOUND      $D400  LISTEN: C E G"
         .byte $FF
         .byte 11, 1, LGREY
         .scr "PASS"

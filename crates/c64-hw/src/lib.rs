@@ -25,6 +25,7 @@ pub mod firmware;
 pub mod machine;
 pub mod network;
 pub mod pla;
+pub mod sid;
 pub mod sim;
 
 pub use board::{Board, ComponentDef, ComponentKind, PinDef};
