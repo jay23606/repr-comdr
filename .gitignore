@@ -1,0 +1,36 @@
+# --- Copyrighted ROM / firmware images: never commit (see docs/LICENSING.md) ---
+roms/
+*.rom
+*.ROM
+kernal*
+basic*.bin
+basic*.rom
+chargen*
+characters*.bin
+dos1541*
+1541*.bin
+
+# --- Third-party media images: never commit; own test files can be whitelisted with !path ---
+*.d64
+*.d71
+*.d81
+*.g64
+*.t64
+*.tap
+*.crt
+*.prg
+*.sid
+
+# --- Build output ---
+/target/
+**/target/
+.godot/
+*.import.tmp
+/build/
+/export/
+
+# --- Editors / OS ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
