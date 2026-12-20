@@ -284,6 +284,9 @@ scripts/dev-build.sh --install-godot   # chybí-li Godot, stáhne ho do ~/.local
 
 Potřeba: Rust stable, Godot 4.5 nebo novější (testováno na 4.8).
 
+Balíčky pro hráče (Linux, Windows, macOS, web): `scripts/package.sh`, návod v
+[packaging.md](packaging.md).
+
 ## Známé problémy
 
 - Headless editor (`--import`) s načteným rozšířením spadne (SIGSEGV) **až při

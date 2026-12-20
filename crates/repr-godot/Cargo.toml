@@ -14,3 +14,12 @@ crate-type = ["cdylib"]
 [dependencies]
 c64-hw.workspace = true
 godot.workspace = true
+
+[features]
+default = ["native"]
+# Desktop builds: prebuilt Godot API bindings.
+native = ["godot/api-4-7"]
+# Web export (scripts/package.sh web): nightly + wasm32-unknown-emscripten,
+# with --no-default-features. The prebuilt bindings are 64-bit only, so the
+# API is generated from the Godot binary in $GODOT4_BIN.
+web = ["godot/api-custom", "godot/experimental-wasm", "godot/experimental-wasm-nothreads", "godot/lazy-function-tables"]
