@@ -46,15 +46,16 @@ game/                      Godot 4 projekt
   parametrů (`params` v TOML: `vz`, `vbe`, `ripple_v` …) a čip „běží“, jen když všechny
   jeho napájecí piny vidí svou větev. Proto třeba přerušená F1 na 250469 vypne jen
   SID (8580 bere 9 V), zatímco VIC-II 8565 jede na 5 V a obraz zůstane.
-- **Napájení SID na 250469 je diskrétní** (ověřeno: service manual, C64-Wiki,
-  homecomputerguy.de, MJK): deska nemá třívývodový stabilizátor. 9 V AC → F1 →
-  můstek CR2 (S2VB10) → surové ss napětí ~11,4 V → emitorový sledovač Q3 (2SC1815),
-  jehož bázi drží zenerka CR7 (~10 V, RD10ESB2/HZ11A1; pro 6581 RD13/HZ12) → SID
-  pin 28 ≈ 9,0 V. Předřadný odpor zenerky a filtrační kondenzátor zatím nemají
-  ověřené označení, proto jsou zahrnuty v parametrech (`fed_from`, `ripple_v`).
+- **Napájení SID na 250469 je diskrétní** (ověřeno ze schématu Rev B na
+  zimmers.net, parts listu v service manualu a C64-Wiki): deska nemá třívývodový
+  stabilizátor. 9 V AC → F1 1,5 A → můstek CR2 → „9V UNREG“ ~11,4 V (C63). Nábojová
+  pumpa C45/CR4/CR3/C66 k tomu přičte další špičku AC → ~22,5 V. Z toho sériový
+  stabilizátor Q5 (2SC1384), bázi drží zenerka CR7 přes R100 1,8 k (9,6 V pro 8580,
+  12,6 V pro 6581) → SID pin 28 ≈ 9,0 V. Z +9 V se napájí i Q3 (2SC1815), emitorový
+  sledovač, který vede zvuk ze SID pin 27 na A/V konektor.
 - **Závady na úrovni součástek:** `dead`, `open`, `short`, `overvoltage`. Zkrat
   v můstku CR2 při zapnutí přepálí F1; samotná nová pojistka se znovu přepálí,
-  dokud se nevymění i můstek.
+  dokud se nevymění i můstek. Přerušená zenerka CR7 pustí na SID ~22 V.
 
 ## Body úsilí (effort)
 
@@ -84,8 +85,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 - Případ 002: přerušená pojistka F1 → obraz OK, bez zvuku, chybí 9 V AC za pojistkou.
 - Případ 003: mrtvá DRAM U11 (D4–D7) → černá obrazovka (podle deníku Retro Repairs).
 - Případ 004: vadná znaková ROM U5 → rozsypané znaky (podle deníku breadbox64).
-- Případ 005: vadný tranzistor Q3 v napájení SID → bez zvuku; F1, 9 V AC, surové
-  napětí i zenerka v pořádku, chybí jen napětí na emitoru (podle homecomputerguy.de).
+- Případ 005: vadný tranzistor Q3 (zvukový výstup SID) → bez zvuku, i když SID
+  má 9 V a na pinu 27 signál je (podle homecomputerguy.de a schématu).
 - Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
@@ -93,8 +94,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 ## Další kroky (návrh pořadí)
 
-1. **Dokončit data desky 250469:** předřadný odpor CR7 a filtrační kondenzátor
-   za CR2, zapojení pojistky (že je v 9 V AC větvi), napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
+1. **Dokončit data desky 250469:** kondenzátory jako samostatné součástky
+   (C63, C45, C66 …), motor kazetofonu (Q1/Q2/CR1), TOD hodiny CIA (U23, CR6),
+   napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
    a pasivní součástky ze schématu 252312. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
