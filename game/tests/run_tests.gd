@@ -106,6 +106,19 @@ func _initialize() -> void:
 				loud += 1
 		check((loud > 1000) == (c == "004_char_rom"), "%s: cartridge sound test, %d loud samples" % [c, loud])
 
+	# SID test cartridge (#32): a test program for the sound chip.
+	b.load_case("004_char_rom")
+	check(b.insert_cart("sid") == "" and b.cart_kind() == "sid", "SID test cart plugs in")
+	b.set_power(true)
+	for i in 100:
+		b.run_frame()
+	var sid_loud := 0
+	for x in b.take_audio():
+		if absf(x) > 0.05:
+			sid_loud += 1
+	check(sid_loud > 1000, "SID test cart plays: %d loud samples" % sid_loud)
+	b.set_power(false)
+
 	# Diagnostic cartridge: the real CPU runs our ROM and shows results.
 	b.load_case("001_dead_pla")
 	check(b.insert_diag_cart() == "", "plug diagnostic cartridge")
@@ -161,6 +174,11 @@ func _initialize() -> void:
 	scene.ui.power.button_pressed = false
 	scene.ui.cart.button_pressed = true
 	check(bench_has_cart(scene), "UI plugs the cartridge")
+	scene.ui.sid_cart.button_pressed = true
+	check(scene.bench.cart_kind() == "sid" and not scene.ui.cart.button_pressed
+		and scene.ui.sid_cart.text.ends_with("IN"), "one port: SID cart replaces the diag cart")
+	scene.ui.cart.button_pressed = true
+	check(scene.bench.cart_kind() == "diag", "diag cart back in")
 	scene.ui.power.button_pressed = true
 	await process_frame
 	await process_frame
