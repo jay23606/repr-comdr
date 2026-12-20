@@ -9,6 +9,9 @@ pub enum Fault {
     Dead { component: String },
     /// Open circuit through the part (blown fuse, cracked trace inside a part).
     Open { component: String },
+    /// Short circuit through the part: a diode conducting both ways, a
+    /// transistor shorted collector to emitter.
+    Short { component: String },
     /// Power supply delivers this voltage on its +5 V DC output (the classic
     /// failing C64 brick that kills chips).
     Overvoltage { component: String, volts: f32 },
@@ -19,6 +22,7 @@ impl Fault {
         match self {
             Fault::Dead { component }
             | Fault::Open { component }
+            | Fault::Short { component }
             | Fault::Overvoltage { component, .. } => component,
         }
     }
