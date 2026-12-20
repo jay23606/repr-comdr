@@ -34,7 +34,7 @@ func _initialize() -> void:
 	check(b.power_led(), "power LED on")
 	check(b.screen() == "black", "dead PLA gives black screen")
 	check(b.probe_logic("U4", 22) == "floating", "KERNAL /CS floating")
-	check(absf(b.measure_dc("U6", 6) - 5.05) < 0.01, "CPU VCC 5.05 V")
+	check(absf(b.measure_dc("U6", 6) - 5.04) < 0.01, "CPU VCC 5.04 V (brick under ~0.5 A load)")
 	check(is_nan(b.measure_dc("U8", 99)), "unmodelled pin gives NAN")
 	check(is_nan(b.measure_ohms("C66", 1)), "no ohms reading while powered")
 	check(b.replace("U8") != "", "replace refused while powered")
