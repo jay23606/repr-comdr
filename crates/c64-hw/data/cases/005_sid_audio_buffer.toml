@@ -1,0 +1,17 @@
+id = "005_sid_audio_buffer"
+board = "250469"
+title = "The sound chip faded away"
+customer = "The sound got quieter and noisier over weeks. Now it is completely gone, the picture is fine."
+faults = [ { kind = "open", component = "Q3" } ]
+background = """
+On 250469 the SID's AUDIO OUT (pin 27) does not go to the A/V socket
+directly: it passes R9 into the base of the 2SC1815 transistor Q3, an emitter
+follower whose emitter drives the audio line of the A/V socket through C77.
+In the repair log the sound was very quiet and noisy and replacing Q3 alone
+fixed it. Simplified here as a fully open Q3: the SID is powered (9 V on pin
+28) and its output toggles, but nothing comes out of Q3's emitter.
+"""
+sources = [
+  "https://homecomputerguy.de/en/2021/12/17/c64c-against-nuclear-power-with-a-to-quiet-sound-chip/ (250469: quiet, noisy sound, Q3 2SC1815 replaced)",
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif (Q3 as SID audio buffer, R9, R12, C77)",
+]

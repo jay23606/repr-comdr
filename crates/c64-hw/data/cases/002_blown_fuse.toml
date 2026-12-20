@@ -5,10 +5,11 @@ customer = "It starts and BASIC works, but games have no sound at all."
 faults = [ { kind = "open", component = "F1" } ]
 background = """
 On 250469 the SID's +9 V VDD is derived from the 9 V AC supply (bridge CR2,
-zener CR7, transistor Q3), while the 8565 VIC-II runs on 5 V only, so the
-picture survives a dead 9 V AC line.
-Blown internal fuses on 250469 are documented in repair logs. Still to verify
-on the schematic: what else hangs on 9 V AC (CIA TOD, user port, cassette).
+charge pump CR3/C66, series regulator Q5 with zener CR7), while the 8565
+VIC-II runs on 5 V only, so the picture survives a dead 9 V AC line.
+Blown internal fuses on 250469 are documented in repair logs. Also on the
+fused 9 V AC per the schematic, not modelled yet: CIA TOD clock (via U23),
+user port 9 V AC, cassette motor supply (Q1 from 9V UNREG).
 """
 sources = [
   "http://tech.guitarsite.de/c64_scope.html (+9 V for SID U9 pin 28 from 9 V AC)",

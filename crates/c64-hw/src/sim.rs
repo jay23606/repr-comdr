@@ -302,6 +302,23 @@ impl Simulation {
                 };
                 v.insert(out, vdc);
             }
+            ComponentKind::ChargePump => {
+                let (Some((_, vac)), Some((_, vbase)), Some((out, _))) =
+                    (get(v, "AC"), get(v, "BASE"), get(v, "OUT"))
+                else {
+                    return;
+                };
+                let vout = if open {
+                    0.0
+                } else if short || vac <= 0.0 {
+                    // No pumping: at most the base voltage leaks through.
+                    (vbase - DIODE_DROP).max(0.0)
+                } else {
+                    let peak = vac * std::f32::consts::SQRT_2 - 2.0 * DIODE_DROP;
+                    (vbase + peak - c.param("ripple_v", 0.0)).max(0.0)
+                };
+                v.insert(out, vout);
+            }
             ComponentKind::Zener => {
                 let Some((k, _)) = get(v, "K") else {
                     return;
@@ -326,6 +343,11 @@ impl Simulation {
                 else {
                     return;
                 };
+                // Only transistors that drive a DC rail belong to the power
+                // chain; signal stages (audio buffer) are handled in net_level.
+                if self.board.net(&e).map(|n| n.kind) != Some(NetKind::Dc) {
+                    return;
+                }
                 let ve = if short {
                     vc
                 } else if open {
@@ -403,8 +425,44 @@ impl Simulation {
         }
     }
 
+    /// The SID itself produces sound on its AUDIO OUT pin.
+    fn sid_sound(&self) -> bool {
+        self.boots() && self.works(ComponentKind::Sid)
+    }
+
+    /// Level on the A/V connector's audio line, after the transistor buffer
+    /// whose emitter drives `AUD_OUT` (Q3 on 250469).
+    fn audio_out_level(&self) -> LogicLevel {
+        let Some(buf) = self
+            .board
+            .components_of(ComponentKind::Npn)
+            .find(|c| c.pin_named("E").is_some_and(|p| p.net == "AUD_OUT"))
+        else {
+            return if self.sid_sound() {
+                LogicLevel::Pulsing
+            } else {
+                LogicLevel::Floating
+            };
+        };
+        let collector_ok = buf
+            .pin_named("C")
+            .and_then(|p| self.board.net(&p.net))
+            .is_some_and(|n| self.rail(&n.name) >= n.nominal * SUPPLY_TOLERANCE);
+        if self.is_short(&buf.designator) {
+            // Collector shorted to emitter: DC on the output, no signal.
+            LogicLevel::High
+        } else if self.is_open(&buf.designator) || !collector_ok {
+            // Emitter resistor pulls the dead stage to ground.
+            LogicLevel::Low
+        } else if self.sid_sound() {
+            LogicLevel::Pulsing
+        } else {
+            LogicLevel::Low
+        }
+    }
+
     pub fn audio(&self) -> Audio {
-        if self.boots() && self.works(ComponentKind::Sid) {
+        if self.powered && self.audio_out_level() == LogicLevel::Pulsing {
             Audio::Ok
         } else {
             Audio::Silent
@@ -441,12 +499,13 @@ impl Simulation {
             "RAS" | "CAS" if self.vic_running() => LogicLevel::Pulsing,
             "RAS" | "CAS" => LogicLevel::High,
             "AUDIO" => {
-                if self.audio() == Audio::Ok {
+                if self.sid_sound() {
                     LogicLevel::Pulsing
                 } else {
                     LogicLevel::Floating
                 }
             }
+            "AUD_OUT" => self.audio_out_level(),
             "PHI2" if self.cpu_running() => LogicLevel::Pulsing,
             "PHI0" | "PHI2" => LogicLevel::Low,
             "RESET" => LogicLevel::High,
@@ -555,7 +614,7 @@ mod tests {
         let s = sim(vec![]);
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
         assert!((s.measure_dc("U6", 6).unwrap() - 5.05).abs() < 1e-3);
-        assert!((s.measure_dc("U9", 28).unwrap() - 9.02).abs() < 1e-3);
+        assert!((s.measure_dc("U9", 28).unwrap() - 9.0).abs() < 0.05);
         assert_eq!(s.probe_logic("U6", 39).unwrap(), LogicLevel::Pulsing);
         assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Pulsing);
     }
@@ -608,31 +667,34 @@ mod tests {
     #[test]
     fn healthy_sid_supply_chain() {
         let s = sim(vec![]);
-        // 9.6 V AC * sqrt(2) - 2 diode drops - ripple.
-        assert!(approx(s.measure_dc("Q3", 2).unwrap(), 11.38));
-        assert!(approx(s.measure_dc("CR7", 2).unwrap(), 9.7));
-        assert!(approx(s.measure_dc("Q3", 1).unwrap(), 9.02));
+        // Bridge: 9.6 V AC * sqrt(2) - 2 diode drops - ripple.
+        assert!(approx(s.measure_dc("CR2", 2).unwrap(), 11.38));
+        // Charge pump stacks another AC peak on top.
+        assert!(approx(s.measure_dc("Q5", 2).unwrap(), 22.56));
+        assert!(approx(s.measure_dc("CR7", 2).unwrap(), 9.6));
+        assert!(approx(s.measure_dc("Q5", 1).unwrap(), 9.0));
+        assert_eq!(s.probe_logic("Q3", 1).unwrap(), LogicLevel::Pulsing);
     }
 
     #[test]
     fn open_pass_transistor_silent_with_good_inputs() {
         let s = sim(vec![Fault::Open {
-            component: "Q3".into(),
+            component: "Q5".into(),
         }]);
         assert_eq!(s.screen(), Screen::Ready);
         assert_eq!(s.audio(), Audio::Silent);
         assert!(s.measure_ac("F1", 2).unwrap() > 9.0);
-        assert!(approx(s.measure_dc("Q3", 2).unwrap(), 11.38));
-        assert!(approx(s.measure_dc("Q3", 3).unwrap(), 9.7));
-        assert_eq!(s.measure_dc("Q3", 1).unwrap(), 0.0);
+        assert!(approx(s.measure_dc("Q5", 2).unwrap(), 22.56));
+        assert!(approx(s.measure_dc("Q5", 3).unwrap(), 9.6));
+        assert_eq!(s.measure_dc("Q5", 1).unwrap(), 0.0);
     }
 
     #[test]
-    fn open_zener_lets_sid_supply_rise() {
+    fn open_zener_lets_sid_supply_run_away() {
         let s = sim(vec![Fault::Open {
             component: "CR7".into(),
         }]);
-        assert!(approx(s.measure_dc("U9", 28).unwrap(), 11.38 - 0.68));
+        assert!(approx(s.measure_dc("U9", 28).unwrap(), 22.56 - 0.6));
     }
 
     #[test]
@@ -645,11 +707,36 @@ mod tests {
     }
 
     #[test]
-    fn shorted_transistor_passes_raw_dc() {
+    fn shorted_pass_transistor_passes_pump_voltage() {
         let s = sim(vec![Fault::Short {
+            component: "Q5".into(),
+        }]);
+        assert!(approx(s.measure_dc("U9", 28).unwrap(), 22.56));
+    }
+
+    #[test]
+    fn dead_charge_pump_starves_the_regulator() {
+        let s = sim(vec![Fault::Open {
+            component: "CR3".into(),
+        }]);
+        assert!(approx(s.measure_dc("CR2", 2).unwrap(), 11.38));
+        assert_eq!(s.measure_dc("Q5", 2).unwrap(), 0.0);
+        assert_eq!(s.audio(), Audio::Silent);
+    }
+
+    #[test]
+    fn open_audio_buffer_sid_plays_but_no_sound_out() {
+        let s = sim(vec![Fault::Open {
             component: "Q3".into(),
         }]);
-        assert!(approx(s.measure_dc("U9", 28).unwrap(), 11.38));
+        assert_eq!(s.screen(), Screen::Ready);
+        assert_eq!(s.audio(), Audio::Silent);
+        // SID itself is fine and powered...
+        assert!(approx(s.measure_dc("U9", 28).unwrap(), 9.0));
+        assert_eq!(s.probe_logic("U9", 27).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.probe_logic("Q3", 3).unwrap(), LogicLevel::Pulsing);
+        // ...the buffer's emitter is dead.
+        assert_eq!(s.probe_logic("Q3", 1).unwrap(), LogicLevel::Low);
     }
 
     #[test]
