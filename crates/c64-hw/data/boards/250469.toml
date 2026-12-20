@@ -8,14 +8,19 @@
 # partial: only what the cases need so far.
 #
 # Coordinates: millimetres, origin = rear-left corner of the PCB seen from the
-# component side, x to the right, y towards the front (keyboard edge).
-# Positions are PLACEHOLDERS until photo-based placement.
+# component side, x to the right, y towards the front (keyboard edge); pos_mm
+# is the top-left corner of the part's footprint.
+# Positions and sizes are measured from a top-down photo of a 250469 board
+# (PCB 252311 Rev 3; photo not in the repo), scaled by the known 2.54 mm DIP
+# pin pitch and 3.96 mm user port finger pitch. Expect +-3 mm; board outline
+# 371 x 126 mm from the same photo, to confirm with a ruler. Parts not
+# visible on the photo (and off-board PSU) keep placeholder positions.
 #
 # Only facts are taken from the sources; no text or images are copied.
 
 id = "250469"
 name = "C64C mainboard 250469 (short board)"
-size_mm = [280.0, 165.0]
+size_mm = [371.0, 126.0]
 
 [sources]
 sm = "Commodore C64/C64C Service Manual, March 1992, PN 314001-03, parts list 250469-01 (p. 40)"
@@ -58,7 +63,7 @@ designator = "PSU"
 part = "External power supply (9 V AC + 5 V DC)"
 kind = "power_supply"
 off_board = true
-pos_mm = [300.0, 30.0]
+pos_mm = [385.0, 30.0]
 size_mm = [50.0, 80.0]
 sources = ["rr", "sch"]
 # Pin numbers = power input CN7 (7-pin DIN): 1-3 GND, 4-5 +5 V, 6-7 9 V AC
@@ -73,8 +78,8 @@ pins = [
 designator = "F1"
 part = "Fuse 1.5 A 250 V (903556-18), 9 V AC line"
 kind = "fuse"
-pos_mm = [262.0, 20.0]
-size_mm = [18.0, 6.0]
+pos_mm = [334.7, 40.1]
+size_mm = [9.2, 35.4]
 verified = true
 sources = ["sm", "sch", "rrr"]
 pins = [
@@ -114,8 +119,8 @@ nominal = 9.6
 designator = "CR2"
 part = "Bridge rectifier 100 V 2 A S2VB10 (alt. DBA20B/DBA20C), 9 V AC"
 kind = "bridge_rectifier"
-pos_mm = [262.0, 34.0]
-size_mm = [10.0, 10.0]
+pos_mm = [318.8, 52.2]
+size_mm = [11.7, 12.1]
 verified = true
 sources = ["sm", "wiki", "sch"]
 # ripple_v includes the load on C63.
@@ -132,8 +137,8 @@ pins = [
 designator = "CR3"
 part = "1N4001 charge pump diode (with C45 220 uF, CR4 1N4001, C66 330 uF/35 V)"
 kind = "charge_pump"
-pos_mm = [256.0, 34.0]
-size_mm = [6.0, 3.0]
+pos_mm = [294.7, 53.2]
+size_mm = [11.7, 11.2]
 verified = true
 sources = ["sm", "sch"]
 params = { ripple_v = 1.0 }
@@ -147,8 +152,8 @@ pins = [
 designator = "CR7"
 part = "Zener diode 9.6 V (RD10ESB2 / HZ11A1; 6581 boards: 12.6 V), SID VDD reference"
 kind = "zener"
-pos_mm = [250.0, 150.0]
-size_mm = [4.0, 2.0]
+pos_mm = [308.0, 90.5]
+size_mm = [4.2, 5.6]
 verified = true
 sources = ["sm", "sch", "hcg", "mjk"]
 # Sits next to the keyboard connector (mjk); coordinates still placeholder.
@@ -164,8 +169,8 @@ pins = [
 designator = "Q5"
 part = "NPN transistor 2SC1384, SID VDD series pass"
 kind = "npn"
-pos_mm = [256.0, 150.0]
-size_mm = [5.0, 4.0]
+pos_mm = [300.5, 70.0]
+size_mm = [10.8, 5.6]
 verified = true
 sources = ["sm", "sch"]
 params = { vbe = 0.6, vce_sat = 0.2 }
@@ -181,8 +186,8 @@ pins = [
 designator = "Q3"
 part = "NPN transistor 2SC1815, SID audio output buffer"
 kind = "npn"
-pos_mm = [170.0, 30.0]
-size_mm = [5.0, 4.0]
+pos_mm = [208.8, 55.0]
+size_mm = [7.5, 5.6]
 verified = true
 sources = ["sm", "sch", "hcg"]
 params = { vbe = 0.6, vce_sat = 0.2 }
@@ -196,8 +201,8 @@ pins = [
 designator = "U6"
 part = "MOS 8500 CPU (6510 compatible)"
 kind = "cpu"
-pos_mm = [140.0, 85.0]
-size_mm = [52.0, 15.0]
+pos_mm = [81.0, 24.3]
+size_mm = [16.2, 58.8]
 verified = true
 sources = ["rr", "moc", "gs", "rrr"]
 pins = [
@@ -215,8 +220,8 @@ pins = [
 designator = "U8"
 part = "MOS 252535-01 Super PLA (64-pin; Rev A boards: 251715-01)"
 kind = "pla"
-pos_mm = [190.0, 110.0]
-size_mm = [40.0, 18.0]
+pos_mm = [118.0, 56.9]
+size_mm = [20.8, 63.4]
 verified = true
 sources = ["rr", "moc", "rrr", "bb"]
 pins = [
@@ -228,8 +233,8 @@ pins = [
 designator = "U4"
 part = "251913-01 BASIC+KERNAL ROM (23128)"
 kind = "rom_kernal"
-pos_mm = [110.0, 120.0]
-size_mm = [36.0, 15.0]
+pos_mm = [44.7, 67.2]
+size_mm = [17.5, 40.1]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
@@ -242,8 +247,8 @@ pins = [
 designator = "U5"
 part = "901225-01 Character ROM (2332)"
 kind = "rom_char"
-pos_mm = [200.0, 75.0]
-size_mm = [32.0, 15.0]
+pos_mm = [24.7, 72.8]
+size_mm = [18.0, 34.5]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -256,8 +261,8 @@ pins = [
 designator = "U7"
 part = "MOS 8565 VIC-II (PAL, 5 V only; NTSC: 8562)"
 kind = "vic"
-pos_mm = [205.0, 40.0]
-size_mm = [52.0, 15.0]
+pos_mm = [161.7, 54.7]
+size_mm = [16.3, 52.6]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
@@ -271,8 +276,8 @@ pins = [
 designator = "U20"
 part = "MOS 8701 clock generator"
 kind = "oscillator"
-pos_mm = [240.0, 70.0]
-size_mm = [20.0, 8.0]
+pos_mm = [183.8, 85.8]
+size_mm = [10.0, 21.5]
 verified = true
 sources = ["rr", "moc", "gs"]
 pins = []
@@ -281,8 +286,8 @@ pins = []
 designator = "U9"
 part = "MOS 8580 SID (9 V VDD)"
 kind = "sid"
-pos_mm = [150.0, 35.0]
-size_mm = [36.0, 15.0]
+pos_mm = [216.3, 79.9]
+size_mm = [15.8, 39.6]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
@@ -296,8 +301,8 @@ pins = [
 designator = "U1"
 part = "MOS 6526 CIA #1 (keyboard/joystick)"
 kind = "cia"
-pos_mm = [60.0, 135.0]
-size_mm = [52.0, 15.0]
+pos_mm = [250.5, 62.5]
+size_mm = [15.8, 55.0]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -310,8 +315,8 @@ pins = [
 designator = "U2"
 part = "MOS 6526 CIA #2 (serial/user port)"
 kind = "cia"
-pos_mm = [60.0, 30.0]
-size_mm = [52.0, 15.0]
+pos_mm = [3.0, 50.4]
+size_mm = [18.3, 56.9]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -324,8 +329,8 @@ pins = [
 designator = "U10"
 part = "41464 DRAM 64Kx4 (D0-D3)"
 kind = "dram"
-pos_mm = [40.0, 85.0]
-size_mm = [24.0, 9.0]
+pos_mm = [83.0, 92.4]
+size_mm = [10.0, 24.3]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -336,8 +341,8 @@ pins = [
 designator = "U11"
 part = "41464 DRAM 64Kx4 (D4-D7)"
 kind = "dram"
-pos_mm = [70.0, 85.0]
-size_mm = [24.0, 9.0]
+pos_mm = [98.0, 92.4]
+size_mm = [9.2, 24.3]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
