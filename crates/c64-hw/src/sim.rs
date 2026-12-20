@@ -106,6 +106,47 @@ const V5_DAMAGE: f32 = 5.7;
 const REGULATOR_DROPOUT: f32 = 2.0;
 /// Forward drop of one silicon diode; a bridge conducts through two.
 const DIODE_DROP: f32 = 0.7;
+/// Mains frequency: ripple of the rectified 9 V AC (PAL machines, 50 Hz).
+const MAINS_HZ: f32 = 50.0;
+/// 74LS14 positive-going threshold (typical, TI SN74LS14 data sheet).
+const LS14_VT_PLUS: f32 = 1.7;
+
+/// Electrolytic capacitors sitting on one net, summed.
+#[derive(Debug, Clone, Copy, Default)]
+struct CapState {
+    /// Rated capacitance, microfarads.
+    rated_uf: f32,
+    /// What is left of it (dried out, open, missing parts count less).
+    uf: f32,
+    /// One of them is shorted.
+    short: bool,
+    /// Sum of leakage conductances, siemens.
+    leak_s: f32,
+}
+
+impl CapState {
+    /// How much worse the filtering is than with healthy parts (1 = as
+    /// designed); infinite with no capacitance left.
+    fn ripple_scale(&self) -> f32 {
+        if self.rated_uf <= 0.0 {
+            1.0
+        } else if self.uf <= 0.0 {
+            f32::INFINITY
+        } else {
+            self.rated_uf / self.uf
+        }
+    }
+
+    /// Average sag of the net from leakage current at `volts`, with
+    /// `charges_per_s` recharges (100 for a full-wave bridge at 50 Hz):
+    /// ripple I / (n C), average half of it.
+    fn leak_sag(&self, volts: f32, charges_per_s: f32) -> f32 {
+        if self.leak_s <= 0.0 || self.uf <= 0.0 {
+            return 0.0;
+        }
+        volts * self.leak_s / (charges_per_s * self.uf * 1e-6) / 2.0
+    }
+}
 
 pub struct Simulation {
     board: Board,
@@ -460,13 +501,70 @@ impl Simulation {
             && self.has_fault(designator, |f| matches!(f, Fault::Short { .. }))
     }
 
-    fn apply_power_on_damage(&mut self) {
-        // A shorted bridge rectifier blows the fuse in front of it.
-        let mut blown = Vec::new();
-        for b in self.board.components_of(ComponentKind::BridgeRectifier) {
-            if !self.is_short(&b.designator) {
+    /// Electrolytic capacitors with a pin on `net`.
+    fn caps_on(&self, net: &str) -> CapState {
+        let mut st = CapState::default();
+        for c in self.board.components_of(ComponentKind::Capacitor) {
+            if !c.pins.iter().any(|p| p.net == net) {
                 continue;
             }
+            let rated = c.param("uf", 0.0);
+            st.rated_uf += rated;
+            if self.is_open(&c.designator) {
+                continue;
+            }
+            st.short |= self.is_short(&c.designator);
+            let mut left = rated;
+            for f in self.faults.iter().filter(|f| f.component() == c.designator) {
+                match f {
+                    Fault::Dried { remaining, .. } => left = rated * remaining.clamp(0.0, 1.0),
+                    Fault::Leaky { ohms, .. } if *ohms > 0.0 => st.leak_s += 1.0 / ohms,
+                    _ => {}
+                }
+            }
+            st.uf += left;
+        }
+        st
+    }
+
+    /// Voltage of an RC timing net: a capacitor with a `pullup_ohms` param
+    /// charged from +5 V (250469: C43 via RP3, power-on reset). Only the
+    /// settled value counts here: a healthy or dried capacitor ends at +5 V,
+    /// a leaky one forms a divider with the pull-up, a shorted one holds 0 V.
+    fn rc_volts(&self, net: &str) -> Option<f32> {
+        let c = self
+            .board
+            .components_of(ComponentKind::Capacitor)
+            .find(|c| {
+                c.params.contains_key("pullup_ohms") && c.pins.iter().any(|p| p.net == net)
+            })?;
+        let v5 = if self.powered { self.rail("+5V") } else { 0.0 };
+        let caps = self.caps_on(net);
+        Some(if caps.short {
+            0.0
+        } else if caps.leak_s > 0.0 {
+            let r = 1.0 / caps.leak_s;
+            v5 * r / (c.param("pullup_ohms", 0.0) + r)
+        } else {
+            v5
+        })
+    }
+
+    fn apply_power_on_damage(&mut self) {
+        // A shorted bridge rectifier, or a shorted filter capacitor behind
+        // it, blows the fuse in front of it.
+        let mut blown = Vec::new();
+        for b in self.board.components_of(ComponentKind::BridgeRectifier) {
+            let shorted_cap = b.pin_named("+").and_then(|p| {
+                self.board
+                    .components_of(ComponentKind::Capacitor)
+                    .find(|c| c.pins.iter().any(|q| q.net == p.net) && self.is_short(&c.designator))
+            });
+            let culprit = match shorted_cap {
+                _ if self.is_short(&b.designator) => b,
+                Some(c) => c,
+                None => continue,
+            };
             let Some(ac) = b.pin_named("AC") else {
                 continue;
             };
@@ -474,7 +572,7 @@ impl Simulation {
                 if f.pin_named("OUT").is_some_and(|o| o.net == ac.net)
                     && !self.is_open(&f.designator)
                 {
-                    blown.push((f.designator.clone(), b.designator.clone()));
+                    blown.push((f.designator.clone(), culprit.designator.clone()));
                 }
             }
         }
@@ -585,11 +683,17 @@ impl Simulation {
                     v.insert(out, 0.0);
                     return;
                 }
+                let caps = self.caps_on(&out);
                 let peak = vac * std::f32::consts::SQRT_2 - 2.0 * DIODE_DROP;
-                let vdc = if open || vac <= 0.0 {
+                let vdc = if open || vac <= 0.0 || caps.short {
                     0.0
                 } else {
-                    (peak - c.param("ripple_v", 0.0)).max(0.0)
+                    // Without any filter left: average of full-wave
+                    // rectified sine, 2/pi of the peak.
+                    let floor = peak * 2.0 / std::f32::consts::PI;
+                    let sag = c.param("ripple_v", 0.0) * caps.ripple_scale()
+                        + caps.leak_sag(peak, 2.0 * MAINS_HZ);
+                    (peak - sag).max(floor).max(0.0)
                 };
                 v.insert(out, vdc);
             }
@@ -599,14 +703,27 @@ impl Simulation {
                 else {
                     return;
                 };
-                let vout = if open {
+                // Pump capacitor on the diode junction, reservoir on OUT.
+                let pump = c
+                    .pin_named("PUMP")
+                    .map(|p| self.caps_on(&p.net))
+                    .unwrap_or_default();
+                let res = self.caps_on(&out);
+                // No pumping: at most the base voltage leaks through.
+                let unpumped = (vbase - DIODE_DROP).max(0.0);
+                let vout = if open || res.short {
                     0.0
-                } else if short || vac <= 0.0 {
-                    // No pumping: at most the base voltage leaks through.
-                    (vbase - DIODE_DROP).max(0.0)
+                } else if short || vac <= 0.0 || pump.short || pump.ripple_scale().is_infinite() {
+                    unpumped
                 } else {
                     let peak = vac * std::f32::consts::SQRT_2 - 2.0 * DIODE_DROP;
-                    (vbase + peak - c.param("ripple_v", 0.0)).max(0.0)
+                    let ideal = vbase + peak;
+                    // Half the designed ripple is put down to each capacitor;
+                    // the pump recharges once per mains cycle.
+                    let sag =
+                        c.param("ripple_v", 0.0) * 0.5 * (pump.ripple_scale() + res.ripple_scale())
+                            + res.leak_sag(ideal, MAINS_HZ);
+                    (ideal - sag).max(unpumped)
                 };
                 v.insert(out, vout);
             }
@@ -724,7 +841,7 @@ impl Simulation {
     /// without these nets have no modelled reset and are always released.
     fn reset_level(&self) -> LogicLevel {
         let schmitt = self
-            .logic_driver("RESET_N", || LogicLevel::Low)
+            .logic_driver("RESET_N", || self.schmitt_out())
             .unwrap_or(LogicLevel::Low);
         match self.logic_driver("RESET", || {
             if schmitt == LogicLevel::Low {
@@ -736,6 +853,23 @@ impl Simulation {
             // Open collector: an undriven output is pulled up (RP6).
             None | Some(LogicLevel::Floating) | Some(LogicLevel::High) => LogicLevel::High,
             Some(l) => l,
+        }
+    }
+
+    /// U23 pin 5: C43 charged above the Schmitt threshold reads high. A
+    /// board without the RC net reads high (reset released).
+    fn reset_rc_level(&self) -> LogicLevel {
+        match self.rc_volts("RESET_RC") {
+            Some(v) if v < LS14_VT_PLUS => LogicLevel::Low,
+            _ => LogicLevel::High,
+        }
+    }
+
+    /// U23 pin 6, the inverted RC level.
+    fn schmitt_out(&self) -> LogicLevel {
+        match self.reset_rc_level() {
+            LogicLevel::Low => LogicLevel::High,
+            _ => LogicLevel::Low,
         }
     }
 
@@ -882,9 +1016,9 @@ impl Simulation {
             "PHI2" if self.cpu_running() => LogicLevel::Pulsing,
             "PHI0" | "PHI2" => LogicLevel::Low,
             "RESET" | "EXTRES" => self.reset_level(),
-            "RESET_RC" => LogicLevel::High,
+            "RESET_RC" => self.reset_rc_level(),
             "RESET_N" => self
-                .logic_driver("RESET_N", || LogicLevel::Low)
+                .logic_driver("RESET_N", || self.schmitt_out())
                 .unwrap_or(LogicLevel::Floating),
             n if is_bus_line(n) => {
                 if self.cpu_running() {
@@ -922,6 +1056,9 @@ impl Simulation {
     pub fn measure_dc(&self, designator: &str, pin: u8) -> Result<f32, MeasureError> {
         let net = self.resolve_pin(designator, pin)?;
         let v5 = self.rail("+5V");
+        if let Some(v) = self.rc_volts(net) {
+            return Ok(v);
+        }
         Ok(match self.board.net(net).map(|n| n.kind) {
             Some(NetKind::Dc) => self.rail(net),
             Some(NetKind::Ac | NetKind::Gnd) => 0.0,
@@ -1490,5 +1627,126 @@ mod tests {
         }]);
         assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::High);
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    fn dc(s: &Simulation, d: &str, pin: u8) -> f32 {
+        s.measure_dc(d, pin).unwrap()
+    }
+
+    #[test]
+    fn healthy_capacitors_keep_the_designed_rails() {
+        let s = sim(vec![]);
+        assert!(approx(dc(&s, "C63", 1), 11.38));
+        assert!(approx(dc(&s, "C66", 1), 22.56));
+        assert!(approx(dc(&s, "C43", 1), 5.05));
+    }
+
+    #[test]
+    fn shorted_reservoir_c63_blows_the_fuse() {
+        let s = sim(vec![Fault::Short {
+            component: "C63".into(),
+        }]);
+        assert!(
+            s.events()
+                .iter()
+                .any(|e| e == "F1 blew: short circuit through C63")
+        );
+        assert_eq!(dc(&s, "C63", 1), 0.0);
+        assert_eq!(s.audio(), Audio::Silent);
+        assert_eq!(s.screen(), Screen::Ready);
+    }
+
+    #[test]
+    fn dried_c63_sags_9v_unreg_but_sid_survives() {
+        let s = sim(vec![Fault::Dried {
+            component: "C63".into(),
+            remaining: 0.05,
+        }]);
+        // No filtering left: 2/pi of the 12.18 V peak.
+        assert!(approx(dc(&s, "CR2", 2), 7.76));
+        assert!(approx(dc(&s, "U9", 28), 9.0));
+        assert_eq!(s.audio(), Audio::Ok);
+    }
+
+    #[test]
+    fn shorted_c66_starves_the_sid_supply() {
+        let s = sim(vec![Fault::Short {
+            component: "C66".into(),
+        }]);
+        assert_eq!(dc(&s, "C66", 1), 0.0);
+        assert_eq!(dc(&s, "U9", 28), 0.0);
+        assert!(approx(dc(&s, "C63", 1), 11.38));
+        assert!(s.events().is_empty(), "C45 limits the current: F1 holds");
+        assert_eq!(s.audio(), Audio::Silent);
+    }
+
+    #[test]
+    fn open_pump_capacitor_only_loses_the_margin() {
+        let s = sim(vec![Fault::Open {
+            component: "C45".into(),
+        }]);
+        assert!(approx(dc(&s, "C66", 1), 10.68));
+        assert!(approx(dc(&s, "U9", 28), 9.0));
+        assert_eq!(s.audio(), Audio::Ok);
+
+        // Aged together with a dried C63 the regulator drops out.
+        let s = sim(vec![
+            Fault::Open {
+                component: "C45".into(),
+            },
+            Fault::Dried {
+                component: "C63".into(),
+                remaining: 0.05,
+            },
+        ]);
+        assert!(dc(&s, "U9", 28) < 7.0);
+        assert_eq!(s.audio(), Audio::Silent);
+    }
+
+    #[test]
+    fn leaky_c66_sags_the_pump() {
+        let s = sim(vec![Fault::Leaky {
+            component: "C66".into(),
+            ohms: 100.0,
+        }]);
+        // 0.236 A out of 330 uF, recharged at 50 Hz: about 7.1 V average sag.
+        assert!(approx(dc(&s, "C66", 1), 22.56 - 7.14));
+        assert_eq!(s.audio(), Audio::Ok);
+    }
+
+    #[test]
+    fn reset_capacitor_faults() {
+        // Shorted C43: U23 sees 0 V and keeps /RES low.
+        let s = sim(vec![Fault::Short {
+            component: "C43".into(),
+        }]);
+        assert_eq!(dc(&s, "U23", 5), 0.0);
+        assert_eq!(s.probe_logic("U23", 6).unwrap(), LogicLevel::High);
+        assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::Low);
+        assert_eq!(s.screen(), Screen::Black);
+
+        // Leaky C43 (1 k) divides RP3 down below the Schmitt threshold.
+        let s = sim(vec![Fault::Leaky {
+            component: "C43".into(),
+            ohms: 1000.0,
+        }]);
+        assert!(approx(dc(&s, "U23", 5), 1.17));
+        assert_eq!(s.screen(), Screen::Black);
+
+        // A slightly leaky (10 k) or dried C43 still releases reset.
+        for f in [
+            Fault::Leaky {
+                component: "C43".into(),
+                ohms: 10_000.0,
+            },
+            Fault::Dried {
+                component: "C43".into(),
+                remaining: 0.1,
+            },
+        ] {
+            let s = sim(vec![f]);
+            assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::High);
+            assert_eq!(s.screen(), Screen::Ready);
+        }
     }
 }

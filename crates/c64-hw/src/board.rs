@@ -11,9 +11,14 @@ pub enum ComponentKind {
     Regulator,
     /// Full-wave bridge: pins AC, +, -. Param `ripple_v`.
     BridgeRectifier,
-    /// Diode/capacitor charge pump stacking the AC peak on a DC base:
-    /// pins AC, BASE, OUT. Param `ripple_v`.
+    /// Diode charge pump stacking the AC peak on a DC base: pins AC, BASE,
+    /// OUT and PUMP (the diode junction behind the pump capacitor). Param
+    /// `ripple_v`. Its capacitors are separate `Capacitor` parts.
     ChargePump,
+    /// Electrolytic capacitor: pins `+`, `-`. Params `uf` (rated
+    /// capacitance), `v_rated`. Filter, pump and timing roles come from the
+    /// nets on its pins (see `sim.rs`).
+    Capacitor,
     /// Zener diode: pins A, K. Param `vz`.
     Zener,
     /// NPN transistor: pins B, C, E. Params `vbe`, `vce_sat`.

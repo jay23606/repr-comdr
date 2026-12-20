@@ -1,0 +1,20 @@
+id = "007_shorted_sid_supply_cap"
+board = "250469"
+title = "Games run, not a sound"
+customer = "Everything loads and runs fine, but there is no sound at all any more. It went quiet one evening, there was a faint smell."
+faults = [ { kind = "short", component = "C66" } ]
+background = """
+The SID's +9 V (pin 28) comes from a regulator on the board: the charge
+pump C45/CR3/CR4 stacks the 9 V AC peak on top of 9V UNREG (C63) and fills
+the reservoir C66 to about 22 V; Q5 with the zener CR7 regulates that down
+to 9 V. Old electrolytics fail: here C66 has shorted. C45 limits the
+current, so the fuse holds, 9V UNREG is fine, but C66, Q5's collector and
+SID pin 28 all measure 0 V. The SID itself is fine.
+Based on a typical failure mode of aged electrolytics, not on one
+documented repair; the measurement path follows the no-sound flowchart.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif (SID supply: C45, CR3/CR4, C66 330/35V, Q5, R100, CR7)",
+  "https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide (250469 electrolytics incl. C66, C63)",
+  "https://ist.uwaterloo.ca/~schepers/MJK/no_sound.html (no sound flowchart: fuse, 9 V supply, CR7, SID)",
+]

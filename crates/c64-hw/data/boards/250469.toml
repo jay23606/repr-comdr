@@ -37,6 +37,7 @@ hcg = "homecomputerguy.de, C64C with a too quiet sound chip (250469: quiet, nois
 sch = "Commodore 64 BN/E schematic = ASSY 250469 Rev B (corrected scan, 2 sheets), zimmers.net: https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif and 250469-rev.B-left-corrected2.gif"
 ds6510 = "MOS 6510 microprocessor data sheet, pin configuration (40-pin DIP; the 8500 is pin compatible)"
 ds41464 = "Samsung KM41464A 64K x 4 DRAM data sheet, pin configuration (18-pin DIP): 1 /OE, 2 DQ1, 3 DQ2, 4 /W, 5 /RAS, 9 VCC, 15 DQ3, 16 /CAS, 17 DQ4, 18 VSS"
+rtw = "RetroTechWiki, Commodore 64C Capacitor Replacement Guide (250469 electrolytics: C43 220 uF/16 V, C63 1000 uF/16 V axial, C66 470 uF/35 V; notes the schematic says 330 uF): https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide"
 mjk = "Marko Makela/MJK, Replace SID 8580 by SID 6581 (CR7 = 9.1/10 V zener next to the keyboard connector): https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html"
 
 # kind: "dc" = DC rail, "ac" = AC supply, "logic" = digital signal, "gnd" = ground.
@@ -116,6 +117,10 @@ name = "VPUMP"
 kind = "dc"
 nominal = 22.0
 [[nets]]
+name = "PUMP"
+kind = "ac"
+nominal = 9.0
+[[nets]]
 name = "VZ"
 kind = "dc"
 nominal = 9.6
@@ -136,11 +141,11 @@ pins = [
   { number = 3, name = "-",  net = "GND",    src = "sch" },
 ]
 
-# The pump is one functional block here; its parts C45, CR4 and C66 are listed
-# in `part` and fail together with CR3 until capacitors get their own model.
+# The two pump diodes CR3 and CR4 are one part here (CR4 fails with CR3);
+# the pump capacitor C45 and the reservoir C66 are separate parts below.
 [[components]]
 designator = "CR3"
-part = "1N4001 charge pump diode (with C45 220 uF, CR4 1N4001, C66 330 uF/35 V)"
+part = "1N4001 charge pump diodes (CR3 with CR4 1N4001)"
 kind = "charge_pump"
 pos_mm = [294.7, 53.2]
 size_mm = [11.7, 11.2]
@@ -151,6 +156,58 @@ pins = [
   { number = 1, name = "AC",   net = "9VAC",   src = "sch" },
   { number = 2, name = "BASE", net = "VUNREG", src = "sch" },
   { number = 3, name = "OUT",  net = "VPUMP",  src = "sch" },
+  { number = 4, name = "PUMP", net = "PUMP",   src = "sch" },
+]
+
+# Electrolytic capacitors of the SID supply (sch values; sm and rtw list C66
+# as 470 uF/35 V, the schematic says 330 uF: boards differ, we keep sch).
+# C45 is on the schematic only; the sm parts list has a C65 220 uF/25 V that
+# is not on the schematic, probably the same part (unverified).
+# Polarity of C45 and all capacitor positions: placeholders near the pump,
+# to measure on the board photo.
+# Simulation (sim.rs): ripple on a filter net grows as the capacitance
+# shrinks (rated uF / remaining uF); a leaky capacitor adds load current
+# I = V / R, which sags the net by I / (2 f C) (full wave, 50 Hz) or I / (f C)
+# (pump, half wave); a shorted one pulls its net to 0 V.
+[[components]]
+designator = "C63"
+part = "Electrolytic 1000 uF/16 V axial, 9V UNREG reservoir after CR2"
+kind = "capacitor"
+pos_mm = [318.0, 66.0]
+size_mm = [10.0, 22.0]
+verified = true
+sources = ["sm", "sch", "rtw"]
+params = { uf = 1000.0, v_rated = 16.0 }
+pins = [
+  { number = 1, name = "+", net = "VUNREG", src = "sch" },
+  { number = 2, name = "-", net = "GND",    src = "sch" },
+]
+
+[[components]]
+designator = "C45"
+part = "Electrolytic 220 uF, charge pump capacitor (9 V AC to CR3/CR4)"
+kind = "capacitor"
+pos_mm = [286.0, 52.0]
+size_mm = [8.0, 8.0]
+sources = ["sch"]
+params = { uf = 220.0, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "+", net = "PUMP", src = "sch" },
+  { number = 2, name = "-", net = "9VAC", src = "sch" },
+]
+
+[[components]]
+designator = "C66"
+part = "Electrolytic 330 uF/35 V (sm: 470 uF/35 V), SID supply reservoir"
+kind = "capacitor"
+pos_mm = [286.0, 64.0]
+size_mm = [10.0, 10.0]
+verified = true
+sources = ["sm", "sch", "rtw"]
+params = { uf = 330.0, v_rated = 35.0 }
+pins = [
+  { number = 1, name = "+", net = "VPUMP", src = "sch" },
+  { number = 2, name = "-", net = "GND",   src = "sch" },
 ]
 
 [[components]]
@@ -481,6 +538,23 @@ sources = ["sm", "sch"]
 pins = [
   { number = 7,  name = "VSS", net = "GND", src = "sch" },
   { number = 14, name = "VDD", net = "+5V", src = "sch" },
+]
+
+# Power-on reset capacitor: RP3 3.3 k charges it, U23 pin 5 reads it.
+# Position: placeholder next to U23 (photo shows a radial cap there).
+[[components]]
+designator = "C43"
+part = "Electrolytic 220 uF/16 V, power-on reset timing"
+kind = "capacitor"
+pos_mm = [44.0, 42.0]
+size_mm = [8.0, 8.0]
+verified = true
+sources = ["sm", "sch", "rtw"]
+# pullup_ohms: RP3 3.3 k from +5 V (sch, sm RP3 3.3 k pack).
+params = { uf = 220.0, v_rated = 16.0, pullup_ohms = 3300.0 }
+pins = [
+  { number = 1, name = "+", net = "RESET_RC", src = "sch" },
+  { number = 2, name = "-", net = "GND",      src = "sch" },
 ]
 
 [[components]]
