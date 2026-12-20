@@ -57,7 +57,10 @@ if (( PULL )); then
   elif ! git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
     echo "Branch has no upstream, skipping pull."
   else
-    git pull --ff-only
+    # fetch + explicit merge: plain `git pull` has failed here with
+    # "Cannot fast-forward to multiple branches".
+    git fetch --quiet
+    git merge --ff-only '@{upstream}'
   fi
 fi
 echo "Commit: $(git log --oneline -1)"
