@@ -13,7 +13,7 @@
 //! timing (the core counts cycles per instruction, the bus is sampled per
 //! access, not per half-cycle), the VIC-II renders text mode only and does
 //! not steal cycles, CIA timers A/B and registers without interrupts, SID
-//! registers without sound, open bus = last byte the CPU saw on the bus.
+//! sound from our own simple synth ([`crate::sid`]), open bus = last byte the CPU saw on the bus.
 
 use mos6502::cpu::CPU;
 use mos6502::instruction::Nmos6502;
@@ -21,6 +21,7 @@ use mos6502::memory::Bus;
 
 use crate::firmware::{self, Firmware};
 use crate::pla::{self, Lines, Target};
+use crate::sid::Sid;
 use crate::sim::LogicLevel;
 
 /// PAL timing: 63 cycles per line, 312 lines per frame.
@@ -375,6 +376,8 @@ pub struct C64Bus {
     color: [u8; 1024],
     vic: [u8; 64],
     sid: [u8; 32],
+    /// SID writes (cycle, register, value) not yet rendered to sound.
+    sid_log: Vec<(u64, u8, u8)>,
     cia1: Cia,
     cia2: Cia,
     port_ddr: u8,
@@ -400,6 +403,7 @@ impl C64Bus {
             color: [0; 1024],
             vic: [0; 64],
             sid: [0; 32],
+            sid_log: Vec::new(),
             cia1: Cia::default(),
             cia2: Cia::default(),
             port_ddr: 0,
@@ -628,6 +632,7 @@ impl C64Bus {
                 self.select(Some(Sig::Io));
                 if self.wiring.sid {
                     self.sid[(addr & 0x1F) as usize] = val;
+                    self.sid_log.push((self.now, (addr & 0x1F) as u8, val));
                 }
             }
             0xD800..=0xDBFF => {
@@ -761,7 +766,19 @@ pub struct Machine {
     /// [`PROBE_WINDOW_FRAMES`].
     history: std::collections::VecDeque<Activity>,
     frame_start: u64,
+    synth: Sid,
+    /// Cycle the synth has been clocked up to.
+    synth_cycle: u64,
+    /// Cycle of the next audio sample (fractional).
+    next_sample: f64,
+    /// Rendered sound, at most [`AUDIO_BUFFER`] samples, oldest first.
+    audio: std::collections::VecDeque<f32>,
 }
+
+/// Sample rate of [`Machine::take_audio`].
+pub const AUDIO_RATE: u32 = 44_100;
+/// Sound kept for the player when nobody takes it (half a second).
+const AUDIO_BUFFER: usize = AUDIO_RATE as usize / 2;
 
 impl Machine {
     pub fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
@@ -771,6 +788,10 @@ impl Machine {
             cpu,
             history: std::collections::VecDeque::new(),
             frame_start: 0,
+            synth: Sid::new(),
+            synth_cycle: 0,
+            next_sample: 0.0,
+            audio: std::collections::VecDeque::new(),
         }
     }
 
@@ -804,7 +825,41 @@ impl Machine {
         self.run(frames * CYCLES_PER_FRAME);
     }
 
+    /// Sound rendered since the last call, mono, [`AUDIO_RATE`] Hz, -1..1.
+    /// Only the SID itself: whether it reaches the A/V socket is the
+    /// simulation's call.
+    pub fn take_audio(&mut self) -> Vec<f32> {
+        self.audio.drain(..).collect()
+    }
+
+    /// Render the SID up to the start of the current frame.
+    fn render_audio(&mut self) {
+        let step = crate::sid::PAL_CLOCK_HZ / f64::from(AUDIO_RATE);
+        let mut log = std::mem::take(&mut self.cpu.memory.sid_log)
+            .into_iter()
+            .peekable();
+        while self.next_sample < self.frame_start as f64 {
+            let at = self.next_sample as u64;
+            while let Some(&(c, reg, val)) = log.peek() {
+                if c > at {
+                    break;
+                }
+                self.synth.write(reg, val);
+                log.next();
+            }
+            let sample = self.synth.clock((at - self.synth_cycle) as u32);
+            self.synth_cycle = at;
+            self.audio.push_back(sample);
+            self.next_sample += step;
+        }
+        // Writes after the last sample of this frame wait for the next one.
+        self.cpu.memory.sid_log = log.collect();
+        let excess = self.audio.len().saturating_sub(AUDIO_BUFFER);
+        self.audio.drain(..excess);
+    }
+
     fn end_frame(&mut self) {
+        self.render_audio();
         let bus = &mut self.cpu.memory;
         let mut a = std::mem::take(&mut bus.activity);
         if bus.wiring.vic {
@@ -954,6 +1009,31 @@ mod tests {
 
     fn row(m: &Machine, r: usize) -> String {
         m.screen_text().get(r).cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn diagnostic_cart_plays_the_sound_test() {
+        let mut m = diag(Wiring::healthy());
+        m.run_frames(250); // first pass ends in the sound test
+        let a = m.take_audio();
+        assert!(
+            a.len() >= AUDIO_BUFFER - AUDIO_RATE as usize / 50,
+            "{}",
+            a.len()
+        );
+        let loud = a.iter().filter(|x| x.abs() > 0.05).count();
+        assert!(loud > a.len() / 4, "{loud} of {} samples audible", a.len());
+        assert!(m.take_audio().is_empty(), "taken");
+
+        let mut dead = diag(Wiring {
+            sid: false,
+            ..Wiring::healthy()
+        });
+        dead.run_frames(250);
+        assert!(
+            dead.take_audio().iter().all(|x| *x == 0.0),
+            "dead SID is silent"
+        );
     }
 
     #[test]

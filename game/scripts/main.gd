@@ -58,6 +58,7 @@ func _ready() -> void:
 	bench = RepairBench.new()
 	_build_environment()
 	_build_ui()
+	_build_audio()
 	get_viewport().size_changed.connect(_update_camera)
 	ui.panel.resized.connect(_update_camera)
 	ui.tools_panel.resized.connect(_update_camera)
@@ -67,6 +68,41 @@ func _ready() -> void:
 		ui.case_select.add_item(id)
 	if ids.size() > 0:
 		_load_case(ids[0])
+
+
+# ---------------------------------------------------------------- sound ----
+# The machine's A/V socket into the TV speaker: what the SID plays reaches us
+# only when the board's audio path works (the bench sends silence otherwise).
+var audio_player: AudioStreamPlayer
+var audio_playback: AudioStreamGeneratorPlayback
+
+
+func _build_audio() -> void:
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = RepairBench.audio_rate()
+	gen.buffer_length = 0.25
+	audio_player = AudioStreamPlayer.new()
+	audio_player.stream = gen
+	audio_player.volume_db = -6.0
+	add_child(audio_player)
+	audio_player.play()
+	audio_playback = audio_player.get_stream_playback()
+
+
+## Hand the sound of the last emulated frames to the speaker.
+func _push_audio() -> int:
+	var samples: PackedFloat32Array = bench.take_audio()
+	if audio_playback == null:
+		return samples.size()
+	var n := mini(samples.size(), audio_playback.get_frames_available())
+	var frames := PackedVector2Array()
+	frames.resize(n)
+	var start := samples.size() - n  # if behind, drop the oldest
+	for i in n:
+		var v := samples[start + i]
+		frames[i] = Vector2(v, v)
+	audio_playback.push_buffer(frames)
+	return samples.size()
 
 
 # ---------------------------------------------------------------- scene ----
@@ -1140,6 +1176,7 @@ func _process(delta: float) -> void:
 			n += 1
 		_emu_t = minf(_emu_t, EMU_FRAME)
 		if n > 0:
+			_push_audio()
 			_update_tv_picture()
 			tv_screen.material_override.albedo_texture = tv_texture
 			_tv_judge_t += n * EMU_FRAME

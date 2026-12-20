@@ -425,6 +425,21 @@ impl RepairBench {
         }
     }
 
+    /// Sound from the A/V socket since the last call: mono samples, -1..1,
+    /// at `audio_rate` Hz.
+    #[func]
+    fn take_audio(&mut self) -> PackedFloat32Array {
+        self.sim
+            .as_mut()
+            .map(|s| PackedFloat32Array::from(s.take_audio().as_slice()))
+            .unwrap_or_default()
+    }
+
+    #[func]
+    fn audio_rate() -> i32 {
+        c64_hw::machine::AUDIO_RATE as i32
+    }
+
     /// The TV picture as RGBA8 bytes (see `frame_size`), empty when no
     /// program runs.
     #[func]

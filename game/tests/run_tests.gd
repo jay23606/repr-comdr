@@ -92,6 +92,20 @@ func _initialize() -> void:
 	b.boot()
 	check(b.screen() == "ready" and b.audio() == "silent", "blown fuse: picture ok, no sound")
 
+	# Sound test of the cartridge (#30): the SID plays through to the socket,
+	# but not past a blown fuse.
+	for c in ["004_char_rom", "002_blown_fuse"]:
+		b.load_case(c)
+		b.insert_diag_cart()
+		b.set_power(true)
+		for i in 250:
+			b.run_frame()
+		var loud := 0
+		for x in b.take_audio():
+			if absf(x) > 0.05:
+				loud += 1
+		check((loud > 1000) == (c == "004_char_rom"), "%s: cartridge sound test, %d loud samples" % [c, loud])
+
 	# Diagnostic cartridge: the real CPU runs our ROM and shows results.
 	b.load_case("001_dead_pla")
 	check(b.insert_diag_cart() == "", "plug diagnostic cartridge")
@@ -151,6 +165,8 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	check(scene.tv_texture != null, "TV shows the emulated picture")
+	check(scene.audio_player != null and scene.audio_player.playing, "speaker stream plays")
+	scene._push_audio()
 
 	# Blown F1 (#25): boots to READY, but the missing sound must stand out.
 	scene.ui.power.button_pressed = false
