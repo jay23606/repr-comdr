@@ -49,6 +49,9 @@ func _ready() -> void:
 	bench = RepairBench.new()
 	_build_environment()
 	_build_ui()
+	get_viewport().size_changed.connect(_update_camera)
+	ui.panel.resized.connect(_update_camera)
+	_update_camera()
 	var ids: PackedStringArray = RepairBench.case_ids()
 	for id in ids:
 		ui.case_select.add_item(id)
@@ -231,6 +234,23 @@ func _update_camera() -> void:
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, cam_pitch).rotated(Vector3.UP, cam_yaw)
 	camera.position = cam_target + dir * cam_dist
 	camera.look_at(cam_target, Vector3.UP)
+	camera.h_offset = _view_center_offset()
+
+
+## Sideways camera shift (camera-local X, metres at the target distance) that
+## puts cam_target in the middle of the part of the window not covered by the
+## left panel instead of the middle of the whole window (#23).
+func _view_center_offset() -> float:
+	var vp := get_viewport()
+	if vp == null or not ui.has("panel"):
+		return 0.0
+	var view: Vector2 = vp.get_visible_rect().size
+	var covered: float = ui.panel.size.x if ui.panel.visible else 0.0
+	if view.y <= 0.0 or covered <= 0.0:
+		return 0.0
+	# fov is vertical (KEEP_HEIGHT): metres per canvas unit at cam_dist.
+	var per_unit := 2.0 * cam_dist * tan(deg_to_rad(camera.fov) * 0.5) / view.y
+	return -0.5 * covered * per_unit
 
 
 # ------------------------------------------------------------------- UI ----
@@ -803,18 +823,38 @@ func _on_evaluate() -> void:
 			if was_closed:
 				ui.log.text += "\n(Already closed: pick another case.)"
 		"partially_fixed":
-			ui.log.text = "It boots, but the customer says something is still wrong. (+%d)" % costs.return_unfixed
+			ui.log.text = ("It boots, but the customer says something is still wrong:\n%s (+%d)"
+				% [ui.customer.text, costs.return_unfixed])
 		_:
 			ui.log.text = "Customer: \"It still doesn't work.\" (+%d)" % costs.return_unfixed
 	_refresh()
 
 
+## Green for a healthy symptom, red for a broken one, default otherwise (off).
+func _symptom_color(l: Label, good: bool, bad: bool) -> void:
+	if good:
+		l.add_theme_color_override("font_color", Color(0.45, 0.85, 0.45))
+	elif bad:
+		l.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
+	else:
+		l.remove_theme_color_override("font_color")
+
+
+func _show_tv_symptom(screen: String) -> void:
+	ui.sym_tv.text = screen.replace("_", " ")
+	_symptom_color(ui.sym_tv, screen == "ready", screen in ["no_signal", "black", "garbage"])
+
+
 func _refresh() -> void:
 	var screen: String = bench.screen()
 	var audio: String = bench.audio()
-	ui.sym_tv.text = screen.replace("_", " ")
+	_show_tv_symptom(screen)
 	ui.sym_audio.text = audio
 	ui.sym_led.text = "on" if bench.power_led() else "off"
+	# A silent SID next to a READY screen is easy to miss (#25): say it loudly.
+	if audio == "silent":
+		ui.sym_audio.text = "SILENT (no sound at all)"
+	_symptom_color(ui.sym_audio, audio == "ok", audio == "silent")
 	_refresh_effort()
 	var led_mat := _mat(Color(0.25, 0.02, 0.02))
 	if bench.power_led():
@@ -892,7 +932,7 @@ func _process(delta: float) -> void:
 			_tv_judge_t += n * EMU_FRAME
 			if _tv_judge_t > 0.5:  # what the TV shows changes as it boots
 				_tv_judge_t = 0.0
-				ui.sym_tv.text = bench.screen().replace("_", " ")
+				_show_tv_symptom(bench.screen())
 	if bench and bench.screen() == "no_signal":
 		_noise_t += delta
 		if _noise_t > 0.05:
