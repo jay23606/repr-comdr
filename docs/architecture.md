@@ -15,8 +15,11 @@ crates/
     src/pla.rs             paměťová mapa C64 podle PLA
     src/machine.rs         běžící stroj: CPU 6510 (crate mos6502) na sběrnici C64 se závadami
     src/asm.rs             vlastní dvouprůchodový assembler 6502
+    src/firmware.rs        obsah desky ROM: vlastní KERNAL (U4) a znaková ROM (U5)
     src/bin/diagcart.rs    zapíše diagnostickou cartridge do .crt/.bin
-    rom/diag.s, font.s     vlastní diagnostická ROM (náhrada Dead Test) a font
+    rom/diag.s             vlastní diagnostická ROM (náhrada Dead Test)
+    rom/kernal.s           vlastní náhradní KERNAL (boot až po READY.)
+    rom/font*.s            vlastní font: znaky, malá písmena, grafika
     src/case.rs            případ opravy = deska + skryté závady + příběh zákazníka
     src/effort.rs          body úsilí: ceny akcí, rozpočet případu, hodnocení
     src/docs.rs            odkazy na dokumentaci k dílům (data/docs.toml)
@@ -63,7 +66,7 @@ game/                      Godot 4 projekt
 
 ## Běžící CPU a diagnostická cartridge
 
-S cartridge v expansion portu na desce **běží skutečný 6510** (crate `mos6502`,
+Kdykoli má CPU hodiny, na desce **běží skutečný 6510** (crate `mos6502`,
 BSD-3, prochází funkčními testy Klause Dormanna). Simulace při zapnutí předá
 sběrnici zdraví každého čipu (`Wiring`): kdo je napájený a živý a které piny
 jsou zaseknuté. Každý přístup CPU pak jde přes dekódování PLA k čipu, který
@@ -82,9 +85,22 @@ odpovídá:
 - **Obraz:** VIC-II vykreslí textový režim 384×272 přes stejnou vrstvu závad
   (vadná DRAM = smetí na obrazovce). Paleta: měření Pepto (jen čísla).
 
-Bez cartridge stroj potřebuje KERNAL, který nedodáváme (žádné ROM Commodore),
-takže odpovídá dosavadní funkční model. Další krok: vlastní náhradní KERNAL
-a znaková ROM (MIT), aby i běžný start vyplynul z emulace.
+**Vlastní firmware desky.** ROM Commodore nedodáváme. V U4 (BASIC+KERNAL) je
+náš **otevřený KERNAL** (`rom/kernal.s`, MIT): reset, zásobník, inicializace
+CIA/portu/SID, vymazání RAM a test RAM od $0800 výš (zastaví se na prvním
+vadném bajtu, takže vadná horní RAM ukáže méně „BYTES FREE“; zdravá deska
+38911), nastavení VIC-II, úvodní řádek, „READY.“ a blikající kurzor. BASIC,
+klávesnice a přerušení zatím nejsou. V U5 je **vlastní znaková ROM**: náš font
+5×7, malá písmena, vlastní grafické znaky a inverzní poloviny jako na skutečném
+čipu. Obě se sestaví naším assemblerem při startu.
+
+**Co ukazuje TV** se posuzuje proti **zdravé desce běžící v souběhu**
+(stejný firmware, stejný čas): jednobarevný obraz = černá obrazovka, shoda se
+zdravou deskou = v pořádku, jinak smetí. Zákazník (`case::evaluate`) i testy
+nejdřív nechají stroj 2 s nabootovat. Všech pět případů teď dává svůj příznak
+z emulace: mrtvá PLA a zaseknutý D7 v U11 = černá (KERNAL spadne na
+zásobníku dřív, než nastaví VIC-II), mrtvá U5 = smetí, ostatní READY.
+Napájení, hodiny a zvuk dál počítá funkční model.
 
 Zjednodušení: časování po instrukcích (ne po půlcyklech), VIC-II nekrade cykly,
 jen textový režim; CIA jen registry a časovače A/B bez přerušení; SID jen
@@ -146,7 +162,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   diagnostická cartridge (běží na emulovaném CPU, obraz na TV).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
-- 3D stůl: deska, díly jako kvádry s popisky, TV, LED. Výběr dílu kliknutím.
+- 3D stůl: deska, díly jako kvádry s popisky, TV s emulovaným obrazem, LED.
+  Výběr dílu kliknutím.
 
 ## Další kroky (návrh pořadí)
 
@@ -158,10 +175,10 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
    (přehřívání). Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
    řešení stejnosměrného obvodu napájení.
-3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, vlastní diagnostická ROM~~
-   (hotovo, viz výše). Dál: vlastní náhradní KERNAL a znaková ROM (MIT), aby
-   i běžný start vyplynul z emulace; časování po cyklech (VIC-II krade cykly);
-   závady adresních linek DRAM a zaseknuté piny dalších čipů; SID osc3.
+3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
+   KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý
+   monitor/BASIC v našem KERNALu; časování po cyklech (VIC-II krade cykly);
+   závady adresních linek DRAM a zaseknuté piny dalších čipů; zvuk ze SID.
 4. **Osciloskop** nad průběhy signálů z cyklové emulace.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
 6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export

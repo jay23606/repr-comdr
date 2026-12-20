@@ -6,12 +6,13 @@
 //! chip counts as powered when every supply pin sees its rail), signals are
 //! derived from which chips run. Deliberately simple and deterministic.
 //!
-//! With a cartridge in the expansion port, a real 6510 runs on the board
+//! Whenever the CPU is clocked, a real 6510 runs on the board
 //! ([`crate::machine`]): at power-up the simulation hands the bus the health
 //! of every chip, and the picture and the logic probe on bus lines then come
-//! from what the program actually does. Without a cartridge the machine would
-//! need the KERNAL, which we do not ship, so the functional model above
-//! answers. See docs/architecture.md.
+//! from what the program actually does: our own open KERNAL from U4, or a
+//! cartridge. What the TV shows is judged against a healthy board running in
+//! lockstep. Rails, clocks and sound still come from the functional model.
+//! See docs/architecture.md.
 
 use std::collections::HashMap;
 
@@ -91,6 +92,9 @@ impl std::fmt::Display for MeasureError {
 
 impl std::error::Error for MeasureError {}
 
+/// Frames a customer waits after power-up before judging the screen.
+pub const BOOT_FRAMES: u64 = 100;
+
 /// A chip's supply pin counts as powered above this fraction of nominal.
 const SUPPLY_TOLERANCE: f32 = 0.9;
 /// +5 V above this damages logic on power-up (simplified threshold).
@@ -107,8 +111,11 @@ pub struct Simulation {
     /// Log of things that happened (damage on power-up etc.), for the UI.
     events: Vec<String>,
     cartridge: Option<Cartridge>,
-    /// The running CPU and bus, while powered with a cartridge.
+    /// The running CPU and bus, while powered and clocked.
     machine: Option<Machine>,
+    /// The same board without faults, running in lockstep: what the screen
+    /// should look like right now.
+    reference: Option<Machine>,
 }
 
 impl Simulation {
@@ -120,6 +127,7 @@ impl Simulation {
             events: Vec::new(),
             cartridge: None,
             machine: None,
+            reference: None,
         }
     }
 
@@ -143,13 +151,27 @@ impl Simulation {
         if on && !self.powered {
             self.powered = true;
             self.apply_power_on_damage();
-            if self.cartridge.is_some() && self.cpu_running() {
+            if self.cpu_running() {
                 self.machine = Some(Machine::new(self.wiring(), self.cartridge.clone()));
+                self.reference = Some(Machine::new(self.healthy_wiring(), self.cartridge.clone()));
             }
         } else if !on {
             self.powered = false;
             self.machine = None;
+            self.reference = None;
         }
+    }
+
+    /// Run long enough for the machine to boot (2 s), as a customer would
+    /// wait before judging the screen.
+    pub fn settle(&mut self) {
+        self.run(BOOT_FRAMES * crate::machine::CYCLES_PER_FRAME);
+    }
+
+    fn healthy_wiring(&self) -> Wiring {
+        let mut h = Simulation::new(self.board.clone(), Vec::new());
+        h.powered = true;
+        h.wiring()
     }
 
     /// Plug a cartridge into the expansion port (machine off).
@@ -181,7 +203,10 @@ impl Simulation {
 
     /// Advance the running machine by `cycles` CPU cycles (about 1 MHz).
     pub fn run(&mut self, cycles: u64) {
-        if let Some(m) = &mut self.machine {
+        for m in [&mut self.machine, &mut self.reference]
+            .into_iter()
+            .flatten()
+        {
             m.run(cycles);
         }
     }
@@ -196,6 +221,18 @@ impl Simulation {
         let v = self.voltages();
         let alive = |c: &ComponentDef| !self.is_dead(&c.designator) && self.chip_powered(c, &v);
         let all_alive = |k: ComponentKind| self.board.components_of(k).all(alive);
+        let data_bits = |n: &str| data_bit(n).filter(|b| *b < 8);
+        let rom = |k: ComponentKind| {
+            self.board.components_of(k).next().map(|c| {
+                let (sm, sv) = self.stuck_bits(c, data_bits);
+                ChipLink {
+                    alive: alive(c),
+                    mask: 0xFF,
+                    stuck_mask: sm as u8,
+                    stuck_val: sv as u8,
+                }
+            })
+        };
         let mut w = Wiring::healthy();
         w.pla = all_alive(ComponentKind::Pla);
         w.vic = all_alive(ComponentKind::Vic);
@@ -247,6 +284,12 @@ impl Simulation {
                 stuck_mask: sm as u8,
                 stuck_val: sv as u8,
             };
+        }
+        if let Some(r) = rom(ComponentKind::RomKernal) {
+            w.rom = r;
+        }
+        if let Some(r) = rom(ComponentKind::RomChar) {
+            w.char_rom = r;
         }
         if let Some(cpu) = self.board.components_of(ComponentKind::Cpu).next() {
             let (am, av) = self.stuck_bits(cpu, address_bit);
@@ -580,9 +623,21 @@ impl Simulation {
     }
 
     pub fn screen(&self) -> Screen {
-        if self.machine.is_some() {
-            Screen::Emulated
-        } else if !self.vic_running() {
+        if let Some(m) = &self.machine {
+            if self.cartridge.is_some() {
+                return Screen::Emulated;
+            }
+            let f = m.frame();
+            let first = &f.rgba[..4];
+            if f.rgba.chunks_exact(4).all(|p| p == first) {
+                return Screen::Black;
+            }
+            return match &self.reference {
+                Some(r) if r.frame() == f => Screen::Ready,
+                _ => Screen::Garbage,
+            };
+        }
+        if !self.vic_running() {
             Screen::NoSignal
         } else if !self.boots() {
             Screen::Black
@@ -790,6 +845,7 @@ mod tests {
     fn sim(faults: Vec<Fault>) -> Simulation {
         let mut s = Simulation::new(builtin::board("250469").unwrap(), faults);
         s.set_power(true);
+        s.settle();
         s
     }
 
@@ -937,12 +993,14 @@ mod tests {
         s.set_power(false);
         s.replace("F1").unwrap();
         s.set_power(true);
+        s.settle();
         assert_eq!(s.measure_ac("F1", 2).unwrap(), 0.0);
         // Bridge and fuse: fixed.
         s.set_power(false);
         s.replace("CR2").unwrap();
         s.replace("F1").unwrap();
         s.set_power(true);
+        s.settle();
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
     }
 
@@ -974,6 +1032,7 @@ mod tests {
         s.set_power(false);
         s.replace("U8").unwrap();
         s.set_power(true);
+        s.settle();
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
     }
 
@@ -989,12 +1048,14 @@ mod tests {
         s.set_power(false);
         s.replace("U8").unwrap();
         s.set_power(true);
+        s.settle();
         assert!(s.is_dead("U8"));
         // Fix the supply first, then the PLA.
         s.set_power(false);
         s.replace("PSU").unwrap();
         s.replace("U8").unwrap();
         s.set_power(true);
+        s.settle();
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
     }
 
@@ -1033,11 +1094,13 @@ mod tests {
         s.set_power(false);
         s.insert_cartridge(Cartridge::diagnostic()).unwrap();
         s.set_power(true);
-        assert!(s.machine().is_some());
+        s.settle();
+        assert_eq!(s.screen(), Screen::Emulated);
         s.set_power(false);
         s.remove_cartridge().unwrap();
         s.set_power(true);
-        assert!(s.machine().is_none());
+        s.settle();
+        assert!(s.cartridge().is_none());
         assert_eq!(s.screen(), Screen::Ready);
     }
 
@@ -1102,6 +1165,56 @@ mod tests {
         assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Floating);
         assert_eq!(s.probe_logic("U6", 7).unwrap(), LogicLevel::Pulsing);
         assert!((0..25).all(|r| !diag_row(&s, r).contains("DIAGNOSTIC")));
+    }
+
+    fn kernal_text(s: &Simulation) -> Vec<String> {
+        s.machine().map(|m| m.screen_text()).unwrap_or_default()
+    }
+
+    #[test]
+    fn open_kernal_boots_a_healthy_board() {
+        let s = sim(vec![]);
+        let text = kernal_text(&s);
+        assert!(
+            text.iter().any(|l| l.contains("38911 BYTES FREE")),
+            "{text:#?}"
+        );
+        assert!(text.iter().any(|l| l == "READY."), "{text:#?}");
+        // The KERNAL really runs from U4 now: its chip select pulses.
+        assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.screen(), Screen::Ready);
+    }
+
+    #[test]
+    fn screen_is_black_until_the_kernal_has_set_up_the_vic() {
+        let mut s = Simulation::new(builtin::board("250469").unwrap(), vec![]);
+        s.set_power(true);
+        assert_eq!(s.screen(), Screen::Black);
+        s.settle();
+        assert_eq!(s.screen(), Screen::Ready);
+    }
+
+    #[test]
+    fn stuck_rom_data_pin_crashes_the_boot() {
+        // U4 pin 11 = data bit 0 of the 23128.
+        let s = sim(vec![Fault::StuckPin {
+            component: "U4".into(),
+            pin: 11,
+            level: PinLevel::High,
+        }]);
+        assert_ne!(s.screen(), Screen::Ready);
+    }
+
+    #[test]
+    fn stuck_char_rom_pin_garbles_only_the_glyphs() {
+        // U5 pin 9 = data bit 0 of the 2332: every glyph gets a stray column.
+        let s = sim(vec![Fault::StuckPin {
+            component: "U5".into(),
+            pin: 9,
+            level: PinLevel::High,
+        }]);
+        assert_eq!(s.screen(), Screen::Garbage);
+        assert!(kernal_text(&s).iter().any(|l| l == "READY."));
     }
 
     #[test]

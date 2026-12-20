@@ -72,10 +72,10 @@ reset:  sei
         cld
         ldx #$FF
         txs
-        lda #$2F                ; 6510 port: data direction
-        sta $00
-        lda #$37                ; port: default banking
+        lda #$37                ; 6510 port: default banking, data first
         sta $01
+        lda #$2F                ; then the data direction
+        sta $00
 
         ldx #vic_init_end - vic_init - 1
 @vic:   lda vic_init,x
