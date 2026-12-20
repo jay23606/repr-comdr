@@ -685,7 +685,62 @@ impl Simulation {
     }
 
     fn cpu_running(&self) -> bool {
-        self.vic_running() && self.works(ComponentKind::Cpu)
+        self.vic_running() && self.works(ComponentKind::Cpu) && self.reset_released()
+    }
+
+    /// Level a glue-logic output pin on `net` drives, if any: a stuck pin
+    /// wins, an unpowered or dead chip drives nothing.
+    fn logic_driver(&self, net: &str, live: impl Fn() -> LogicLevel) -> Option<LogicLevel> {
+        let v = self.voltages();
+        let c = self
+            .board
+            .components_of(ComponentKind::Logic)
+            .find(|c| c.pins.iter().any(|p| p.net == net && p.name.ends_with('Y')))?;
+        let pin = c
+            .pins
+            .iter()
+            .find(|p| p.net == net && p.name.ends_with('Y'))?;
+        for f in self.faults.iter().filter(|f| f.component() == c.designator) {
+            if let Fault::StuckPin { pin: n, level, .. } = f {
+                if *n == pin.number {
+                    return Some(match level {
+                        PinLevel::Low => LogicLevel::Low,
+                        PinLevel::High => LogicLevel::High,
+                    });
+                }
+            }
+        }
+        if self.is_dead(&c.designator) || !self.chip_powered(c, &v) {
+            return Some(LogicLevel::Floating);
+        }
+        Some(live())
+    }
+
+    /// Power-on reset (250469: C43 -> U23 Schmitt inverter -> U22 open
+    /// collector inverter -> /RES). With power on and C43 charged, U23's
+    /// output is low and U22 releases /RES to its pull-up. A dead U23 leaves
+    /// U22's TTL inputs floating, which reads as high, so U22 holds /RES low
+    /// and the CPU never starts. A dead U22 lets the pull-up win. Boards
+    /// without these nets have no modelled reset and are always released.
+    fn reset_level(&self) -> LogicLevel {
+        let schmitt = self
+            .logic_driver("RESET_N", || LogicLevel::Low)
+            .unwrap_or(LogicLevel::Low);
+        match self.logic_driver("RESET", || {
+            if schmitt == LogicLevel::Low {
+                LogicLevel::High
+            } else {
+                LogicLevel::Low
+            }
+        }) {
+            // Open collector: an undriven output is pulled up (RP6).
+            None | Some(LogicLevel::Floating) | Some(LogicLevel::High) => LogicLevel::High,
+            Some(l) => l,
+        }
+    }
+
+    fn reset_released(&self) -> bool {
+        self.reset_level() == LogicLevel::High
     }
 
     fn pla_ok(&self) -> bool {
@@ -826,7 +881,11 @@ impl Simulation {
             "AUD_OUT" => self.audio_out_level(),
             "PHI2" if self.cpu_running() => LogicLevel::Pulsing,
             "PHI0" | "PHI2" => LogicLevel::Low,
-            "RESET" => LogicLevel::High,
+            "RESET" | "EXTRES" => self.reset_level(),
+            "RESET_RC" => LogicLevel::High,
+            "RESET_N" => self
+                .logic_driver("RESET_N", || LogicLevel::Low)
+                .unwrap_or(LogicLevel::Floating),
             n if is_bus_line(n) => {
                 if self.cpu_running() {
                     LogicLevel::Pulsing
@@ -1397,5 +1456,39 @@ mod tests {
             s.probe_logic("U99", 1),
             Err(MeasureError::NoSuchComponent(_))
         ));
+    }
+
+    #[test]
+    fn power_on_reset_chain() {
+        let ok = sim(vec![]);
+        assert_eq!(ok.probe_logic("U6", 40).unwrap(), LogicLevel::High);
+        assert_eq!(ok.probe_logic("U23", 6).unwrap(), LogicLevel::Low);
+
+        // Dead Schmitt inverter: U22 sees floating (high) inputs and holds
+        // /RES low, the CPU never runs.
+        let s = sim(vec![Fault::Dead {
+            component: "U23".into(),
+        }]);
+        assert_eq!(s.probe_logic("U23", 6).unwrap(), LogicLevel::Floating);
+        assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::Low);
+        assert_eq!(s.probe_logic("U6", 39).unwrap(), LogicLevel::Low);
+        assert_eq!(s.screen(), Screen::Black);
+
+        // Reset driver output stuck low: same symptom, U23 itself is fine.
+        let s = sim(vec![Fault::StuckPin {
+            component: "U22".into(),
+            pin: 2,
+            level: PinLevel::Low,
+        }]);
+        assert_eq!(s.probe_logic("U23", 6).unwrap(), LogicLevel::Low);
+        assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::Low);
+        assert_eq!(s.screen(), Screen::Black);
+
+        // Dead open-collector driver: the pull-up releases /RES.
+        let s = sim(vec![Fault::Dead {
+            component: "U22".into(),
+        }]);
+        assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::High);
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
     }
 }

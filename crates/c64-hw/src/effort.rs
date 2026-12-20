@@ -37,6 +37,7 @@ fn pin_count(kind: ComponentKind) -> Option<u32> {
         RomChar => Some(24),                    // 2332
         Dram => Some(18),                       // 41464
         Oscillator => Some(16),                 // 8701
+        Logic => Some(14),                      // 74xx, 4066
         _ => None,
     }
 }

@@ -149,6 +149,14 @@ func _initialize() -> void:
 	drag.position = Vector2(1000, 20)
 	scene._unhandled_input(drag)
 	check(scene.cam_target.distance_to(t0) > 0.005, "middle drag pans the camera")
+	# Grab semantics (issue #18): dragging toward the player pulls the scene
+	# toward the player, so the camera target moves away from the camera.
+	var cam_fwd: Vector3 = -scene.camera.global_basis.z
+	cam_fwd.y = 0
+	var t1: Vector3 = scene.cam_target
+	drag.relative = Vector2(0, 50)
+	scene._unhandled_input(drag)
+	check((scene.cam_target - t1).dot(cam_fwd) > 0.0, "dragging down pulls the scene toward the player")
 	var home := InputEventKey.new()
 	home.keycode = KEY_HOME
 	home.pressed = true

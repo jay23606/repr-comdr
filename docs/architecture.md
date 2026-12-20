@@ -161,6 +161,10 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 - Případ 004: vadná znaková ROM U5 → rozsypané znaky (podle deníku breadbox64).
 - Případ 005: vadný tranzistor Q3 (zvukový výstup SID) → bez zvuku, i když SID
   má 9 V a na pinu 27 signál je (podle homecomputerguy.de a schématu).
+- Případ 006: mrtvý 74LS14 U23 v obvodu resetu → LED svítí, černá obrazovka,
+  hodiny a VIC-II běží, ale /RES CPU (U6 pin 40) je trvale low. Řetězec podle
+  schématu Rev B: C43 + RP3 → U23 pin 5/6 → 7406 U22 pin 1/2 (otevřený
+  kolektor, pull-up RP6) → /RES. Mrtvý U22 reset naopak uvolní (pull-up).
 - Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating),
   diagnostická cartridge (běží na emulovaném CPU, obraz na TV).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
@@ -180,8 +184,10 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 1. **Dokončit data desky 250469:** kondenzátory jako samostatné součástky
    (C63, C45, C66 …), motor kazetofonu (Q1/Q2/CR1), TOD hodiny CIA (U23, CR6),
-   napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
-   a pasivní součástky ze schématu 252312. Pozice podle fotek desky.
+   napájecí piny Super PLA, kompletní pinouty z datasheetů a pasivní součástky
+   ze schématu 252312. Hotovo: logické čipy U3, U18, U21, U22, U23 (druh
+   `logic`) a obvod resetu; U21 zatím jen z rozpisky dílů, U23 na fotce
+   bez čitelného popisku. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
    (přehřívání). Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
