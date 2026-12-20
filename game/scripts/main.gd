@@ -60,6 +60,7 @@ func _ready() -> void:
 	_build_ui()
 	get_viewport().size_changed.connect(_update_camera)
 	ui.panel.resized.connect(_update_camera)
+	ui.tools_panel.resized.connect(_update_camera)
 	_update_camera()
 	var ids: PackedStringArray = RepairBench.case_ids()
 	for id in ids:
@@ -255,7 +256,9 @@ func _view_center_offset() -> float:
 		return 0.0
 	var view: Vector2 = vp.get_visible_rect().size
 	var covered: float = ui.panel.size.x if ui.panel.visible else 0.0
-	if view.y <= 0.0 or covered <= 0.0:
+	if ui.has("tools_panel") and ui.tools_panel.visible:
+		covered -= ui.tools_panel.size.x
+	if view.y <= 0.0 or is_zero_approx(covered):
 		return 0.0
 	# fov is vertical (KEEP_HEIGHT): metres per canvas unit at cam_dist.
 	var per_unit := 2.0 * cam_dist * tan(deg_to_rad(camera.fov) * 0.5) / view.y
@@ -342,14 +345,6 @@ func _build_ui() -> void:
 	ui.power.text = "Power: OFF"
 	ui.power.toggled.connect(_on_power)
 	machine.add_child(ui.power)
-	ui.cart = Button.new()
-	ui.cart.toggle_mode = true
-	ui.cart.text = "Diagnostic cartridge: out"
-	ui.cart.tooltip_text = ("Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
-		+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM and CIAs.\n"
-		+ "Plug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0))
-	ui.cart.toggled.connect(_on_cart)
-	machine.add_child(ui.cart)
 	var sym := GridContainer.new()
 	sym.columns = 2
 	machine.add_child(sym)
@@ -390,8 +385,6 @@ func _build_ui() -> void:
 	ui.pin_select = OptionButton.new()
 	ui.pin_select.fit_to_longest_item = false
 	meas.add_child(ui.pin_select)
-	var tools := HBoxContainer.new()
-	meas.add_child(tools)
 	# Black probe: on GND unless clipped to a pin, for Ω and diode readings
 	# between two points (red = the selected pin).
 	var black_row := HBoxContainer.new()
@@ -408,13 +401,7 @@ func _build_ui() -> void:
 	to_gnd.pressed.connect(_set_black_gnd)
 	black_row.add_child(to_gnd)
 	_show_black()
-	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"], ["Diode", "diode", "measure"], ["A", "amp", "measure"], ["Touch", "touch", "measure"], ["Logic probe", "logic", "probe"]]:
-		var b := Button.new()
-		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
-		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(_measure.bind(t[1]))
-		tools.add_child(b)
+	_label(meas, "Pick an instrument in the panel on the right.").add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	ui.reading = _label(meas, "—", 22)
 	ui.reading.add_theme_color_override("font_color", Color("9fe870"))
 	ui.history = _wrap(_label(meas, ""))
@@ -443,12 +430,75 @@ func _build_ui() -> void:
 	help.offset_top = -28
 	help.offset_left = PANEL_W + 32
 
+	_build_tools_panel(layer)
 	_build_hand_view(layer)
 
 
 # --------------------------------------------------------- part in hand ----
 # A removed part is held up to the light: its own small 3D world in a panel
 # on the right. Left drag rotates it, the wheel brings it closer.
+
+# ---------------------------------------------------------------- tools ----
+# Right panel: every instrument the game has, also the ones a job does not
+# need, so the player picks the right tool instead of being told which one.
+# Tools that are not in the game yet are listed greyed out.
+const TOOLS_W := 180
+const TOOL_GROUPS := [
+	["MULTIMETER", [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"],
+		["Diode", "diode", "measure"], ["A", "amp", "measure"]]],
+	["PROBES", [["Logic probe", "logic", "probe"], ["Oscilloscope", "", ""]]],
+	["SENSES", [["Touch", "touch", "measure"], ["Magnifier", "", ""], ["Nose", "", ""]]],
+	["CAMERAS", [["Thermal camera", "", ""]]],
+	["CARTRIDGES", [["cart", "", ""], ["Test harness", "", ""]]],
+]
+
+
+func _build_tools_panel(layer: CanvasLayer) -> void:
+	var bg := PanelContainer.new()
+	bg.anchor_left = 1.0
+	bg.anchor_right = 1.0
+	bg.anchor_bottom = 1.0
+	bg.offset_left = -TOOLS_W - 16
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.92)
+	sb.set_content_margin_all(8)
+	bg.add_theme_stylebox_override("panel", sb)
+	layer.add_child(bg)
+	ui.tools_panel = bg
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bg.add_child(scroll)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size = Vector2(TOOLS_W, 0)
+	v.add_theme_constant_override("separation", 8)
+	scroll.add_child(v)
+	ui.tool_buttons = {}
+	for g in TOOL_GROUPS:
+		var box := _section(v, g[0])
+		for t in g[1]:
+			if t[0] == "cart":
+				ui.cart = Button.new()
+				ui.cart.toggle_mode = true
+				ui.cart.text = "Diag cart: out"
+				ui.cart.tooltip_text = ("Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
+					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM and CIAs.\n"
+					+ "Plug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0))
+				ui.cart.toggled.connect(_on_cart)
+				box.add_child(ui.cart)
+				continue
+			var b := Button.new()
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if t[1] == "":
+				b.text = t[0]
+				b.disabled = true
+				b.tooltip_text = "Not in the game yet."
+			else:
+				b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
+				b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
+				b.pressed.connect(_measure.bind(t[1]))
+			box.add_child(b)
+			ui.tool_buttons[t[0]] = b
+
 
 const HAND_W := 420
 
@@ -457,8 +507,8 @@ func _build_hand_view(layer: CanvasLayer) -> void:
 	var panel := PanelContainer.new()
 	panel.anchor_left = 1.0
 	panel.anchor_right = 1.0
-	panel.offset_left = -HAND_W - 16
-	panel.offset_right = -8
+	panel.offset_left = -HAND_W - 16 - TOOLS_W - 24
+	panel.offset_right = -TOOLS_W - 24
 	panel.offset_top = 8
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.08, 0.08, 0.1, 0.92)
@@ -703,7 +753,7 @@ func _load_case(id: String, hidden := false) -> void:
 	ui.power.set_pressed_no_signal(false)
 	ui.power.text = "Power: OFF"
 	ui.cart.set_pressed_no_signal(false)
-	ui.cart.text = "Diagnostic cartridge: out"
+	ui.cart.text = "Diag cart: out"
 	ui.reading.text = "—"
 	readings.clear()
 	ui.history.text = ""
@@ -949,7 +999,7 @@ func _on_cart(plug: bool) -> void:
 		ui.log.text = err
 	else:
 		ui.log.text = "Diagnostic cartridge plugged in." if plug else "Cartridge removed."
-	ui.cart.text = "Diagnostic cartridge: %s" % ("IN" if bench.has_cart() else "out")
+	ui.cart.text = "Diag cart: %s" % ("IN" if bench.has_cart() else "out")
 	_refresh()
 
 
@@ -1138,7 +1188,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _over_panel(pos: Vector2) -> bool:
-	for key in ["panel", "hand_panel"]:
+	for key in ["panel", "hand_panel", "tools_panel"]:
 		if ui.has(key) and ui[key].visible and ui[key].get_global_rect().has_point(pos):
 			return true
 	return false
