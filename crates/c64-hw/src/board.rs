@@ -22,6 +22,9 @@ pub enum ComponentKind {
     /// capacitance), `v_rated`. Filter, pump and timing roles come from the
     /// nets on its pins (see `sim.rs`).
     Capacitor,
+    /// Resistor: pins 1, 2. Param `ohms`. So far only seen by the ohmmeter
+    /// (`network.rs`); the power model still uses `fed_from` for bias paths.
+    Resistor,
     /// Zener diode: pins A, K. Param `vz`.
     Zener,
     /// NPN transistor: pins B, C, E. Params `vbe`, `vce_sat`.

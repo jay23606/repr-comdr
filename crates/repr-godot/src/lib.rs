@@ -215,6 +215,21 @@ impl RepairBench {
         r.unwrap_or(f64::NAN)
     }
 
+    /// Ohms from a pin to GND with the power off: INF for an open circuit
+    /// ("OL"), NAN if the pin is not modelled or the board is powered.
+    #[func]
+    fn measure_ohms(&mut self, designator: GString, pin: i64) -> f64 {
+        let r = self.with_pin(&designator, pin, |s, d, p| s.measure_ohms_to_gnd(d, p));
+        if r.is_some() {
+            self.charge(format!("Ohms {designator} pin {pin}"), effort::COST_MEASURE);
+        }
+        match r {
+            Some(Some(ohms)) => f64::from(ohms),
+            Some(None) => f64::INFINITY,
+            None => f64::NAN,
+        }
+    }
+
     /// "low" | "high" | "pulsing" | "floating", or "" if not modelled.
     #[func]
     fn probe_logic(&mut self, designator: GString, pin: i64) -> GString {

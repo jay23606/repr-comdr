@@ -367,7 +367,7 @@ func _build_ui() -> void:
 	meas.add_child(ui.pin_select)
 	var tools := HBoxContainer.new()
 	meas.add_child(tools)
-	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Logic probe", "logic", "probe"]]:
+	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω GND", "ohm", "measure"], ["Logic probe", "logic", "probe"]]:
 		var b := Button.new()
 		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
 		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
@@ -775,6 +775,11 @@ func _measure(tool: String) -> void:
 			r = "%s pin %d: %.2f V DC" % [selected, pin, bench.measure_dc(selected, pin)]
 		"ac":
 			r = "%s pin %d: %.2f V AC" % [selected, pin, bench.measure_ac(selected, pin)]
+		"ohm":
+			if bench.is_powered():
+				ui.reading.text = "Switch the power off before measuring resistance."
+				return
+			r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
 		"logic":
 			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
 	ui.reading.text = r
@@ -783,6 +788,16 @@ func _measure(tool: String) -> void:
 	readings.resize(mini(readings.size(), 6))
 	ui.history.text = "\n".join(readings.slice(1))
 	_refresh()
+
+
+func _ohms_text(ohms: float) -> String:
+	if is_inf(ohms):
+		return "OL"
+	if ohms >= 1.0e6:
+		return "%.2f MΩ" % (ohms / 1.0e6)
+	if ohms >= 1.0e3:
+		return "%.2f kΩ" % (ohms / 1.0e3)
+	return "%.1f Ω" % ohms
 
 
 func _on_power(on: bool) -> void:
