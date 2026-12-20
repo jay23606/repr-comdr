@@ -212,7 +212,13 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    bez čitelného popisku. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
-   (přehřívání). Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
+   (přehřívání). Hotovo: odporová síť `network.rs` (uzly = sítě, prvky =
+   odpory dílů, nodální analýza) a ohmmetr „Ω GND“ při vypnutém napájení
+   (zdroj odpojený, vypínač zapnutý). Rezistor je nový druh `resistor`
+   (zatím R100); pojistka, kontakty vypínače, svodový či zkratovaný
+   kondenzátor a zkratované polovodiče přidávají cesty, čipy a přechody
+   diod jsou rozpojené. Dál: zbylé rezistory ze schématu, diodový test
+   a měření mezi dvěma body, potom stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
    řešení stejnosměrného obvodu napájení.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý

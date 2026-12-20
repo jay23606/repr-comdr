@@ -19,6 +19,7 @@ use std::collections::{BTreeSet, HashMap};
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
 use crate::fault::{Fault, PinLevel};
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
+use crate::network::{Element, Network};
 
 /// What a logic probe shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +82,9 @@ pub enum MeasureError {
     NoSuchPin(String, u8),
     /// The part is out of the board: its pins touch nothing.
     Removed(String),
+    /// Ohmmeter on a live board: the reading would be meaningless and a
+    /// real meter can be damaged.
+    Powered,
 }
 
 impl std::fmt::Display for MeasureError {
@@ -89,6 +93,7 @@ impl std::fmt::Display for MeasureError {
             MeasureError::NoSuchComponent(d) => write!(f, "no component {d}"),
             MeasureError::NoSuchPin(d, p) => write!(f, "{d} has no modelled pin {p}"),
             MeasureError::Removed(d) => write!(f, "{d} is out of the board"),
+            MeasureError::Powered => write!(f, "switch the power off before measuring resistance"),
         }
     }
 }
@@ -1153,6 +1158,103 @@ impl Simulation {
     }
 }
 
+impl Simulation {
+    /// Resistances the board shows to an ohmmeter with the power brick
+    /// unplugged and the power switch on. Chips are high impedance; diode
+    /// junctions stay open (the low ohms test voltage does not open them);
+    /// only faults that make a part conduct add a path.
+    pub fn resistive_elements(&self) -> Vec<Element> {
+        let mut out = Vec::new();
+        for c in &self.board.components {
+            if c.off_board || self.is_removed(&c.designator) {
+                continue;
+            }
+            let open = self.is_open(&c.designator);
+            let short = self.is_short(&c.designator);
+            let mut add = |a: &str, b: &str, ohms: f32| {
+                let (Some(pa), Some(pb)) = (c.pin_named(a), c.pin_named(b)) else {
+                    return;
+                };
+                out.push(Element {
+                    a: pa.net.clone(),
+                    b: pb.net.clone(),
+                    ohms,
+                    part: c.designator.clone(),
+                });
+            };
+            match c.kind {
+                ComponentKind::Resistor if !open => {
+                    add("1", "2", if short { 0.0 } else { c.param("ohms", 0.0) })
+                }
+                ComponentKind::Fuse if !open => add("IN", "OUT", c.param("ohms", FUSE_OHMS)),
+                ComponentKind::Switch if !open => {
+                    for pole in 1..=4 {
+                        add(&format!("IN{pole}"), &format!("OUT{pole}"), CONTACT_OHMS);
+                    }
+                }
+                ComponentKind::Capacitor if !open => {
+                    let leak = self.faults.iter().find_map(|f| match f {
+                        Fault::Leaky { component, ohms } if *component == c.designator => {
+                            Some(*ohms)
+                        }
+                        _ => None,
+                    });
+                    match (short, leak) {
+                        (true, _) => add("+", "-", SHORT_OHMS),
+                        (false, Some(r)) => add("+", "-", r),
+                        _ => {}
+                    }
+                }
+                ComponentKind::Zener if short => add("A", "K", SHORT_OHMS),
+                ComponentKind::Npn if short => add("C", "E", SHORT_OHMS),
+                ComponentKind::BridgeRectifier if short => {
+                    add("AC", "+", SHORT_OHMS);
+                    add("AC", "-", SHORT_OHMS);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Ohmmeter between two pins. `Ok(None)` is an open circuit ("OL").
+    pub fn measure_ohms(
+        &self,
+        red: (&str, u8),
+        black: (&str, u8),
+    ) -> Result<Option<f32>, MeasureError> {
+        let a = self.resolve_pin(red.0, red.1)?.to_string();
+        let b = self.resolve_pin(black.0, black.1)?.to_string();
+        if self.powered {
+            return Err(MeasureError::Powered);
+        }
+        Ok(Network::new(&self.resistive_elements()).resistance(&a, &b))
+    }
+
+    /// Ohmmeter from a pin to ground (black probe on GND).
+    pub fn measure_ohms_to_gnd(
+        &self,
+        designator: &str,
+        pin: u8,
+    ) -> Result<Option<f32>, MeasureError> {
+        let net = self.resolve_pin(designator, pin)?.to_string();
+        if self.powered {
+            return Err(MeasureError::Powered);
+        }
+        let Some(gnd) = self.board.nets.iter().find(|n| n.kind == NetKind::Gnd) else {
+            return Ok(None);
+        };
+        Ok(Network::new(&self.resistive_elements()).resistance(&net, &gnd.name))
+    }
+}
+
+/// Resistance of an intact fuse (1.5 A glass fuse, typical).
+const FUSE_OHMS: f32 = 0.1;
+/// Closed switch contact.
+const CONTACT_OHMS: f32 = 0.05;
+/// A part that has failed short.
+const SHORT_OHMS: f32 = 0.3;
+
 /// Bit number of a data net: D0-D7 (CPU bus), D8-D11 (VIC-II colour).
 fn data_bit(net: &str) -> Option<u8> {
     net.strip_prefix('D')
@@ -1186,6 +1288,50 @@ mod tests {
         s.set_power(true);
         s.settle();
         s
+    }
+
+    fn off(faults: Vec<Fault>) -> Simulation {
+        Simulation::new(builtin::board("250469").unwrap(), faults)
+    }
+
+    #[test]
+    fn ohmmeter_finds_shorted_sid_supply_cap() {
+        let s = off(vec![]);
+        // Healthy: nothing conducts from the pump net or the zener to GND.
+        assert_eq!(s.measure_ohms_to_gnd("C66", 1), Ok(None));
+        assert_eq!(s.measure_ohms_to_gnd("CR7", 2), Ok(None));
+        let r = s.measure_ohms(("R100", 1), ("R100", 2)).unwrap().unwrap();
+        assert!((r - 1800.0).abs() < 1.0, "{r}");
+
+        let s = off(vec![Fault::Short {
+            component: "C66".into(),
+        }]);
+        let r = s.measure_ohms_to_gnd("C66", 1).unwrap().unwrap();
+        assert!(r < 1.0, "{r}");
+        // Through R100 the zener node sees the short as 1.8 k.
+        let r = s.measure_ohms_to_gnd("CR7", 2).unwrap().unwrap();
+        assert!((r - 1800.0).abs() < 2.0, "{r}");
+    }
+
+    #[test]
+    fn ohmmeter_sees_fuse_leaky_cap_and_needs_power_off() {
+        let s = off(vec![]);
+        let fuse = s.measure_ohms(("F1", 1), ("F1", 2)).unwrap().unwrap();
+        assert!(fuse < 1.0, "{fuse}");
+        let s = off(vec![Fault::Open {
+            component: "F1".into(),
+        }]);
+        assert_eq!(s.measure_ohms(("F1", 1), ("F1", 2)), Ok(None));
+        let s = off(vec![Fault::Leaky {
+            component: "C58".into(),
+            ohms: 220.0,
+        }]);
+        let r = s.measure_ohms_to_gnd("C58", 1).unwrap().unwrap();
+        assert!((r - 220.0).abs() < 1.0, "{r}");
+        assert_eq!(
+            sim(vec![]).measure_ohms_to_gnd("C58", 1),
+            Err(MeasureError::Powered)
+        );
     }
 
     #[test]

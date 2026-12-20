@@ -23,6 +23,7 @@ pub mod effort;
 pub mod fault;
 pub mod firmware;
 pub mod machine;
+pub mod network;
 pub mod pla;
 pub mod sim;
 

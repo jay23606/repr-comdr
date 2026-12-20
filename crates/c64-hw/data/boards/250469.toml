@@ -258,6 +258,20 @@ pins = [
 ]
 
 [[components]]
+designator = "R100"
+part = "Resistor 1.8 k, CR7 zener bias from C66"
+kind = "resistor"
+pos_mm = [303.0, 90.5]
+size_mm = [6.5, 2.5]
+sources = ["sch"]
+# Placeholder position next to CR7; not yet located on the board photo.
+params = { ohms = 1800.0 }
+pins = [
+  { number = 1, name = "1", net = "VPUMP", src = "sch" },
+  { number = 2, name = "2", net = "VZ",    src = "sch" },
+]
+
+[[components]]
 designator = "Q5"
 part = "NPN transistor 2SC1384, SID VDD series pass"
 kind = "npn"

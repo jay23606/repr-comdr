@@ -36,6 +36,7 @@ func _initialize() -> void:
 	check(b.probe_logic("U4", 22) == "floating", "KERNAL /CS floating")
 	check(absf(b.measure_dc("U6", 6) - 5.05) < 0.01, "CPU VCC 5.05 V")
 	check(is_nan(b.measure_dc("U8", 99)), "unmodelled pin gives NAN")
+	check(is_nan(b.measure_ohms("C66", 1)), "no ohms reading while powered")
 	check(b.replace("U8") != "", "replace refused while powered")
 	b.set_power(false)
 	check(b.replace("U8") == "", "replace U8 powered off")
@@ -60,6 +61,9 @@ func _initialize() -> void:
 	b.hand_back()
 	check(not b.effort().closed and b.effort().spent > 1, "unfixed hand back costs extra")
 
+	b.load_case("007_shorted_sid_supply_cap")
+	check(b.measure_ohms("C66", 1) < 1.0, "shorted C66 reads ~0 ohm to GND")
+	check(is_inf(b.measure_ohms("C58", 1)), "+5V to GND reads OL")
 	b.load_case("004_char_rom")
 	b.set_power(true)
 	b.boot()
