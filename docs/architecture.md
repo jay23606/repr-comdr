@@ -200,11 +200,14 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 1. **Dokončit data desky 250469:** ~~elektrolyty C43, C45, C63, C66~~
    (hotovo; pozice zatím odhad, ověřit na fotce; C66 schéma 330 µF vs.
-   rozpiska 470 µF), další kondenzátory (C58 za vypínačem +5 V, blokovací),
-   motor kazetofonu (Q1/Q2/CR1), TOD hodiny CIA (U23, CR6),
-   napájecí piny Super PLA, kompletní pinouty z datasheetů a pasivní součástky
+   rozpiska 470 µF), zbylé blokovací kondenzátory 0,1 µF z rozpisky
+   (C7, C28–30, C34, C35, …; zatím jen C1, C18, C61), vypínač SW1, pozice
+   nových dílů z fotky, kompletní pinouty z datasheetů a pasivní součástky
    ze schématu 252312. Hotovo: logické čipy U3, U18, U21, U22, U23 (druh
-   `logic`) a obvod resetu; U21 zatím jen z rozpisky dílů, U23 na fotce
+   `logic`) a obvod resetu; C58 (+5 V), motor kazetofonu (Q1/Q2/CR1: P5
+   v 1 = motor stojí, otevřený Q2 nebo mrtvé CPU = motor běží), TOD hodiny
+   CIA (9 V AC → 560 Ω → CR6 3 V + C44 → U23 pin 2/1 → pin 19 obou CIA),
+   napájení Super PLA (VSS 16/33/48, VDD 64); U21 zatím jen z rozpisky dílů, U23 na fotce
    bez čitelného popisku. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
