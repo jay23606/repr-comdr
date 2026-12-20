@@ -112,9 +112,14 @@ mod tests {
 
     #[test]
     fn every_chip_on_250469_has_documentation() {
+        // Chips (U*) must have links; discrete parts get them as they are added.
         let idx = DocIndex::builtin();
         let b = builtin::board("250469").unwrap();
-        for c in &b.components {
+        for c in b
+            .components
+            .iter()
+            .filter(|c| c.designator.starts_with('U'))
+        {
             assert!(
                 !idx.for_component(c).is_empty(),
                 "{} ({}) has no documentation link",

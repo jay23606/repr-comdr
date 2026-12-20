@@ -181,6 +181,20 @@ kind = "datasheet"
 url = "https://www.alldatasheet.net/datasheet-pdf/pdf/562992/TOSHIBA/2SC1815.html"
 
 [[parts]]
+match = ["1N4001"]
+[[parts.links]]
+title = "onsemi 1N4001-1N4007 rectifier datasheet, PDF"
+kind = "datasheet"
+url = "https://www.onsemi.com/pdf/datasheet/1n4001-d.pdf"
+
+[[parts]]
+match = ["2SC1384"]
+[[parts.links]]
+title = "2SC1384 NPN transistor datasheets (alldatasheet search)"
+kind = "datasheet"
+url = "https://www.alldatasheet.com/view.jsp?Searchword=2SC1384"
+
+[[parts]]
 match = ["S2VB"]
 [[parts.links]]
 title = "Shindengen S2VB bridge rectifier data (radiomuseum.org)"
@@ -195,9 +209,9 @@ kind = "datasheet"
 url = "https://datasheetspdf.com/pdf/354950/NEC/RD10ES/1"
 
 [[parts]]
-match = ["SID VDD", "bridge rectifier", "zener"]
+match = ["SID VDD", "SID audio", "bridge rectifier", "zener", "charge pump"]
 [[parts.links]]
-title = "Mainboard (C64-Wiki): 250469 SID supply with CR2, CR7, Q3"
+title = "Mainboard (C64-Wiki): 250469 SID supply and audio circuit"
 kind = "reference"
 url = "https://www.c64-wiki.com/wiki/Mainboard"
 
