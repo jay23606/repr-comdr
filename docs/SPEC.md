@@ -94,7 +94,42 @@ obsahu. Proto:
 - Fotky dílů: vlastní fotky Honzy nebo fotky s licencí CC0 / CC BY / CC BY-SA
   (u CC BY a CC BY-SA s uvedením autora). Fotky z webu bez licence ne.
 
-## 6. Otevřené otázky
+## 6. Rozsah 1. fáze
+
+Odsouhlaseno Honzou 20. 12. 2026.
+
+### Cílový hardware
+
+- **Pouze C64 s krátkou deskou (short board), ASSY 250469** (C64C a pozdní „breadbin“).
+  Číslo desky je potřeba ještě potvrdit (zaznělo „končí na 469“), včetně toho,
+  které revize desky budeme modelovat.
+- Disková jednotka 1541 přijde až v další fázi.
+- Cartridge Nordic Power a Retro Replay jsou přesunuté do další fáze. Jejich firmware
+  se do repozitáře neukládá (stejně jako ROM Commodore).
+
+### Úroveň simulace
+
+Velmi realistická simulace **na úrovni součástek**, ne jen na úrovni čipů:
+
+- pasivní součástky: kondenzátory, rezistory, diody,
+- desky plošných spojů: přerušené cesty, studené a prasklé spoje,
+- vady čipů: vadný pin ROM, špatný signál, „upečená“ (vadná) ROM, přehřívající se SID apod.,
+- simulace **napětí, proudů a teplot**, aby se závady daly měřit a aby se projevovaly
+  realisticky (zahřívání, závislost na čase, nestabilní chování).
+
+### Nástroje hráče
+
+- multimetr (napětí, odpor, průchodnost, diody),
+- osciloskop,
+- logická sonda,
+- testovací přípravek (test harness),
+- **Dead Test cartridge**, která reaguje na skutečný simulovaný stav HW
+  (výsledky testu vyplývají ze simulace, ne ze skriptu).
+  Originální firmware Dead Test (Commodore) je chráněný autorským právem, takže se
+  do repozitáře neukládá. Hra ho buď načte od uživatele jako ROM, nebo použijeme
+  vlastní svobodně licencovanou diagnostickou cartridge se stejnou funkcí.
+
+## 7. Otevřené otázky
 
 - Svobodná náhrada KERNAL/BASIC (vlastní minimální ROM, nebo např. MEGA65 OpenROMs
   po ověření licence), aby hra fungovala i bez originálních ROM.
