@@ -25,6 +25,10 @@ pub enum ComponentKind {
     /// Resistor: pins 1, 2. Param `ohms`. So far only seen by the ohmmeter
     /// (`network.rs`); the power model still uses `fed_from` for bias paths.
     Resistor,
+    /// Resistor pack (SIP) with a common pin: pin named `C` is the common
+    /// end, every other pin is one resistor of `ohms` to it. Only the pins
+    /// that are modelled so far are listed.
+    ResistorNetwork,
     /// Zener diode: pins A, K. Param `vz`.
     Zener,
     /// NPN transistor: pins B, C, E. Params `vbe`, `vce_sat`.

@@ -367,7 +367,7 @@ func _build_ui() -> void:
 	meas.add_child(ui.pin_select)
 	var tools := HBoxContainer.new()
 	meas.add_child(tools)
-	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω GND", "ohm", "measure"], ["Logic probe", "logic", "probe"]]:
+	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω GND", "ohm", "measure"], ["Diode", "diode", "measure"], ["Logic probe", "logic", "probe"]]:
 		var b := Button.new()
 		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
 		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
@@ -780,6 +780,12 @@ func _measure(tool: String) -> void:
 				ui.reading.text = "Switch the power off before measuring resistance."
 				return
 			r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
+		"diode":
+			if bench.is_powered():
+				ui.reading.text = "Switch the power off before the diode test."
+				return
+			var d: PackedFloat64Array = bench.measure_diode(selected, pin)
+			r = "%s pin %d diode: red on pin %s, red on GND %s" % [selected, pin, _diode_text(d[0]), _diode_text(d[1])]
 		"logic":
 			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
 	ui.reading.text = r
@@ -788,6 +794,12 @@ func _measure(tool: String) -> void:
 	readings.resize(mini(readings.size(), 6))
 	ui.history.text = "\n".join(readings.slice(1))
 	_refresh()
+
+
+func _diode_text(v: float) -> String:
+	if is_inf(v):
+		return "OL"
+	return "%.3f V" % v
 
 
 func _ohms_text(ohms: float) -> String:
