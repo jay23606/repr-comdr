@@ -161,11 +161,12 @@ func _initialize() -> void:
 	scene.ui.power.button_pressed = false
 
 	# The scene is centred in the part of the window the left panel leaves free (#23).
+	# The right tools panel is taken off the free area too (#26).
 	var free_x: float = scene.ui.panel.size.x
-	var view_w: float = scene.get_viewport().get_visible_rect().size.x
+	var view_w: float = scene.get_viewport().get_visible_rect().size.x - scene.ui.tools_panel.size.x
 	var centre: Vector2 = scene.camera.unproject_position(scene.cam_target)
 	check(absf(centre.x - (free_x + view_w) * 0.5) < 2.0,
-		"camera target centred right of the panel: x=%.1f" % centre.x)
+		"camera target centred right of the panel: x=%.1f free=%.1f w=%.1f" % [centre.x, free_x, view_w])
 
 	# Camera input: the left panel swallows the wheel, the 3D view zooms.
 	var wheel := func(pos: Vector2) -> void:
@@ -257,6 +258,15 @@ func _initialize() -> void:
 	check(not scene.job_hidden and scene.ui.title.text == job.get("title", ""),
 		"fixed random job reveals the case: " + scene.ui.title.text)
 	check(scene.ui.log.text.contains(job.get("id", "?")), "log names the case: " + scene.ui.log.text)
+
+	# Tools panel (#26): every instrument listed, the missing ones greyed out.
+	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch"]:
+		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
+	for t in ["Oscilloscope", "Thermal camera", "Magnifier", "Nose", "Test harness"]:
+		check(scene.ui.tool_buttons.has(t) and scene.ui.tool_buttons[t].disabled, "tool listed, not yet: " + t)
+	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
+		"diagnostic cartridge sits in the tools panel")
+	check(scene._over_panel(scene.ui.tools_panel.get_global_rect().get_center()), "tools panel swallows clicks")
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

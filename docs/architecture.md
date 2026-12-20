@@ -137,6 +137,14 @@ vyšší, která nějaké případy má). Název a id případu jsou skryté, hr
 popis od zákazníka; po opravě se případ odhalí. Rozbalovací seznam případů
 zůstává pro trénink. Zařazení stávajících případů do úrovní je zatím odhad.
 
+## Panel nástrojů
+
+Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) ukazuje všechny
+nástroje hry ve skupinách (multimetr, sondy, smysly, kamery, cartridge), i ty,
+které daný případ nepotřebuje: hráč má sám zvolit správný nástroj. Nástroje,
+které ve hře ještě nejsou (osciloskop, termokamera, lupa, nos, test harness),
+jsou šedé. Měří se na pinu vybraném v levé sekci INSTRUMENTS.
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
