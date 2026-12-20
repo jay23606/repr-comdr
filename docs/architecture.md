@@ -13,6 +13,10 @@ crates/
     src/fault.rs           vrstva závad (vlastní návrh)
     src/sim.rs             vyhodnocení: napájecí větve, signály, příznaky, měření
     src/pla.rs             paměťová mapa C64 podle PLA
+    src/machine.rs         běžící stroj: CPU 6510 (crate mos6502) na sběrnici C64 se závadami
+    src/asm.rs             vlastní dvouprůchodový assembler 6502
+    src/bin/diagcart.rs    zapíše diagnostickou cartridge do .crt/.bin
+    rom/diag.s, font.s     vlastní diagnostická ROM (náhrada Dead Test) a font
     src/case.rs            případ opravy = deska + skryté závady + příběh zákazníka
     src/effort.rs          body úsilí: ceny akcí, rozpočet případu, hodnocení
     src/docs.rs            odkazy na dokumentaci k dílům (data/docs.toml)
@@ -57,6 +61,56 @@ game/                      Godot 4 projekt
   v můstku CR2 při zapnutí přepálí F1; samotná nová pojistka se znovu přepálí,
   dokud se nevymění i můstek. Přerušená zenerka CR7 pustí na SID ~22 V.
 
+## Běžící CPU a diagnostická cartridge
+
+S cartridge v expansion portu na desce **běží skutečný 6510** (crate `mos6502`,
+BSD-3, prochází funkčními testy Klause Dormanna). Simulace při zapnutí předá
+sběrnici zdraví každého čipu (`Wiring`): kdo je napájený a živý a které piny
+jsou zaseknuté. Každý přístup CPU pak jde přes dekódování PLA k čipu, který
+odpovídá:
+
+- **Mrtvý čip** nebudí datovou sběrnici, CPU přečte, co na ní zůstalo (open bus).
+- **Zaseknutý pin** (`stuck_pin`) vnutí svůj bit tam, kde čip data vydává nebo
+  ukládá. Datové bity DRAM se odvozují z pinů v datech desky (U10 = D0–D3 na
+  pinech 2, 3, 15, 17; U11 = D4–D7), barevná RAM z pinů D8–D11 (na 250469 je
+  uvnitř Super PLA U8, piny 18–21; ověřeno ze schématu Rev B).
+- **Mrtvá PLA:** žádný chip select, CPU čte jen open bus a bloudí; VIC-II nemá
+  co zobrazit. Obraz i logická sonda (ROMH plave) z toho **vyplynou**, nejsou
+  naskriptované.
+- **Logická sonda** na sběrnici (A0–A15, D0–D7, R/W, chip selecty) ukazuje, co se
+  na lince opravdu dělo za poslední 2 s (jako prodloužení pulzů u skutečné sondy).
+- **Obraz:** VIC-II vykreslí textový režim 384×272 přes stejnou vrstvu závad
+  (vadná DRAM = smetí na obrazovce). Paleta: měření Pepto (jen čísla).
+
+Bez cartridge stroj potřebuje KERNAL, který nedodáváme (žádné ROM Commodore),
+takže odpovídá dosavadní funkční model. Další krok: vlastní náhradní KERNAL
+a znaková ROM (MIT), aby i běžný start vyplynul z emulace.
+
+Zjednodušení: časování po instrukcích (ne po půlcyklech), VIC-II nekrade cykly,
+jen textový režim; CIA jen registry a časovače A/B bez přerušení; SID jen
+registry; open bus = poslední bajt, který CPU na sběrnici viděl.
+
+**Diagnostická cartridge** (`rom/diag.s`, vlastní kód pod MIT, žádný kód
+Commodore ani Dead Test) je Ultimax cartridge 8 KB na $E000. Nepotřebuje
+KERNAL ani znakovou ROM (VIC-II bere tvary znaků z ROMH na $F000). Postup:
+
+1. Inicializace VIC-II, CIA a SID bez použití RAM.
+2. Test zero page a zásobníku jen v registrech. Při chybě bliká celá obrazovka:
+   počet bliknutí = nejnižší vadný datový bit + 1 (1–4 = U10, 5–8 = U11 na 250469).
+3. Test obrazové RAM a barevné RAM, pak ve smyčce RAM $0200–$0FFF a obě CIA
+   (DDRB a časovač A); výsledky „OK“ / „BAD“ s vadnými bity, počítadlo průchodů.
+
+ROM se sestaví vlastním assemblerem (`src/asm.rs`) při startu hry, takže repo
+nepotřebuje cizí nástroje. Pro skutečný C64 (např. C64 Ultimate):
+
+```
+cargo run -p c64-hw --bin diagcart -- diag.crt   # obraz cartridge .crt
+cargo run -p c64-hw --bin diagcart -- diag.bin   # 8 KB pro EPROM
+```
+
+Případ 003 teď místo „mrtvé“ U11 modeluje zaseknutý D7 (pin 17), jak ho popisuje
+zdrojový opravářský deník (Dead Test ukázal na datový bit 7).
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
@@ -83,11 +137,13 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 - Případ 001: mrtvá PLA (U8) → LED svítí, černá obrazovka. Logická sonda ukáže,
   že sběrnice CPU pulzuje, ale /CS KERNAL ROM (U4 pin 22) „plave“.
 - Případ 002: přerušená pojistka F1 → obraz OK, bez zvuku, chybí 9 V AC za pojistkou.
-- Případ 003: mrtvá DRAM U11 (D4–D7) → černá obrazovka (podle deníku Retro Repairs).
+- Případ 003: vadná DRAM U11, zaseknutý D7 → černá obrazovka; diagnostická
+  cartridge bliká 8× (podle deníku Retro Repairs).
 - Případ 004: vadná znaková ROM U5 → rozsypané znaky (podle deníku breadbox64).
 - Případ 005: vadný tranzistor Q3 (zvukový výstup SID) → bez zvuku, i když SID
   má 9 V a na pinu 27 signál je (podle homecomputerguy.de a schématu).
-- Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating).
+- Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating),
+  diagnostická cartridge (běží na emulovaném CPU, obraz na TV).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
 - 3D stůl: deska, díly jako kvádry s popisky, TV, LED. Výběr dílu kliknutím.
@@ -102,10 +158,10 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
    (přehřívání). Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
    řešení stejnosměrného obvodu napájení.
-3. **Cyklová emulace:** CPU 6510 (kandidát `mos6502` BSD-3, nebo vlastní),
-   PLA, CIA, VIC-II. Závady se pak propisují do skutečného běhu programu.
-   Až poběží CPU, **vlastní diagnostická ROM pod MIT** (náhrada Dead Test)
-   dá výsledky přímo ze simulace.
+3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, vlastní diagnostická ROM~~
+   (hotovo, viz výše). Dál: vlastní náhradní KERNAL a znaková ROM (MIT), aby
+   i běžný start vyplynul z emulace; časování po cyklech (VIC-II krade cykly);
+   závady adresních linek DRAM a zaseknuté piny dalších čipů; SID osc3.
 4. **Osciloskop** nad průběhy signálů z cyklové emulace.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
 6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export

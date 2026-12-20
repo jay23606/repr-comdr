@@ -12,6 +12,8 @@ when it is added. See [docs/LICENSING.md](docs/LICENSING.md) for the policy.
 | `toml`, `toml_datetime`, `toml_parser`, `toml_writer` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 | 2026-12-20 | transitive |
 | `glam`, `libc`, `proc-macro2`, `quote`, `syn`, `heck`, `nanoserde`, `unicode-ident` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 (unicode-ident also Unicode-3.0) | 2026-12-20 | transitive |
 | `nanoserde-derive`, `venial`, `winnow` | Cargo dependency | https://crates.io | various | MIT | 2026-12-20 | transitive |
+| `mos6502` 0.10.1 (6502 CPU core) | Cargo dependency | https://crates.io/crates/mos6502 (https://github.com/mre/mos6502) | The 6502-rs Developers | BSD-3-Clause | 2026-12-20 | unmodified dependency; runs the 6510 of the simulated board; passes Klaus Dormann's functional tests |
+| `bitflags`, `log` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 | 2026-12-20 | transitive (mos6502) |
 | Godot Engine 4.8 | runtime, not in repo | https://godotengine.org | Godot Engine contributors | MIT | 2026-12-20 | editor/export templates installed separately |
 
 Licenses of Cargo dependencies are enforced in CI by `cargo-deny` (see `deny.toml`).
@@ -20,7 +22,8 @@ Licenses of Cargo dependencies are enforced in CI by `cargo-deny` (see `deny.tom
 
 | Asset | Location in repo | Source (URL) | Author | License | Verified on | Modifications |
 |---|---|---|---|---|---|---|
-| _none yet_ | | | | | | |
+| Diagnostic cartridge ROM (`crates/c64-hw/rom/diag.s`) and its 5x7 font (`rom/font.s`) | `crates/c64-hw/rom/` | own work | repr-comdr | MIT | 2026-12-20 | written from scratch; no Commodore or Dead Test code |
+| VIC-II colour palette (16 RGB values) | `crates/c64-hw/src/machine.rs` (`PALETTE`) | https://www.pepto.de/projects/colorvic/ | Philip "Pepto" Timmermann (measurements) | facts (measured values), no text copied | 2026-12-20 | numbers only |
 
 ## External references (not included in the repo)
 

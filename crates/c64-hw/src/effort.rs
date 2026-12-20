@@ -19,6 +19,8 @@ pub const COST_POWER_OFF: u32 = 0;
 pub const COST_MEASURE: u32 = 1;
 /// One logic probe reading on a pin.
 pub const COST_PROBE: u32 = 1;
+/// Plugging a test cartridge into the expansion port (machine off).
+pub const COST_CARTRIDGE: u32 = 1;
 /// Handing back a machine that is not fixed: the customer brings it back.
 pub const COST_RETURN_UNFIXED: u32 = 15;
 /// Diagnosis allowance in the default budget (power-up, measurements).

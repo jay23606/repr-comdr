@@ -8,5 +8,6 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mos6502 = "0.10"
 serde.workspace = true
 toml.workspace = true

@@ -4,6 +4,7 @@
 use c64_hw::case::{self, Case};
 use c64_hw::docs::{DocIndex, DocLink};
 use c64_hw::effort::{self, Ledger};
+use c64_hw::machine::{CYCLES_PER_FRAME, Cartridge};
 use c64_hw::{Audio, CaseOutcome, LogicLevel, Screen, Simulation, builtin};
 use godot::prelude::*;
 
@@ -162,7 +163,8 @@ impl RepairBench {
         self.sim.as_ref().is_some_and(|s| s.power_led())
     }
 
-    /// "no_signal" | "black" | "garbage" | "ready"
+    /// "off" | "no_signal" | "black" | "garbage" | "ready" | "emulated"
+    /// ("emulated": a cartridge program runs, see `frame_rgba`).
     #[func]
     fn screen(&self) -> GString {
         let s = match self.sim.as_ref().map(|s| (s.is_powered(), s.screen())) {
@@ -171,6 +173,7 @@ impl RepairBench {
             Some((true, Screen::Black)) => "black",
             Some((true, Screen::Garbage)) => "garbage",
             Some((true, Screen::Ready)) => "ready",
+            Some((true, Screen::Emulated)) => "emulated",
         };
         GString::from(s)
     }
@@ -225,6 +228,63 @@ impl RepairBench {
         r.map(GString::from).unwrap_or_default()
     }
 
+    /// Plug the diagnostic cartridge in (machine off). "" or the reason.
+    #[func]
+    fn insert_diag_cart(&mut self) -> GString {
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        match s.insert_cartridge(Cartridge::diagnostic()) {
+            Ok(()) => {
+                self.charge("Plug diagnostic cartridge", effort::COST_CARTRIDGE);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Pull the cartridge (machine off). "" or the reason.
+    #[func]
+    fn remove_cart(&mut self) -> GString {
+        match self.sim.as_mut().map(Simulation::remove_cartridge) {
+            None => GString::from("no case loaded"),
+            Some(Ok(())) => GString::new(),
+            Some(Err(e)) => GString::from(e.as_str()),
+        }
+    }
+
+    #[func]
+    fn has_cart(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.cartridge().is_some())
+    }
+
+    /// Run the machine for one PAL frame (1/50 s of 6510 time).
+    #[func]
+    fn run_frame(&mut self) {
+        if let Some(s) = &mut self.sim {
+            s.run(CYCLES_PER_FRAME);
+        }
+    }
+
+    /// The TV picture as RGBA8 bytes (see `frame_size`), empty when no
+    /// program runs.
+    #[func]
+    fn frame_rgba(&self) -> PackedByteArray {
+        self.sim
+            .as_ref()
+            .and_then(Simulation::frame)
+            .map(|f| PackedByteArray::from(f.rgba.as_slice()))
+            .unwrap_or_default()
+    }
+
+    #[func]
+    fn frame_size() -> Vector2i {
+        Vector2i::new(
+            c64_hw::machine::FRAME_W as i32,
+            c64_hw::machine::FRAME_H as i32,
+        )
+    }
+
     /// Replace a component. Returns "" on success, otherwise the reason.
     #[func]
     fn replace(&mut self, designator: GString) -> GString {
@@ -261,6 +321,7 @@ impl RepairBench {
         d.set("measure", i64::from(effort::COST_MEASURE));
         d.set("probe", i64::from(effort::COST_PROBE));
         d.set("return_unfixed", i64::from(effort::COST_RETURN_UNFIXED));
+        d.set("cartridge", i64::from(effort::COST_CARTRIDGE));
         d
     }
 

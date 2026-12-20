@@ -29,6 +29,9 @@ var board_root: Node3D
 var ui := {}
 
 var _noise_t := 0.0
+var _emu_t := 0.0
+var tv_texture: ImageTexture
+const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
 
 func _ready() -> void:
@@ -254,6 +257,14 @@ func _build_ui() -> void:
 	ui.power.text = "Power: OFF"
 	ui.power.toggled.connect(_on_power)
 	machine.add_child(ui.power)
+	ui.cart = Button.new()
+	ui.cart.toggle_mode = true
+	ui.cart.text = "Diagnostic cartridge: out"
+	ui.cart.tooltip_text = ("Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
+		+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM and CIAs.\n"
+		+ "Plug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0))
+	ui.cart.toggled.connect(_on_cart)
+	machine.add_child(ui.cart)
 	var sym := GridContainer.new()
 	sym.columns = 2
 	machine.add_child(sym)
@@ -379,6 +390,8 @@ func _load_case(id: String) -> void:
 	ui.customer.text = "\"%s\"" % info.get("customer", "")
 	ui.power.set_pressed_no_signal(false)
 	ui.power.text = "Power: OFF"
+	ui.cart.set_pressed_no_signal(false)
+	ui.cart.text = "Diagnostic cartridge: out"
 	ui.reading.text = "—"
 	readings.clear()
 	ui.history.text = ""
@@ -457,6 +470,17 @@ func _on_power(on: bool) -> void:
 	_refresh()
 
 
+func _on_cart(plug: bool) -> void:
+	var err: String = bench.insert_diag_cart() if plug else bench.remove_cart()
+	if err != "":
+		ui.cart.set_pressed_no_signal(not plug)
+		ui.log.text = err
+	else:
+		ui.log.text = "Diagnostic cartridge plugged in." if plug else "Cartridge removed."
+	ui.cart.text = "Diagnostic cartridge: %s" % ("IN" if bench.has_cart() else "out")
+	_refresh()
+
+
 func _on_replace() -> void:
 	if selected == "":
 		ui.log.text = "Select a part to replace."
@@ -500,7 +524,12 @@ func _refresh() -> void:
 		power_led.material_override = led_mat
 	var m: StandardMaterial3D = tv_screen.material_override
 	tv_label.text = ""
+	m.albedo_texture = null
 	match screen:
+		"emulated":
+			m.albedo_color = Color.WHITE
+			_update_tv_picture()
+			m.albedo_texture = tv_texture
 		"off":
 			m.albedo_color = Color(0.05, 0.06, 0.05)
 		"black":
@@ -538,7 +567,32 @@ func _refresh_effort() -> void:
 	ui.worklog.text = "\n".join(lines)
 
 
+## Copy the emulated picture from the core onto the TV.
+func _update_tv_picture() -> void:
+	var size: Vector2i = RepairBench.frame_size()
+	var data: PackedByteArray = bench.frame_rgba()
+	if data.size() != size.x * size.y * 4:
+		return
+	var img := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, data)
+	if tv_texture == null or tv_texture.get_size() != Vector2(size):
+		tv_texture = ImageTexture.create_from_image(img)
+	else:
+		tv_texture.update(img)
+
+
 func _process(delta: float) -> void:
+	if bench and bench.screen() == "emulated":
+		# Run the 6510 in real time, at most a few frames per redraw.
+		_emu_t += delta
+		var n := 0
+		while _emu_t >= EMU_FRAME and n < 4:
+			bench.run_frame()
+			_emu_t -= EMU_FRAME
+			n += 1
+		_emu_t = minf(_emu_t, EMU_FRAME)
+		if n > 0:
+			_update_tv_picture()
+			tv_screen.material_override.albedo_texture = tv_texture
 	if bench and bench.screen() == "no_signal":
 		_noise_t += delta
 		if _noise_t > 0.05:

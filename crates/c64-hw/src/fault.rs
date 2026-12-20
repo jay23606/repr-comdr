@@ -15,6 +15,22 @@ pub enum Fault {
     /// Power supply delivers this voltage on its +5 V DC output (the classic
     /// failing C64 brick that kills chips).
     Overvoltage { component: String, volts: f32 },
+    /// One pin of a chip is stuck at a level: a shorted output driver, or a
+    /// dead cell array behind one data pin of a memory chip. The chip still
+    /// works otherwise; the stuck bit shows wherever the chip drives or
+    /// stores data through that pin.
+    StuckPin {
+        component: String,
+        pin: u8,
+        level: PinLevel,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PinLevel {
+    Low,
+    High,
 }
 
 impl Fault {
@@ -23,7 +39,8 @@ impl Fault {
             Fault::Dead { component }
             | Fault::Open { component }
             | Fault::Short { component }
-            | Fault::Overvoltage { component, .. } => component,
+            | Fault::Overvoltage { component, .. }
+            | Fault::StuckPin { component, .. } => component,
         }
     }
 }
