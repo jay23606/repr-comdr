@@ -181,6 +181,27 @@ kind = "datasheet"
 url = "https://www.alldatasheet.net/datasheet-pdf/pdf/562992/TOSHIBA/2SC1815.html"
 
 [[parts]]
+match = ["S2VB"]
+[[parts.links]]
+title = "Shindengen S2VB bridge rectifier data (radiomuseum.org)"
+kind = "datasheet"
+url = "https://radiomuseum.org/tubes/tube_s2vb.html"
+
+[[parts]]
+match = ["RD10ES"]
+[[parts.links]]
+title = "NEC RD..ES 400 mW zener diode datasheet (RD10ES)"
+kind = "datasheet"
+url = "https://datasheetspdf.com/pdf/354950/NEC/RD10ES/1"
+
+[[parts]]
+match = ["SID VDD", "bridge rectifier", "zener"]
+[[parts.links]]
+title = "Mainboard (C64-Wiki): 250469 SID supply with CR2, CR7, Q3"
+kind = "reference"
+url = "https://www.c64-wiki.com/wiki/Mainboard"
+
+[[parts]]
 match = ["Fuse"]
 [[parts.links]]
 title = "Service Manual 314001-03: parts list with fuse 903556-18, PDF"
