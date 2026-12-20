@@ -11,7 +11,8 @@ const BOARD_TOP := 0.045  # table top (0.04) + standoffs
 
 var bench: RepairBench
 var selected := ""
-var component_nodes := {}  # designator -> MeshInstance3D
+var component_nodes := {}  # designator -> MeshInstance3D (the part's body)
+var footprint_nodes := {}  # designator -> {pads, socket}: what shows when the part is out
 var component_data := {}  # designator -> Dictionary from Rust
 
 # Scene pieces
@@ -26,6 +27,13 @@ var tv_screen: MeshInstance3D
 var tv_label: Label3D
 var power_led: MeshInstance3D
 var board_root: Node3D
+
+# Part in hand: close-up view in its own little world, rotated with the mouse.
+var hand_view: SubViewportContainer
+var hand_root: Node3D  # the model of the part being inspected
+var hand_cam: Camera3D
+var hand_dist := 0.1
+var hand_part := ""
 
 # UI
 var ui := {}
@@ -114,6 +122,7 @@ func _build_board() -> void:
 	for c in board_root.get_children():
 		c.queue_free()
 	component_nodes.clear()
+	footprint_nodes.clear()
 	component_data.clear()
 
 	var size_mm: Vector2 = bench.board_size_mm()
@@ -139,27 +148,42 @@ func _build_board() -> void:
 			h = 0.012
 		var center := origin + Vector3((pos.x + sz.x / 2.0) * MM, 0.0016 + h / 2.0,
 			(pos.y + sz.y / 2.0) * MM)
-		var mi := _box(board_root, Vector3(sz.x * MM, h, sz.y * MM), center, col)
+		# One node per part place: the body comes and goes, the place stays
+		# clickable and labelled.
+		var place := Node3D.new()
+		place.position = Vector3(center.x, BOARD_TOP + 0.0016, center.z)
+		board_root.add_child(place)
+		var mi := _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
 		mi.set_meta("designator", d)
 		component_nodes[d] = mi
+		# Empty holes after desoldering, or a socket once one is fitted.
+		var pads := _box(place, Vector3(sz.x * MM, 0.0004, sz.y * MM), Vector3(0, 0.0002, 0),
+			Color(0.42, 0.41, 0.38))
+		var sock := _box(place, Vector3(sz.x * MM, 0.003, sz.y * MM), Vector3(0, 0.0015, 0),
+			Color(0.16, 0.16, 0.17))
+		pads.visible = false
+		sock.visible = false
+		footprint_nodes[d] = {"pads": pads, "socket": sock}
 
 		var body := StaticBody3D.new()
 		body.set_meta("designator", d)
+		body.position = Vector3(0, h / 2.0, 0)
 		var shape := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
 		bs.size = Vector3(sz.x * MM, h, sz.y * MM)
 		shape.shape = bs
 		body.add_child(shape)
-		mi.add_child(body)
+		place.add_child(body)
 
 		var label := Label3D.new()
 		label.text = d
 		label.pixel_size = 0.00025
 		label.font_size = 48
 		label.rotation_degrees = Vector3(-90, 0, 0)
-		label.position = Vector3(0, h / 2.0 + 0.0005, 0)
+		label.position = Vector3(0, h + 0.0005, 0)
 		label.modulate = Color(0.9, 0.9, 0.9) if d != "F1" else Color(0.1, 0.1, 0.1)
-		mi.add_child(label)
+		place.add_child(label)
+		_show_place(d)
 
 	# Power LED at the front right of the case area
 	power_led = MeshInstance3D.new()
@@ -169,6 +193,18 @@ func _build_board() -> void:
 	power_led.mesh = s
 	power_led.position = origin + Vector3(size_mm.x * MM - 0.02, 0.006, size_mm.y * MM + 0.01)
 	board_root.add_child(power_led)
+
+
+## Show the part, its empty holes, or its socket, as the bench says.
+func _show_place(d: String) -> void:
+	if not component_nodes.has(d):
+		return
+	var out: bool = bench.is_removed(d)
+	var sock: bool = bench.is_socketed(d)
+	var off: bool = component_data[d].get("off_board", false)
+	component_nodes[d].visible = not out
+	footprint_nodes[d].socket.visible = sock and not off
+	footprint_nodes[d].pads.visible = out and not sock and not off
 
 
 func _box(parent: Node, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
@@ -286,10 +322,23 @@ func _build_ui() -> void:
 	ui.docs_box = VBoxContainer.new()
 	ui.docs_box.add_theme_constant_override("separation", 0)
 	part.add_child(ui.docs_box)
+	ui.remove = Button.new()
+	ui.remove.pressed.connect(_on_remove)
+	part.add_child(ui.remove)
 	ui.replace = Button.new()
 	ui.replace.text = "Replace part"
 	ui.replace.pressed.connect(_on_replace)
 	part.add_child(ui.replace)
+	# Shown while the part is out of the board (in hand).
+	ui.socket = CheckBox.new()
+	ui.socket.toggled.connect(func(_on): _update_part_buttons())
+	part.add_child(ui.socket)
+	ui.refit = Button.new()
+	ui.refit.pressed.connect(_on_install.bind(false))
+	part.add_child(ui.refit)
+	ui.fit_new = Button.new()
+	ui.fit_new.pressed.connect(_on_install.bind(true))
+	part.add_child(ui.fit_new)
 
 	# 4. Instruments
 	var meas := _section(v, "INSTRUMENTS")
@@ -332,6 +381,180 @@ func _build_ui() -> void:
 	help.anchor_bottom = 1.0
 	help.offset_top = -28
 	help.offset_left = PANEL_W + 32
+
+	_build_hand_view(layer)
+
+
+# --------------------------------------------------------- part in hand ----
+# A removed part is held up to the light: its own small 3D world in a panel
+# on the right. Left drag rotates it, the wheel brings it closer.
+
+const HAND_W := 420
+
+
+func _build_hand_view(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.offset_left = -HAND_W - 16
+	panel.offset_right = -8
+	panel.offset_top = 8
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.92)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", sb)
+	layer.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	ui.hand_title = _label(box, "", 16)
+	ui.hand_title.clip_text = true
+	ui.hand_title.custom_minimum_size = Vector2(HAND_W, 0)
+	ui.hand_title.add_theme_color_override("font_color", ACCENT)
+	hand_view = SubViewportContainer.new()
+	hand_view.stretch = true
+	hand_view.custom_minimum_size = Vector2(HAND_W, HAND_W * 0.75)
+	hand_view.mouse_filter = Control.MOUSE_FILTER_STOP
+	hand_view.gui_input.connect(_on_hand_input)
+	box.add_child(hand_view)
+	var help := _label(box, "Left drag: turn the part   Wheel: closer / further")
+	help.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	ui.hand_panel = panel
+
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	hand_view.add_child(vp)
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.18, 0.18, 0.2)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.6, 0.6, 0.65)
+	e.ambient_light_energy = 0.5
+	env.environment = e
+	vp.add_child(env)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-50, 35, 0)
+	vp.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-20, 200, 0)
+	rim.light_energy = 0.4
+	vp.add_child(rim)
+	hand_cam = Camera3D.new()
+	hand_cam.fov = 35
+	vp.add_child(hand_cam)
+	hand_root = Node3D.new()
+	vp.add_child(hand_root)
+	panel.visible = false
+
+
+## Put the selected part in the inspection view, or hide it.
+func _show_in_hand(d: String) -> void:
+	hand_part = d
+	ui.hand_panel.visible = d != ""
+	for c in hand_root.get_children():
+		c.queue_free()
+	if d == "":
+		return
+	var c: Dictionary = component_data[d]
+	ui.hand_title.text = "%s  %s  (in hand)" % [d, c_part(d)]
+	var sz: Vector2 = c.size_mm
+	var leads: int = c.get("leads", 0)
+	var biggest := maxf(sz.x, sz.y) * MM
+	if leads > 0:
+		_build_dip_model(hand_root, c)
+	else:
+		var h := 0.05 if d == "PSU" else minf(sz.x, sz.y) * MM * 0.6
+		var body := _box(hand_root, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
+			Color(0.35, 0.3, 0.25) if d == "PSU" else Color(0.12, 0.12, 0.12))
+		_marking(body, "%s\n%s" % [c_part(d), d], h / 2.0 + 0.0002, biggest)
+		biggest = maxf(biggest, h)
+	# Top towards the viewer, slightly turned so the legs show.
+	hand_root.rotation = Vector3(0.9, -0.35, 0)
+	hand_dist = biggest * 1.5
+	_update_hand_cam()
+
+
+## A DIP chip: plastic body, two rows of legs bent down, notch at pin 1 end.
+func _build_dip_model(parent: Node3D, c: Dictionary) -> void:
+	var sz: Vector2 = c.size_mm
+	var length := maxf(sz.x, sz.y) * MM
+	var width := minf(sz.x, sz.y) * MM
+	var h := 0.0035
+	var body := _box(parent, Vector3(length, h, width), Vector3.ZERO, Color(0.07, 0.07, 0.08))
+	var per_side: int = c.leads / 2
+	var pitch := length / float(per_side)
+	var leg_mat := _mat(Color(0.78, 0.78, 0.74))
+	leg_mat.metallic = 0.8
+	leg_mat.roughness = 0.35
+	for side in [-1, 1]:
+		for i in per_side:
+			var x := -length / 2.0 + pitch * (i + 0.5)
+			# Shoulder out of the body, then the leg down.
+			var sh := _box(parent, Vector3(0.0012, 0.0003, 0.0008),
+				Vector3(x, -h * 0.1, side * (width / 2.0 + 0.0004)), Color.WHITE)
+			sh.material_override = leg_mat
+			var leg := _box(parent, Vector3(0.0005, 0.0045, 0.00025),
+				Vector3(x, -h * 0.1 - 0.00225, side * (width / 2.0 + 0.0008)), Color.WHITE)
+			leg.material_override = leg_mat
+	# Notch at the pin 1 end and the pin 1 dot.
+	var notch := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.0012
+	cyl.bottom_radius = 0.0012
+	cyl.height = 0.0004
+	notch.mesh = cyl
+	notch.position = Vector3(-length / 2.0 + 0.0006, h / 2.0, 0)
+	notch.material_override = _mat(Color(0.02, 0.02, 0.02))
+	parent.add_child(notch)
+	var dot := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = 0.0006
+	dm.bottom_radius = 0.0006
+	dm.height = 0.0002
+	dot.mesh = dm
+	dot.position = Vector3(-length / 2.0 + 0.0025, h / 2.0, width / 2.0 - 0.0018)
+	dot.material_override = _mat(Color(0.03, 0.03, 0.03))
+	parent.add_child(dot)
+	_marking(body, "%s\n%s" % [c_part(c.designator), c.designator], h / 2.0 + 0.0002, length)
+
+
+## White print on top of a part.
+func _marking(body: Node3D, text: String, y: float, span: float) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 64
+	l.pixel_size = span / 900.0
+	l.rotation_degrees = Vector3(-90, 0, 0)
+	l.position = Vector3(0, y, 0)
+	l.modulate = Color(0.85, 0.85, 0.8)
+	l.outline_size = 0
+	body.add_child(l)
+
+
+func _update_hand_cam() -> void:
+	hand_cam.position = Vector3(0, 0, hand_dist)
+	hand_cam.look_at(Vector3.ZERO, Vector3.UP)
+
+
+func _on_hand_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		# Turn about the view's axes, like a part held between the fingers.
+		hand_root.rotate(Vector3.UP, event.relative.x * 0.01)
+		hand_root.rotate(Vector3.RIGHT, event.relative.y * 0.01)
+		hand_view.accept_event()
+	elif event is InputEventMouseButton and event.pressed:
+		var min_d := 0.02
+		match event.button_index:
+			MOUSE_BUTTON_WHEEL_UP:
+				hand_dist = maxf(min_d, hand_dist * 0.9)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				hand_dist = minf(0.6, hand_dist * 1.1)
+			_:
+				return
+		_update_hand_cam()
+		hand_view.accept_event()
 
 
 ## Titled block of the left panel; returns the box to put content in.
@@ -402,6 +625,7 @@ func _load_case(id: String) -> void:
 	ui.history.text = ""
 	ui.log.text = ""
 	selected = ""
+	_show_in_hand("")
 	_fill_links(ui.board_docs, bench.board_docs(), 1)
 	_build_board()
 	_select("")
@@ -416,9 +640,8 @@ func _select(d: String) -> void:
 	if d == "":
 		ui.selected.text = "Click a part on the board."
 		ui.verified.text = ""
-		ui.replace.disabled = true
-		ui.replace.text = "Replace part"
 		_fill_links(ui.docs_box, [])
+		_update_part_buttons()
 		return
 	var c: Dictionary = component_data[d]
 	var m: StandardMaterial3D = component_nodes[d].material_override
@@ -435,9 +658,7 @@ func _select(d: String) -> void:
 	ui.verified.tooltip_text = "\n".join(c.sources)
 	ui.verified.mouse_filter = Control.MOUSE_FILTER_STOP
 	_fill_links(ui.docs_box, bench.docs(d))
-	ui.replace.disabled = false
-	ui.replace.text = "Replace %s  ·%d" % [d, bench.replace_cost(d)]
-	ui.replace.tooltip_text = "Desolder, clean, solder a known good part: %d effort points." % bench.replace_cost(d)
+	_update_part_buttons()
 	for p in c.pins:
 		var mark := "" if p.sourced else "  (unsourced)"
 		ui.pin_select.add_item("pin %d  %s%s" % [p.number, p.name, mark], p.number)
@@ -445,9 +666,84 @@ func _select(d: String) -> void:
 		ui.pin_select.add_item("(no pins modelled yet)", -1)
 
 
+## Buttons of the PART section follow the part: in the board, or in hand.
+func _update_part_buttons() -> void:
+	var d := selected
+	var has := d != ""
+	var out: bool = has and bench.is_removed(d)
+	var sock: bool = has and bench.is_socketed(d)
+	var psu := d == "PSU"
+	ui.remove.visible = has and not out
+	ui.replace.visible = has and not out
+	ui.socket.visible = out and not sock and component_data[d].get("takes_socket", false)
+	ui.refit.visible = out
+	ui.fit_new.visible = out
+	_show_in_hand(d if out else "")
+	if not has:
+		return
+	if not out:
+		var verb := "Desolder %s" % d
+		if psu:
+			verb = "Unplug the power supply"
+		elif sock:
+			verb = "Pull %s from its socket" % d
+		ui.remove.text = "%s  ·%d" % [verb, bench.remove_cost(d)]
+		ui.remove.tooltip_text = ("Take the part out to look at it, or to try the board "
+			+ "without it.\nMachine must be off. Putting it back costs again.")
+		ui.replace.text = "Replace %s  ·%d" % [d, bench.replace_cost(d)]
+		ui.replace.tooltip_text = ("Take it out and fit a known good part in one go: "
+			+ "%d effort points." % bench.replace_cost(d))
+		return
+	var fit: bool = ui.socket.visible and ui.socket.button_pressed
+	var extra: int = bench.install_cost(d, true) - bench.install_cost(d, false)
+	ui.socket.text = "Solder a socket in first  (+%d)" % extra
+	ui.socket.tooltip_text = "Next time this chip comes out of a socket for %d point(s)." % costs.get("socket_swap", 1)
+	var cost: int = bench.install_cost(d, fit)
+	ui.refit.text = "Put this %s back  ·%d" % [d, cost]
+	ui.refit.tooltip_text = "Refit the same part (a faulty one stays faulty)."
+	ui.fit_new.text = "Fit a known good %s  ·%d" % [c_part(d), cost]
+	ui.fit_new.tooltip_text = "A tested part from the spares drawer in its place."
+
+
+## Short part name, as printed on the chip: "MOS 8565 VIC-II (PAL, ...)" -> "MOS 8565 VIC-II".
+func c_part(d: String) -> String:
+	if not component_data.has(d):
+		return d
+	return String(component_data[d].part).get_slice("(", 0).strip_edges()
+
+
+func _on_remove() -> void:
+	if selected == "":
+		return
+	var err: String = bench.remove(selected)
+	ui.log.text = err if err != "" else "%s is out of the board." % selected
+	ui.socket.set_pressed_no_signal(false)
+	_after_part_change(selected)
+
+
+func _on_install(new_part: bool) -> void:
+	if selected == "":
+		return
+	var fit: bool = ui.socket.visible and ui.socket.button_pressed
+	var err: String = bench.install(selected, new_part, fit)
+	if err == "":
+		err = "%s %s." % [selected, "replaced with a known good part" if new_part else "is back in the board"]
+	ui.log.text = err
+	_after_part_change(selected)
+
+
+func _after_part_change(d: String) -> void:
+	_show_place(d)
+	_update_part_buttons()
+	_refresh()
+
+
 func _measure(tool: String) -> void:
 	if selected == "" or ui.pin_select.item_count == 0:
 		ui.reading.text = "Select a part and a pin first."
+		return
+	if bench.is_removed(selected):
+		ui.reading.text = "%s is out of the board: nothing to measure." % selected
 		return
 	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
 	if pin < 0:
@@ -492,7 +788,7 @@ func _on_replace() -> void:
 		return
 	var err: String = bench.replace(selected)
 	ui.log.text = err if err != "" else "%s replaced." % selected
-	_refresh()
+	_after_part_change(selected)
 
 
 func _on_evaluate() -> void:
@@ -637,7 +933,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _over_panel(pos: Vector2) -> bool:
-	return ui.has("panel") and ui.panel.visible and ui.panel.get_global_rect().has_point(pos)
+	for key in ["panel", "hand_panel"]:
+		if ui.has(key) and ui[key].visible and ui[key].get_global_rect().has_point(pos):
+			return true
+	return false
 
 
 ## Slide the camera over the table: x = to the right, y = away from the viewer

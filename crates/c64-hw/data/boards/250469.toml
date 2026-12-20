@@ -16,6 +16,9 @@
 # 371 x 126 mm from the same photo, to confirm with a ruler. Parts not
 # visible on the photo (and off-board PSU) keep placeholder positions.
 #
+# Sockets: on the same photo every chip is soldered straight into the board,
+# so no part has `socketed = true`. The player can fit sockets at the bench.
+#
 # Only facts are taken from the sources; no text or images are copied.
 
 id = "250469"

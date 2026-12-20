@@ -133,6 +133,9 @@ Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
 měření multimetrem nebo sondou 1, výměna součástky podle počtu pinů k vypájení
 (10 + piny/4, tedy PLA 26, CPU 20, DRAM 15; pojistka 5, zdroj 2), vrácení
 neopraveného stroje zákazníkovi 15. Čtení dokumentace je zdarma.
+Výměna se dá rozdělit na vyjmutí (vypájení ≈ polovina výměny) a osazení
+(zbytek); čip v patici se vytáhne a zastrčí za 1 bod. Zapájení patice při
+osazení stojí navíc 3 body (piny + usazení), další vyjmutí je pak levné.
 
 Případ má **štědrý rozpočet**: dvojnásobek ideální cesty (20 bodů na diagnózu
 plus výměny vadných dílů), lze ho přepsat klíčem `effort_budget` v TOML případu.
@@ -162,6 +165,14 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   diagnostická cartridge (běží na emulovaném CPU, obraz na TV).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
+- Vyjmutí dílu (vypájení, vytažení z patice, odpojení zdroje), jen při
+  vypnutém stroji. Vyjmutý díl v desce chybí (nic nedělá, na jeho pinech nic
+  nenaměříš) a drží si své závady: vrátit lze tentýž kus, nebo osadit nový
+  dobrý; u DIP čipů volitelně do nové patice. Na 250469 jsou z výroby všechny
+  čipy zapájené (podle fotky desky), patice osazuje až hráč.
+- Díl v ruce: detailní 3D náhled vpravo nahoře (vlastní malý svět ve
+  SubViewport), otáčení levým tahem myši, zoom kolečkem; DIP s nožičkami,
+  zářezem a tečkou u pinu 1, potisk dílu.
 - 3D stůl: deska, díly jako kvádry s popisky, TV s emulovaným obrazem, LED.
   Výběr dílu kliknutím.
 

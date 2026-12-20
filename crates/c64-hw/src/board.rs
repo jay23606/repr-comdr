@@ -75,6 +75,9 @@ pub struct ComponentDef {
     pub kind: ComponentKind,
     #[serde(default)]
     pub off_board: bool,
+    /// Sits in a socket from the factory (pull it instead of desoldering).
+    #[serde(default)]
+    pub socketed: bool,
     pub pos_mm: [f32; 2],
     pub size_mm: [f32; 2],
     /// Designator and part confirmed by at least two independent sources.

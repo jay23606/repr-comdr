@@ -5,7 +5,7 @@ use c64_hw::case::{self, Case};
 use c64_hw::docs::{DocIndex, DocLink};
 use c64_hw::effort::{self, Ledger};
 use c64_hw::machine::{CYCLES_PER_FRAME, Cartridge};
-use c64_hw::{Audio, CaseOutcome, LogicLevel, Screen, Simulation, builtin};
+use c64_hw::{Audio, CaseOutcome, Install, LogicLevel, Screen, Simulation, builtin};
 use godot::prelude::*;
 
 struct ReprComdr;
@@ -104,6 +104,8 @@ impl RepairBench {
             d.set("pos_mm", Vector2::new(c.pos_mm[0], c.pos_mm[1]));
             d.set("size_mm", Vector2::new(c.size_mm[0], c.size_mm[1]));
             d.set("verified", c.verified);
+            d.set("leads", effort::lead_count(c).map_or(0, i64::from));
+            d.set("takes_socket", effort::takes_socket(c));
             let sources: PackedStringArray = c
                 .sources
                 .iter()
@@ -303,29 +305,131 @@ impl RepairBench {
     /// Replace a component. Returns "" on success, otherwise the reason.
     #[func]
     fn replace(&mut self, designator: GString) -> GString {
-        match self.sim.as_mut() {
-            None => GString::from("no case loaded"),
-            Some(s) => {
-                let d = designator.to_string();
-                let cost = s.board().component(&d).map(effort::replace_cost);
-                match s.replace(&d) {
-                    Ok(()) => {
-                        self.charge(format!("Replace {d}"), cost.unwrap_or(0));
-                        GString::new()
-                    }
-                    Err(e) => GString::from(e.as_str()),
-                }
+        let d = designator.to_string();
+        let cost = self.replace_cost(designator);
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        match s.replace(&d) {
+            Ok(()) => {
+                self.charge(format!("Replace {d}"), u32::try_from(cost).unwrap_or(0));
+                GString::new()
             }
+            Err(e) => GString::from(e.as_str()),
         }
     }
 
-    /// Effort points it costs to replace this part (0 if unknown).
+    /// Effort points it costs to replace this part (0 if unknown): take it
+    /// out (unless it is out already) and fit a known good one.
     #[func]
     fn replace_cost(&self, designator: GString) -> i64 {
+        let d = designator.to_string();
+        let Some(s) = &self.sim else { return 0 };
+        let Some(c) = s.board().component(&d) else {
+            return 0;
+        };
+        let sock = s.is_socketed(&d);
+        let out = if s.is_removed(&d) {
+            0
+        } else {
+            effort::remove_cost(c, sock)
+        };
+        i64::from(out + effort::install_cost(c, sock, false))
+    }
+
+    /// Take a part out of the board. Returns "" on success, else the reason.
+    #[func]
+    fn remove(&mut self, designator: GString) -> GString {
+        let d = designator.to_string();
+        let cost = self.remove_cost(designator);
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        let verb = match s.board().component(&d) {
+            Some(c) if c.kind == c64_hw::ComponentKind::PowerSupply => "Unplug",
+            _ if s.is_socketed(&d) => "Pull",
+            _ => "Desolder",
+        };
+        match s.remove(&d) {
+            Ok(()) => {
+                self.charge(format!("{verb} {d}"), u32::try_from(cost).unwrap_or(0));
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Put the removed part back (`new_part` false) or a known good one,
+    /// optionally soldering a socket in first. "" on success, else the reason.
+    #[func]
+    fn install(&mut self, designator: GString, new_part: bool, fit_socket: bool) -> GString {
+        let d = designator.to_string();
+        let cost = self.install_cost(designator, fit_socket);
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        let sock = fit_socket && !s.is_socketed(&d);
+        match s.install(
+            &d,
+            Install {
+                new_part,
+                fit_socket: sock,
+            },
+        ) {
+            Ok(()) => {
+                let what = match (new_part, sock) {
+                    (true, true) => format!("Socket + new {d}"),
+                    (true, false) => format!("Fit new {d}"),
+                    (false, true) => format!("Socket + refit {d}"),
+                    (false, false) => format!("Refit {d}"),
+                };
+                self.charge(what, u32::try_from(cost).unwrap_or(0));
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Effort points to take this part out of the board.
+    #[func]
+    fn remove_cost(&self, designator: GString) -> i64 {
+        let d = designator.to_string();
         self.sim
             .as_ref()
-            .and_then(|s| s.board().component(&designator.to_string()))
-            .map_or(0, |c| i64::from(effort::replace_cost(c)))
+            .and_then(|s| {
+                s.board()
+                    .component(&d)
+                    .map(|c| effort::remove_cost(c, s.is_socketed(&d)))
+            })
+            .map_or(0, i64::from)
+    }
+
+    /// Effort points to put a part into the empty place.
+    #[func]
+    fn install_cost(&self, designator: GString, fit_socket: bool) -> i64 {
+        let d = designator.to_string();
+        self.sim
+            .as_ref()
+            .and_then(|s| {
+                s.board()
+                    .component(&d)
+                    .map(|c| effort::install_cost(c, s.is_socketed(&d), fit_socket))
+            })
+            .map_or(0, i64::from)
+    }
+
+    #[func]
+    fn is_removed(&self, designator: GString) -> bool {
+        self.sim
+            .as_ref()
+            .is_some_and(|s| s.is_removed(&designator.to_string()))
+    }
+
+    #[func]
+    fn is_socketed(&self, designator: GString) -> bool {
+        self.sim
+            .as_ref()
+            .is_some_and(|s| s.is_socketed(&designator.to_string()))
     }
 
     /// Cost of each instrument action, for labelling buttons.
@@ -337,6 +441,7 @@ impl RepairBench {
         d.set("probe", i64::from(effort::COST_PROBE));
         d.set("return_unfixed", i64::from(effort::COST_RETURN_UNFIXED));
         d.set("cartridge", i64::from(effort::COST_CARTRIDGE));
+        d.set("socket_swap", i64::from(effort::COST_SOCKET_SWAP));
         d
     }
 

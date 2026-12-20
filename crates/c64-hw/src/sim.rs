@@ -14,7 +14,7 @@
 //! lockstep. Rails, clocks and sound still come from the functional model.
 //! See docs/architecture.md.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
 use crate::fault::{Fault, PinLevel};
@@ -79,6 +79,8 @@ impl Symptoms {
 pub enum MeasureError {
     NoSuchComponent(String),
     NoSuchPin(String, u8),
+    /// The part is out of the board: its pins touch nothing.
+    Removed(String),
 }
 
 impl std::fmt::Display for MeasureError {
@@ -86,6 +88,7 @@ impl std::fmt::Display for MeasureError {
         match self {
             MeasureError::NoSuchComponent(d) => write!(f, "no component {d}"),
             MeasureError::NoSuchPin(d, p) => write!(f, "{d} has no modelled pin {p}"),
+            MeasureError::Removed(d) => write!(f, "{d} is out of the board"),
         }
     }
 }
@@ -113,13 +116,32 @@ pub struct Simulation {
     cartridge: Option<Cartridge>,
     /// The running CPU and bus, while powered and clocked.
     machine: Option<Machine>,
+    /// Parts taken out of the board (in the technician's hand).
+    removed: BTreeSet<String>,
+    /// Parts sitting in a socket: from the factory, or fitted at the bench.
+    socketed: BTreeSet<String>,
     /// The same board without faults, running in lockstep: what the screen
     /// should look like right now.
     reference: Option<Machine>,
 }
 
+/// How a part goes back into the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Install {
+    /// A known good part instead of the one that came out.
+    pub new_part: bool,
+    /// Solder a socket into the empty holes first (DIP chips only).
+    pub fit_socket: bool,
+}
+
 impl Simulation {
     pub fn new(board: Board, faults: Vec<Fault>) -> Self {
+        let socketed = board
+            .components
+            .iter()
+            .filter(|c| c.socketed)
+            .map(|c| c.designator.clone())
+            .collect();
         Simulation {
             board,
             faults,
@@ -127,6 +149,8 @@ impl Simulation {
             events: Vec::new(),
             cartridge: None,
             machine: None,
+            removed: BTreeSet::new(),
+            socketed,
             reference: None,
         }
     }
@@ -305,6 +329,9 @@ impl Simulation {
     fn stuck_bits(&self, c: &ComponentDef, bit: impl Fn(&str) -> Option<u8>) -> (u32, u32) {
         let mut mask = 0u32;
         let mut val = 0u32;
+        if self.is_removed(&c.designator) {
+            return (0, 0);
+        }
         for f in &self.faults {
             let Fault::StuckPin {
                 component,
@@ -337,9 +364,70 @@ impl Simulation {
             return Err("switch the machine off before desoldering".into());
         }
         self.faults.retain(|f| f.component() != designator);
+        self.removed.remove(designator);
         self.events
             .push(format!("{designator} replaced with a known good part"));
         Ok(())
+    }
+
+    /// Take a part out of the board: pull it from its socket, unplug it, or
+    /// desolder it. The part keeps its faults; the board runs without it.
+    pub fn remove(&mut self, designator: &str) -> Result<(), String> {
+        if self.board.component(designator).is_none() {
+            return Err(format!("no component {designator}"));
+        }
+        if self.powered {
+            return Err("switch the machine off before removing parts".into());
+        }
+        if !self.removed.insert(designator.to_string()) {
+            return Err(format!("{designator} is already out of the board"));
+        }
+        let how = if self.is_socketed(designator) {
+            "pulled from its socket"
+        } else {
+            "desoldered"
+        };
+        self.events.push(format!("{designator} {how}"));
+        Ok(())
+    }
+
+    /// Put a removed part back, or a known good one in its place.
+    pub fn install(&mut self, designator: &str, how: Install) -> Result<(), String> {
+        let Some(c) = self.board.component(designator) else {
+            return Err(format!("no component {designator}"));
+        };
+        if self.powered {
+            return Err("switch the machine off before soldering".into());
+        }
+        if !self.removed.contains(designator) {
+            return Err(format!("{designator} is still in the board"));
+        }
+        if how.fit_socket && !self.is_socketed(designator) {
+            if !crate::effort::takes_socket(c) {
+                return Err(format!("{designator} does not go in a socket"));
+            }
+            self.socketed.insert(designator.to_string());
+            self.events.push(format!("socket fitted for {designator}"));
+        }
+        self.removed.remove(designator);
+        if how.new_part {
+            self.faults.retain(|f| f.component() != designator);
+            self.events
+                .push(format!("known good part fitted as {designator}"));
+        } else {
+            self.events.push(format!("{designator} put back"));
+        }
+        Ok(())
+    }
+
+    /// The part is out of the board.
+    pub fn is_removed(&self, designator: &str) -> bool {
+        self.removed.contains(designator)
+    }
+
+    /// The part sits (or will sit) in a socket.
+    pub fn is_socketed(&self, designator: &str) -> bool {
+        self.socketed.contains(designator)
     }
 
     fn has_fault(&self, designator: &str, pred: impl Fn(&Fault) -> bool) -> bool {
@@ -348,8 +436,10 @@ impl Simulation {
             .any(|f| f.component() == designator && pred(f))
     }
 
+    /// No function at all: a dead chip, or no chip in the board.
     pub fn is_dead(&self, designator: &str) -> bool {
-        self.has_fault(designator, |f| matches!(f, Fault::Dead { .. }))
+        self.is_removed(designator)
+            || self.has_fault(designator, |f| matches!(f, Fault::Dead { .. }))
     }
 
     fn has_stuck_pin(&self, kind: ComponentKind) -> bool {
@@ -359,13 +449,15 @@ impl Simulation {
     }
 
     fn is_open(&self, designator: &str) -> bool {
-        self.has_fault(designator, |f| {
-            matches!(f, Fault::Open { .. } | Fault::Dead { .. })
-        })
+        self.is_removed(designator)
+            || self.has_fault(designator, |f| {
+                matches!(f, Fault::Open { .. } | Fault::Dead { .. })
+            })
     }
 
     fn is_short(&self, designator: &str) -> bool {
-        self.has_fault(designator, |f| matches!(f, Fault::Short { .. }))
+        !self.is_removed(designator)
+            && self.has_fault(designator, |f| matches!(f, Fault::Short { .. }))
     }
 
     fn apply_power_on_damage(&mut self) {
@@ -758,6 +850,9 @@ impl Simulation {
             .board
             .component(designator)
             .ok_or_else(|| MeasureError::NoSuchComponent(designator.to_string()))?;
+        if self.is_removed(designator) {
+            return Err(MeasureError::Removed(designator.to_string()));
+        }
         let p = c
             .pin(pin)
             .ok_or_else(|| MeasureError::NoSuchPin(designator.to_string(), pin))?;
@@ -1034,6 +1129,80 @@ mod tests {
         s.set_power(true);
         s.settle();
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn removed_part_is_missing_from_the_board() {
+        let mut s = sim(vec![]);
+        assert!(s.remove("U7").is_err(), "needs power off");
+        s.set_power(false);
+        s.remove("U7").unwrap();
+        assert!(s.remove("U7").is_err(), "already out");
+        assert!(s.is_removed("U7") && !s.is_socketed("U7"));
+        s.set_power(true);
+        assert_eq!(s.screen(), Screen::NoSignal);
+        assert_eq!(
+            s.measure_dc("U7", 40),
+            Err(MeasureError::Removed("U7".into()))
+        );
+        s.set_power(false);
+        let back = Install {
+            new_part: false,
+            fit_socket: true,
+        };
+        s.install("U7", back).unwrap();
+        assert!(s.is_socketed("U7"));
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn putting_a_bad_part_back_keeps_the_fault() {
+        let mut s = sim(vec![Fault::Dead {
+            component: "U8".into(),
+        }]);
+        s.set_power(false);
+        s.remove("U8").unwrap();
+        let same = Install {
+            new_part: false,
+            fit_socket: false,
+        };
+        s.install("U8", same).unwrap();
+        assert!(s.install("U8", same).is_err(), "already in");
+        s.set_power(true);
+        assert!(s.is_dead("U8"));
+        s.set_power(false);
+        s.remove("U8").unwrap();
+        s.install(
+            "U8",
+            Install {
+                new_part: true,
+                fit_socket: false,
+            },
+        )
+        .unwrap();
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn missing_psu_gives_no_power_and_takes_no_socket() {
+        let mut s = sim(vec![]);
+        s.set_power(false);
+        s.remove("PSU").unwrap();
+        s.set_power(true);
+        assert!(!s.power_led());
+        s.set_power(false);
+        s.install(
+            "PSU",
+            Install {
+                new_part: false,
+                fit_socket: true,
+            },
+        )
+        .unwrap_err();
     }
 
     #[test]
