@@ -29,8 +29,8 @@ func _initialize() -> void:
 	b.set_power(true)
 	check(b.power_led(), "power LED on")
 	check(b.screen() == "black", "dead PLA gives black screen")
-	check(b.probe_logic("U4", 20) == "floating", "KERNAL /CE floating")
-	check(absf(b.measure_dc("U8", 28) - 5.05) < 0.01, "PLA VCC 5.05 V")
+	check(b.probe_logic("U4", 22) == "floating", "KERNAL /CS floating")
+	check(absf(b.measure_dc("U6", 6) - 5.05) < 0.01, "CPU VCC 5.05 V")
 	check(is_nan(b.measure_dc("U8", 99)), "unmodelled pin gives NAN")
 	check(b.replace("U8") != "", "replace refused while powered")
 	b.set_power(false)
@@ -49,7 +49,8 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	check(scene.component_nodes.has("U8"), "main scene built the board")
-	scene._select("U8")
+	scene._select("U6")
+	check(scene.ui.selected.text.contains("verified"), "selection shows verification state")
 	scene.ui.power.button_pressed = true
 	scene._measure("dc")
 	check(scene.ui.reading.text.contains("V DC"), "UI measurement shows a reading: " + scene.ui.reading.text)

@@ -267,8 +267,12 @@ impl Simulation {
             .all(|c| !self.is_dead(&c.designator) && self.chip_powered(c, &v))
     }
 
+    fn clock_running(&self) -> bool {
+        self.powered && self.works(ComponentKind::Oscillator)
+    }
+
     fn vic_running(&self) -> bool {
-        self.powered && self.works(ComponentKind::Vic)
+        self.clock_running() && self.works(ComponentKind::Vic)
     }
 
     fn cpu_running(&self) -> bool {
@@ -334,7 +338,19 @@ impl Simulation {
             }
         };
         match net {
+            "DOTCLK" | "COLORCLK" if self.clock_running() => LogicLevel::Pulsing,
+            "DOTCLK" | "COLORCLK" => LogicLevel::Low,
             "PHI0" if self.vic_running() => LogicLevel::Pulsing,
+            // VIC-II refreshes and fetches DRAM even when the CPU is dead.
+            "RAS" | "CAS" if self.vic_running() => LogicLevel::Pulsing,
+            "RAS" | "CAS" => LogicLevel::High,
+            "AUDIO" => {
+                if self.audio() == Audio::Ok {
+                    LogicLevel::Pulsing
+                } else {
+                    LogicLevel::Floating
+                }
+            }
             "PHI2" if self.cpu_running() => LogicLevel::Pulsing,
             "PHI0" | "PHI2" => LogicLevel::Low,
             "RESET" => LogicLevel::High,
@@ -346,7 +362,9 @@ impl Simulation {
                 }
             }
             // PLA outputs (active-low chip selects).
-            "KERNAL_CS" | "BASIC_CS" | "CASRAM" | "IO" => driven_by_pla(self.cpu_running()),
+            "KERNAL_CS" | "BASIC_CS" | "CASRAM" | "IO" | "CIA1_CS" => {
+                driven_by_pla(self.cpu_running())
+            }
             "CHAROM_CS" => driven_by_pla(self.vic_running()),
             // Cartridge ROM selects stay inactive without a cartridge.
             "ROML" | "ROMH" => driven_by_pla(false),
@@ -440,10 +458,10 @@ mod tests {
     fn healthy_machine_boots() {
         let s = sim(vec![]);
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
-        assert!((s.measure_dc("U3", 6).unwrap() - 5.05).abs() < 1e-3);
+        assert!((s.measure_dc("U6", 6).unwrap() - 5.05).abs() < 1e-3);
         assert!((s.measure_dc("U9", 28).unwrap() - 9.02).abs() < 1e-3);
-        assert_eq!(s.probe_logic("U3", 39).unwrap(), LogicLevel::Pulsing);
-        assert_eq!(s.probe_logic("U4", 20).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.probe_logic("U6", 39).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Pulsing);
     }
 
     #[test]
@@ -451,9 +469,9 @@ mod tests {
         let mut s = sim(vec![]);
         s.set_power(false);
         assert!(!s.power_led());
-        assert_eq!(s.measure_dc("U3", 6).unwrap(), 0.0);
-        assert_eq!(s.measure_dc("U3", 7).unwrap(), 0.0);
-        assert_eq!(s.probe_logic("U3", 39).unwrap(), LogicLevel::Low);
+        assert_eq!(s.measure_dc("U6", 6).unwrap(), 0.0);
+        assert_eq!(s.measure_dc("U6", 7).unwrap(), 0.0);
+        assert_eq!(s.probe_logic("U6", 39).unwrap(), LogicLevel::Low);
     }
 
     #[test]
@@ -465,12 +483,13 @@ mod tests {
         assert_eq!(s.screen(), Screen::Black);
         assert_eq!(s.audio(), Audio::Silent);
         // CPU is clocked and runs (garbage), so the bus toggles...
-        assert_eq!(s.probe_logic("U3", 7).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.probe_logic("U6", 7).unwrap(), LogicLevel::Pulsing);
         // ...but the ROM chip select from the PLA is not driven.
-        assert_eq!(s.probe_logic("U4", 20).unwrap(), LogicLevel::Floating);
-        assert!((s.measure_dc("U4", 20).unwrap() - 1.42).abs() < 1e-3);
-        // Supply on the PLA itself is fine.
-        assert!(s.measure_dc("U8", 28).unwrap() > 4.9);
+        assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Floating);
+        assert!((s.measure_dc("U4", 22).unwrap() - 1.42).abs() < 1e-3);
+        // Supply on the board is fine; VIC-II still clocks the DRAM.
+        assert!(s.measure_dc("U4", 28).unwrap() > 4.9);
+        assert_eq!(s.probe_logic("U10", 5).unwrap(), LogicLevel::Pulsing);
     }
 
     #[test]
@@ -494,6 +513,25 @@ mod tests {
         assert_eq!(s.audio(), Audio::Silent);
         assert!(s.measure_ac("F1", 2).unwrap() > 9.0);
         assert_eq!(s.measure_dc("VR1", 3).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn dead_oscillator_no_signal() {
+        let s = sim(vec![Fault::Dead {
+            component: "U20".into(),
+        }]);
+        assert!(s.power_led());
+        assert_eq!(s.screen(), Screen::NoSignal);
+        assert_eq!(s.probe_logic("U7", 22).unwrap(), LogicLevel::Low);
+        assert_eq!(s.probe_logic("U6", 1).unwrap(), LogicLevel::Low);
+    }
+
+    #[test]
+    fn dead_char_rom_garbage() {
+        let s = sim(vec![Fault::Dead {
+            component: "U5".into(),
+        }]);
+        assert_eq!(s.screen(), Screen::Garbage);
     }
 
     #[test]
@@ -533,8 +571,8 @@ mod tests {
     fn unknown_pin_is_an_error() {
         let s = sim(vec![]);
         assert_eq!(
-            s.measure_dc("U3", 99),
-            Err(MeasureError::NoSuchPin("U3".into(), 99))
+            s.measure_dc("U6", 99),
+            Err(MeasureError::NoSuchPin("U6".into(), 99))
         );
         assert!(matches!(
             s.probe_logic("U99", 1),

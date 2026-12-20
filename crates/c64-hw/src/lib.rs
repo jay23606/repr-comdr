@@ -34,6 +34,8 @@ pub mod builtin {
     pub const CASES: &[&str] = &[
         include_str!("../data/cases/001_dead_pla.toml"),
         include_str!("../data/cases/002_blown_fuse.toml"),
+        include_str!("../data/cases/003_dead_dram.toml"),
+        include_str!("../data/cases/004_char_rom.toml"),
     ];
 
     pub fn board(id: &str) -> Option<Board> {

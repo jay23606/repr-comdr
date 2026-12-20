@@ -77,11 +77,25 @@ impl RepairBench {
             d.set("pos_mm", Vector2::new(c.pos_mm[0], c.pos_mm[1]));
             d.set("size_mm", Vector2::new(c.size_mm[0], c.size_mm[1]));
             d.set("verified", c.verified);
+            let sources: PackedStringArray = c
+                .sources
+                .iter()
+                .map(|k| {
+                    GString::from(
+                        sim.board()
+                            .sources
+                            .get(k)
+                            .map_or(k.as_str(), |v| v.as_str()),
+                    )
+                })
+                .collect();
+            d.set("sources", &sources);
             let mut pins = Array::<VarDictionary>::new();
             for p in &c.pins {
                 let mut pd = VarDictionary::new();
                 pd.set("number", p.number as i64);
                 pd.set("name", p.name.as_str());
+                pd.set("sourced", p.src.is_some());
                 pins.push(&pd);
             }
             d.set("pins", &pins);

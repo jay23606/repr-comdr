@@ -45,13 +45,18 @@ fn every_builtin_case_is_broken_and_fixable() {
 }
 
 #[test]
-fn board_data_is_marked_unverified_until_checked() {
-    // Guard against silently mixing real and guessed data: if someone marks a
-    // component verified, it must at least carry pins.
+fn every_component_cites_a_source() {
+    // Board::from_toml already rejects unknown source keys and "verified"
+    // entries with fewer than two sources; here: nothing comes from nowhere.
     let b = builtin::board("250469").unwrap();
     for c in &b.components {
-        if c.verified {
-            assert!(!c.pins.is_empty(), "{} verified without pins", c.designator);
-        }
+        assert!(!c.sources.is_empty(), "{} has no source", c.designator);
+    }
+}
+
+#[test]
+fn every_case_cites_a_source() {
+    for case in builtin::cases() {
+        assert!(!case.sources.is_empty(), "{} has no source", case.id);
     }
 }

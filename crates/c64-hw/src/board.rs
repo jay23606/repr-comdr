@@ -11,6 +11,8 @@ pub enum ComponentKind {
     Regulator,
     Cpu,
     Pla,
+    /// Clock generator (8701 on 250469).
+    Oscillator,
     RomBasic,
     RomKernal,
     RomChar,
@@ -52,6 +54,9 @@ pub struct PinDef {
     pub number: u8,
     pub name: String,
     pub net: String,
+    /// Key into `Board::sources` backing this pin assignment.
+    #[serde(default)]
+    pub src: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,9 +68,12 @@ pub struct ComponentDef {
     pub off_board: bool,
     pub pos_mm: [f32; 2],
     pub size_mm: [f32; 2],
-    /// Has this entry been checked against the schematic and a real board?
+    /// Designator and part confirmed by at least two independent sources.
     #[serde(default)]
     pub verified: bool,
+    /// Keys into `Board::sources`.
+    #[serde(default)]
+    pub sources: Vec<String>,
     #[serde(default)]
     pub pins: Vec<PinDef>,
 }
@@ -85,6 +93,9 @@ pub struct Board {
     pub id: String,
     pub name: String,
     pub size_mm: [f32; 2],
+    /// Source key -> citation (document, URL).
+    #[serde(default)]
+    pub sources: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub nets: Vec<NetDef>,
     pub components: Vec<ComponentDef>,
@@ -120,6 +131,24 @@ impl Board {
             if !seen.insert(c.designator.as_str()) {
                 return Err(BoardError::Invalid(format!(
                     "duplicate designator {}",
+                    c.designator
+                )));
+            }
+            for src in c
+                .sources
+                .iter()
+                .chain(c.pins.iter().filter_map(|p| p.src.as_ref()))
+            {
+                if !self.sources.contains_key(src) {
+                    return Err(BoardError::Invalid(format!(
+                        "{}: unknown source key {src}",
+                        c.designator
+                    )));
+                }
+            }
+            if c.verified && c.sources.len() < 2 {
+                return Err(BoardError::Invalid(format!(
+                    "{} is marked verified but has fewer than two sources",
                     c.designator
                 )));
             }

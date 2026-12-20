@@ -294,10 +294,12 @@ func _select(d: String) -> void:
 	m.emission_enabled = true
 	m.emission = Color(0.9, 0.6, 0.1)
 	m.emission_energy_multiplier = 0.6
-	var note := "" if c.verified else "  [data not verified]"
-	ui.selected.text = "%s — %s%s" % [d, c.part, note]
+	var note := "verified, %d sources" % c.sources.size() if c.verified else "NOT verified yet"
+	ui.selected.text = "%s — %s\n[%s]" % [d, c.part, note]
+	ui.selected.tooltip_text = "\n".join(c.sources)
 	for p in c.pins:
-		ui.pin_select.add_item("pin %d  %s" % [p.number, p.name], p.number)
+		var mark := "" if p.sourced else "  (unsourced)"
+		ui.pin_select.add_item("pin %d  %s%s" % [p.number, p.name, mark], p.number)
 	if c.pins.is_empty():
 		ui.pin_select.add_item("(no pins modelled yet)", -1)
 

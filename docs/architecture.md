@@ -14,7 +14,7 @@ crates/
     src/sim.rs             vyhodnocení: napájecí větve, signály, příznaky, měření
     src/pla.rs             paměťová mapa C64 podle PLA
     src/case.rs            případ opravy = deska + skryté závady + příběh zákazníka
-    data/boards/250469.toml   deska ASSY 250469 (zatím NEOVĚŘENÁ data)
+    data/boards/250469.toml   deska ASSY 250469 (Rev B), každý údaj se zdrojem
     data/cases/*.toml         případy oprav
   repr-godot/              GDExtension (godot-rust), jen převod typů pro Godot
 game/                      Godot 4 projekt
@@ -31,9 +31,14 @@ game/                      Godot 4 projekt
 - **Data desky a případů jsou v TOML**, ne v kódu. Nový případ = nový soubor
   v `data/cases/`; test `every_builtin_case_is_broken_and_fixable` hlídá, že je
   případ na začátku rozbitý a výměnou vadných dílů opravitelný.
-- **Ověřenost dat.** Každá součástka má `verified = true/false`. Zatím je vše
-  `false`: označení, čísla pinů i pozice jsou z paměti a z datasheetů a musí se
-  ověřit podle schématu 250469 a fotek desky. Hra to u dílu ukazuje.
+- **Ověřenost dat.** Soubor desky má tabulku zdrojů (service manual, wiki,
+  měření, opravářské deníky). Součástka má `verified = true` jen tehdy, když
+  označení a typ potvrzují aspoň dva nezávislé zdroje; načítání desky to
+  vynucuje. Pin s klíčem `src` je doložený zdrojem, pin bez něj je z obecné
+  znalosti datasheetu a čeká na ověření. Hra obojí u dílu ukazuje.
+  Ze zdrojů bereme jen fakta, žádné texty ani obrázky.
+- **Případy ze skutečných oprav.** Každý případ cituje zdroj (opravářský deník,
+  service manual). Test hlídá, že žádný případ ani součástka nejsou bez zdroje.
 - **Napájení je řízené daty.** Sítě mají jmenovité napětí, pojistky a stabilizátory
   se vyhodnocují podle pinů IN/OUT a čip „běží“, jen když všechny jeho napájecí piny
   vidí svou větev. Proto třeba přerušená F1 na 250469 vypne jen SID (8580 bere 9 V),
@@ -41,9 +46,11 @@ game/                      Godot 4 projekt
 
 ## Co umí první vertikální řez
 
-- Případ 001: mrtvá PLA → LED svítí, černá obrazovka. Logická sonda ukáže,
-  že sběrnice CPU pulzuje, ale /CE KERNAL ROM „plave“ (PLA ji neřídí).
+- Případ 001: mrtvá PLA (U8) → LED svítí, černá obrazovka. Logická sonda ukáže,
+  že sběrnice CPU pulzuje, ale /CS KERNAL ROM (U4 pin 22) „plave“.
 - Případ 002: přerušená pojistka F1 → obraz OK, bez zvuku, chybí 9 V AC za pojistkou.
+- Případ 003: mrtvá DRAM U11 (D4–D7) → černá obrazovka (podle deníku Retro Repairs).
+- Případ 004: vadná znaková ROM U5 → rozsypané znaky (podle deníku breadbox64).
 - Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
@@ -51,8 +58,9 @@ game/                      Godot 4 projekt
 
 ## Další kroky (návrh pořadí)
 
-1. **Ověřit data desky 250469** podle schématu a fotek (Honza / veřejné zdroje
-   s licencí). Doplnit kompletní pinouty z datasheetů.
+1. **Dokončit data desky 250469:** typ a označení stabilizátoru +9 V, zapojení
+   pojistky, napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
+   a pasivní součástky ze schématu 252312. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
    (přehřívání). Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
