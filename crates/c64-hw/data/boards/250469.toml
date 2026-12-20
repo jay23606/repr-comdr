@@ -49,6 +49,16 @@ kind = "dc"
 nominal = 5.0
 typical = 5.05
 [[nets]]
+name = "+5V_IN"
+kind = "dc"
+nominal = 5.0
+typical = 5.05
+[[nets]]
+name = "9VAC_CN"
+kind = "ac"
+nominal = 9.0
+typical = 9.6
+[[nets]]
 name = "9VAC_IN"
 kind = "ac"
 nominal = 9.0
@@ -77,8 +87,27 @@ sources = ["rr", "sch"]
 # (sch). Simplified: the floating 9 V AC pair is one AC net against GND.
 pins = [
   { number = 1, name = "GND",   net = "GND",     src = "sch" },
-  { number = 4, name = "+5VDC", net = "+5V",     src = "sch" },
-  { number = 6, name = "9VAC",  net = "9VAC_IN", src = "sch" },
+  { number = 4, name = "+5VDC", net = "+5V_IN",  src = "sch" },
+  { number = 6, name = "9VAC",  net = "9VAC_CN", src = "sch" },
+]
+
+# Power switch SW1 (DPDT rocker): CN7 -> L1 line filter -> SW1 -> 9 V AC
+# to F1 and +5 V to the board (sch; sm: SW1 rocker DPDT 904500-01 /
+# power rocker 252182-01). Position: placeholder at the right edge, next to
+# CN7. Not modelled: L1 and R19 10 ohm (drawn beside the switch).
+[[components]]
+designator = "SW1"
+part = "Power switch, rocker DPDT (9 V AC and +5 V poles)"
+kind = "switch"
+pos_mm = [352.0, 8.0]
+size_mm = [14.0, 21.0]
+verified = true
+sources = ["sm", "sch"]
+pins = [
+  { number = 1, name = "IN1",  net = "9VAC_CN", src = "sch" },
+  { number = 2, name = "OUT1", net = "9VAC_IN", src = "sch" },
+  { number = 4, name = "IN2",  net = "+5V_IN",  src = "sch" },
+  { number = 5, name = "OUT2", net = "+5V",     src = "sch" },
 ]
 
 [[components]]
@@ -757,4 +786,121 @@ params = { uf = 22.0, v_rated = 50.0 }
 pins = [
   { number = 1, name = "+", net = "TOD_IN", src = "sch" },
   { number = 2, name = "-", net = "GND",    src = "sch" },
+]
+
+# More 0.1 uF ceramic decoupling, read on the schematic (sch) and listed as
+# 0.1 uF 25 V in the sm parts list. Positions: placeholders in a row along
+# the rear edge (to be measured on the board photo). Still to place: C30,
+# C34, C47, C48 (and the signal filters C28, C29, C79, C84).
+
+[[components]]
+designator = "C7"
+part = "Ceramic 0.1 uF, +5V decoupling at CPU U6 (pins 6/21)"
+kind = "capacitor"
+pos_mm = [170.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C37"
+part = "Ceramic 0.1 uF, +5V decoupling at VIC-II U7 (pins 40/20)"
+kind = "capacitor"
+pos_mm = [177.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C55"
+part = "Ceramic 0.1 uF, +5V decoupling near VIC-II U7"
+kind = "capacitor"
+pos_mm = [184.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C35"
+part = "Ceramic 0.1 uF, +5V decoupling near the clock generator U20"
+kind = "capacitor"
+pos_mm = [191.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C69"
+part = "Ceramic 0.1 uF, +5V decoupling at SID U9 VCC (pin 25)"
+kind = "capacitor"
+pos_mm = [198.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C39"
+part = "Ceramic 0.1 uF, +9V decoupling at SID U9 VDD (pin 28)"
+kind = "capacitor"
+pos_mm = [205.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+9V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C40"
+part = "Ceramic 0.1 uF, +5V filter before L2 2.2 uH to the RF modulator"
+kind = "capacitor"
+pos_mm = [212.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C36"
+part = "Electrolytic 47 uF/16 V, +5V bulk decoupling at VIC-II U7"
+kind = "capacitor"
+pos_mm = [222.0, 4.0]
+size_mm = [6.3, 6.3]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 47.0, v_rated = 16.0 }
+pins = [
+  { number = 1, name = "+", net = "+5V", src = "sch" },
+  { number = 2, name = "-", net = "GND", src = "sch" },
 ]

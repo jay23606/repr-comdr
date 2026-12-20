@@ -52,6 +52,8 @@ pub fn replace_cost(c: &ComponentDef) -> u32 {
         // External brick: unplug, plug in a known good one.
         ComponentKind::PowerSupply => 2,
         ComponentKind::Fuse => 5,
+        // Rocker switch: desolder six legs, unclip from the case.
+        ComponentKind::Switch => 10,
         ComponentKind::Regulator => 8,
         // Two-lead electrolytic: desolder, mind the polarity, solder.
         ComponentKind::Capacitor => 6,
