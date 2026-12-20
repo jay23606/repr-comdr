@@ -104,5 +104,30 @@ func _initialize() -> void:
 	await process_frame
 	check(scene.tv_texture != null, "TV shows the emulated picture")
 
+	# Camera input: the left panel swallows the wheel, the 3D view zooms.
+	var wheel := func(pos: Vector2) -> void:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_WHEEL_UP
+		ev.pressed = true
+		ev.position = pos
+		scene._unhandled_input(ev)
+	var d0: float = scene.cam_dist
+	wheel.call(Vector2(20, 20))
+	check(scene.cam_dist == d0, "wheel over the left panel does not zoom the scene")
+	wheel.call(Vector2(1000, 20))
+	check(scene.cam_dist < d0, "wheel over the 3D view zooms")
+	var t0: Vector3 = scene.cam_target
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	drag.relative = Vector2(-50, 0)
+	drag.position = Vector2(1000, 20)
+	scene._unhandled_input(drag)
+	check(scene.cam_target.distance_to(t0) > 0.005, "middle drag pans the camera")
+	var home := InputEventKey.new()
+	home.keycode = KEY_HOME
+	home.pressed = true
+	scene._unhandled_input(home)
+	check(scene.cam_target == scene.CAM_TARGET_HOME, "Home resets the view")
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
