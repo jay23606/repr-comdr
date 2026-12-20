@@ -84,6 +84,14 @@ godot --path game                            # spustí hru
 godot --headless --path game -s res://tests/run_tests.gd   # integrační testy
 ```
 
+Nebo vše najednou (pull, testy, build, import, Godot testy, smoke test):
+
+```
+scripts/dev-build.sh            # připraví hru k testování
+scripts/dev-build.sh --run      # ... a rovnou ji spustí
+scripts/dev-build.sh --install-godot   # chybí-li Godot, stáhne ho do ~/.local
+```
+
 Potřeba: Rust stable, Godot 4.5 nebo novější (testováno na 4.8).
 
 ## Známé problémy
