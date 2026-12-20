@@ -39,10 +39,20 @@ game/                      Godot 4 projekt
   Ze zdrojů bereme jen fakta, žádné texty ani obrázky.
 - **Případy ze skutečných oprav.** Každý případ cituje zdroj (opravářský deník,
   service manual). Test hlídá, že žádný případ ani součástka nejsou bez zdroje.
-- **Napájení je řízené daty.** Sítě mají jmenovité napětí, pojistky a stabilizátory
-  se vyhodnocují podle pinů IN/OUT a čip „běží“, jen když všechny jeho napájecí piny
-  vidí svou větev. Proto třeba přerušená F1 na 250469 vypne jen SID (8580 bere 9 V),
-  zatímco VIC-II 8565 jede na 5 V a obraz zůstane.
+- **Napájení je řízené daty.** Sítě mají jmenovité napětí, pojistky, usměrňovací
+  můstky, zenerky a tranzistory se vyhodnocují podle svých pinů a elektrických
+  parametrů (`params` v TOML: `vz`, `vbe`, `ripple_v` …) a čip „běží“, jen když všechny
+  jeho napájecí piny vidí svou větev. Proto třeba přerušená F1 na 250469 vypne jen
+  SID (8580 bere 9 V), zatímco VIC-II 8565 jede na 5 V a obraz zůstane.
+- **Napájení SID na 250469 je diskrétní** (ověřeno: service manual, C64-Wiki,
+  homecomputerguy.de, MJK): deska nemá třívývodový stabilizátor. 9 V AC → F1 →
+  můstek CR2 (S2VB10) → surové ss napětí ~11,4 V → emitorový sledovač Q3 (2SC1815),
+  jehož bázi drží zenerka CR7 (~10 V, RD10ESB2/HZ11A1; pro 6581 RD13/HZ12) → SID
+  pin 28 ≈ 9,0 V. Předřadný odpor zenerky a filtrační kondenzátor zatím nemají
+  ověřené označení, proto jsou zahrnuty v parametrech (`fed_from`, `ripple_v`).
+- **Závady na úrovni součástek:** `dead`, `open`, `short`, `overvoltage`. Zkrat
+  v můstku CR2 při zapnutí přepálí F1; samotná nová pojistka se znovu přepálí,
+  dokud se nevymění i můstek.
 
 ## Co umí první vertikální řez
 
@@ -51,6 +61,8 @@ game/                      Godot 4 projekt
 - Případ 002: přerušená pojistka F1 → obraz OK, bez zvuku, chybí 9 V AC za pojistkou.
 - Případ 003: mrtvá DRAM U11 (D4–D7) → černá obrazovka (podle deníku Retro Repairs).
 - Případ 004: vadná znaková ROM U5 → rozsypané znaky (podle deníku breadbox64).
+- Případ 005: vadný tranzistor Q3 v napájení SID → bez zvuku; F1, 9 V AC, surové
+  napětí i zenerka v pořádku, chybí jen napětí na emitoru (podle homecomputerguy.de).
 - Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
   zapnutí zničí PLA, takže výměna PLA bez opravy zdroje nepomůže.
@@ -58,8 +70,8 @@ game/                      Godot 4 projekt
 
 ## Další kroky (návrh pořadí)
 
-1. **Dokončit data desky 250469:** typ a označení stabilizátoru +9 V, zapojení
-   pojistky, napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
+1. **Dokončit data desky 250469:** předřadný odpor CR7 a filtrační kondenzátor
+   za CR2, zapojení pojistky (že je v 9 V AC větvi), napájecí piny Super PLA, kompletní pinouty z datasheetů, U3/U18/U21–U23
    a pasivní součástky ze schématu 252312. Pozice podle fotek desky.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty

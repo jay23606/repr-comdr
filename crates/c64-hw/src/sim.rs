@@ -1,7 +1,8 @@
 //! Evaluation of a board with faults: rails, signals, symptoms, measurements.
 //!
 //! First iteration: a functional dependency model at component level. Power
-//! is data-driven (rails, fuses and regulators come from the board file; a
+//! is data-driven (rails, fuses, rectifiers, zeners and pass transistors come
+//! from the board file with their electrical parameters; a
 //! chip counts as powered when every supply pin sees its rail), signals are
 //! derived from which chips run. Deliberately simple and deterministic. The
 //! cycle-level emulation (CPU, VIC-II, ...) plugs in behind the same API
@@ -87,6 +88,8 @@ const SUPPLY_TOLERANCE: f32 = 0.9;
 const V5_DAMAGE: f32 = 5.7;
 /// Rectified AC ≈ peak voltage; a linear regulator needs ~2 V headroom.
 const REGULATOR_DROPOUT: f32 = 2.0;
+/// Forward drop of one silicon diode; a bridge conducts through two.
+const DIODE_DROP: f32 = 0.7;
 
 pub struct Simulation {
     board: Board,
@@ -156,7 +159,42 @@ impl Simulation {
         self.has_fault(designator, |f| matches!(f, Fault::Dead { .. }))
     }
 
+    fn is_open(&self, designator: &str) -> bool {
+        self.has_fault(designator, |f| {
+            matches!(f, Fault::Open { .. } | Fault::Dead { .. })
+        })
+    }
+
+    fn is_short(&self, designator: &str) -> bool {
+        self.has_fault(designator, |f| matches!(f, Fault::Short { .. }))
+    }
+
     fn apply_power_on_damage(&mut self) {
+        // A shorted bridge rectifier blows the fuse in front of it.
+        let mut blown = Vec::new();
+        for b in self.board.components_of(ComponentKind::BridgeRectifier) {
+            if !self.is_short(&b.designator) {
+                continue;
+            }
+            let Some(ac) = b.pin_named("AC") else {
+                continue;
+            };
+            for f in self.board.components_of(ComponentKind::Fuse) {
+                if f.pin_named("OUT").is_some_and(|o| o.net == ac.net)
+                    && !self.is_open(&f.designator)
+                {
+                    blown.push((f.designator.clone(), b.designator.clone()));
+                }
+            }
+        }
+        for (fuse, culprit) in blown {
+            self.faults.push(Fault::Open {
+                component: fuse.clone(),
+            });
+            self.events
+                .push(format!("{fuse} blew: short circuit through {culprit}"));
+        }
+
         let v5 = self.voltages().get("+5V").copied().unwrap_or(0.0);
         if v5 > V5_DAMAGE {
             // Simplified: the PLA is the first victim of an overvolting supply.
@@ -207,42 +245,100 @@ impl Simulation {
                 v.insert(net.name.clone(), volts);
             }
         }
-        // Fuses and regulators, in dependency order: iterate to a fixpoint
+        // Power chain parts, in dependency order: iterate to a fixpoint
         // (boards have only a few levels of power chain).
-        for _ in 0..4 {
+        for _ in 0..6 {
             for c in &self.board.components {
-                match c.kind {
-                    ComponentKind::Fuse => {
-                        let (Some(i), Some(o)) = (c.pin_named("IN"), c.pin_named("OUT")) else {
-                            continue;
-                        };
-                        let open = self.has_fault(&c.designator, |f| {
-                            matches!(f, Fault::Open { .. } | Fault::Dead { .. })
-                        });
-                        let vin = v.get(&i.net).copied().unwrap_or(0.0);
-                        v.insert(o.net.clone(), if open { 0.0 } else { vin });
-                    }
-                    ComponentKind::Regulator => {
-                        let (Some(i), Some(o)) = (c.pin_named("IN"), c.pin_named("OUT")) else {
-                            continue;
-                        };
-                        let Some(out) = self.board.net(&o.net) else {
-                            continue;
-                        };
-                        let vin = v.get(&i.net).copied().unwrap_or(0.0);
-                        let vin_dc = match self.board.net(&i.net).map(|n| n.kind) {
-                            Some(NetKind::Ac) => vin * std::f32::consts::SQRT_2,
-                            _ => vin,
-                        };
-                        let ok = !self.is_dead(&c.designator)
-                            && vin_dc >= out.nominal + REGULATOR_DROPOUT;
-                        v.insert(out.name.clone(), if ok { out.typical() } else { 0.0 });
-                    }
-                    _ => {}
-                }
+                self.eval_power_part(c, &mut v);
             }
         }
         v
+    }
+
+    /// Drive the output net(s) of one power-chain part from its input nets.
+    fn eval_power_part(&self, c: &ComponentDef, v: &mut HashMap<String, f32>) {
+        let get = |v: &HashMap<String, f32>, name: &str| {
+            c.pin_named(name)
+                .map(|p| (p.net.clone(), v.get(&p.net).copied().unwrap_or(0.0)))
+        };
+        let open = self.is_open(&c.designator);
+        let short = self.is_short(&c.designator);
+        match c.kind {
+            ComponentKind::Fuse => {
+                let (Some((_, vin)), Some((out, _))) = (get(v, "IN"), get(v, "OUT")) else {
+                    return;
+                };
+                v.insert(out, if open { 0.0 } else { vin });
+            }
+            ComponentKind::Regulator => {
+                let (Some((inp, vin)), Some((out, _))) = (get(v, "IN"), get(v, "OUT")) else {
+                    return;
+                };
+                let Some(out_net) = self.board.net(&out) else {
+                    return;
+                };
+                let vin_dc = match self.board.net(&inp).map(|n| n.kind) {
+                    Some(NetKind::Ac) => vin * std::f32::consts::SQRT_2,
+                    _ => vin,
+                };
+                let ok = !open && vin_dc >= out_net.nominal + REGULATOR_DROPOUT;
+                v.insert(out, if ok { out_net.typical() } else { 0.0 });
+            }
+            ComponentKind::BridgeRectifier => {
+                let (Some((ac, vac)), Some((out, _))) = (get(v, "AC"), get(v, "+")) else {
+                    return;
+                };
+                if short {
+                    // Shorted diodes load the AC line down to nothing.
+                    v.insert(ac, 0.0);
+                    v.insert(out, 0.0);
+                    return;
+                }
+                let peak = vac * std::f32::consts::SQRT_2 - 2.0 * DIODE_DROP;
+                let vdc = if open || vac <= 0.0 {
+                    0.0
+                } else {
+                    (peak - c.param("ripple_v", 0.0)).max(0.0)
+                };
+                v.insert(out, vdc);
+            }
+            ComponentKind::Zener => {
+                let Some((k, _)) = get(v, "K") else {
+                    return;
+                };
+                let feed = c
+                    .fed_from
+                    .as_ref()
+                    .and_then(|n| v.get(n).copied())
+                    .unwrap_or(0.0);
+                let vz = if short {
+                    0.0
+                } else if open {
+                    feed
+                } else {
+                    feed.min(c.param("vz", f32::MAX))
+                };
+                v.insert(k, vz);
+            }
+            ComponentKind::Npn => {
+                let (Some((_, vb)), Some((_, vc)), Some((e, _))) =
+                    (get(v, "B"), get(v, "C"), get(v, "E"))
+                else {
+                    return;
+                };
+                let ve = if short {
+                    vc
+                } else if open {
+                    0.0
+                } else {
+                    (vb - c.param("vbe", 0.65))
+                        .min(vc - c.param("vce_sat", 0.2))
+                        .max(0.0)
+                };
+                v.insert(e, ve);
+            }
+            _ => {}
+        }
     }
 
     fn rail(&self, net: &str) -> f32 {
@@ -501,18 +597,82 @@ mod tests {
         assert_eq!(s.audio(), Audio::Silent);
         assert!((s.measure_ac("F1", 1).unwrap() - 9.6).abs() < 1e-3);
         assert_eq!(s.measure_ac("F1", 2).unwrap(), 0.0);
-        assert_eq!(s.measure_dc("VR1", 3).unwrap(), 0.0);
+        assert_eq!(s.measure_dc("CR2", 2).unwrap(), 0.0);
         assert_eq!(s.measure_dc("U9", 28).unwrap(), 0.0);
     }
 
+    fn approx(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.02
+    }
+
     #[test]
-    fn dead_regulator_same_symptom_different_readings() {
-        let s = sim(vec![Fault::Dead {
-            component: "VR1".into(),
+    fn healthy_sid_supply_chain() {
+        let s = sim(vec![]);
+        // 9.6 V AC * sqrt(2) - 2 diode drops - ripple.
+        assert!(approx(s.measure_dc("Q3", 2).unwrap(), 11.38));
+        assert!(approx(s.measure_dc("CR7", 2).unwrap(), 9.7));
+        assert!(approx(s.measure_dc("Q3", 1).unwrap(), 9.02));
+    }
+
+    #[test]
+    fn open_pass_transistor_silent_with_good_inputs() {
+        let s = sim(vec![Fault::Open {
+            component: "Q3".into(),
         }]);
+        assert_eq!(s.screen(), Screen::Ready);
         assert_eq!(s.audio(), Audio::Silent);
         assert!(s.measure_ac("F1", 2).unwrap() > 9.0);
-        assert_eq!(s.measure_dc("VR1", 3).unwrap(), 0.0);
+        assert!(approx(s.measure_dc("Q3", 2).unwrap(), 11.38));
+        assert!(approx(s.measure_dc("Q3", 3).unwrap(), 9.7));
+        assert_eq!(s.measure_dc("Q3", 1).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn open_zener_lets_sid_supply_rise() {
+        let s = sim(vec![Fault::Open {
+            component: "CR7".into(),
+        }]);
+        assert!(approx(s.measure_dc("U9", 28).unwrap(), 11.38 - 0.68));
+    }
+
+    #[test]
+    fn shorted_zener_kills_sid_supply() {
+        let s = sim(vec![Fault::Short {
+            component: "CR7".into(),
+        }]);
+        assert_eq!(s.measure_dc("U9", 28).unwrap(), 0.0);
+        assert_eq!(s.audio(), Audio::Silent);
+    }
+
+    #[test]
+    fn shorted_transistor_passes_raw_dc() {
+        let s = sim(vec![Fault::Short {
+            component: "Q3".into(),
+        }]);
+        assert!(approx(s.measure_dc("U9", 28).unwrap(), 11.38));
+    }
+
+    #[test]
+    fn shorted_bridge_blows_fuse_again_and_again() {
+        let mut s = sim(vec![Fault::Short {
+            component: "CR2".into(),
+        }]);
+        assert!(s.faults().contains(&Fault::Open {
+            component: "F1".into()
+        }));
+        assert_eq!(s.audio(), Audio::Silent);
+        assert_eq!(s.screen(), Screen::Ready);
+        // New fuse alone: blows on the next power-up.
+        s.set_power(false);
+        s.replace("F1").unwrap();
+        s.set_power(true);
+        assert_eq!(s.measure_ac("F1", 2).unwrap(), 0.0);
+        // Bridge and fuse: fixed.
+        s.set_power(false);
+        s.replace("CR2").unwrap();
+        s.replace("F1").unwrap();
+        s.set_power(true);
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
     }
 
     #[test]
