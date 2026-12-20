@@ -51,6 +51,13 @@ func _initialize() -> void:
 	check(e.spent > 0 and e.spent < e.budget, "effort charged within budget: %d/%d" % [e.spent, e.budget])
 	check(b.hand_back() == "fixed" and b.effort().closed, "hand back closes the case")
 	check(b.effort().stars >= 1, "fixed case earns stars")
+	b.set_power(false)
+	var r100: float = b.measure_ohms_between("R100", 1, "R100", 2)
+	check(r100 > 100.0 and r100 <= 1801.0, "ohms across R100: %.0f" % r100)
+	var dz: PackedFloat64Array = b.measure_diode_between("R100", 1, "R100", 2)
+	check(dz.size() == 2 and not is_nan(dz[0]), "diode test between two pins")
+	b.set_power(true)
+	check(is_nan(b.measure_ohms_between("R100", 1, "R100", 2)), "no two-pin ohms while powered")
 	check(b.replace_cost("U8") > b.replace_cost("U10"), "64-pin PLA costs more than DRAM")
 	check(b.docs("U9").size() >= 2, "SID has documentation links")
 	check(b.board_docs().size() >= 3, "board documentation links")
@@ -207,6 +214,24 @@ func _initialize() -> void:
 	check(not scene.bench.is_removed("U7") and not scene.ui.hand_panel.visible, "VIC-II back in")
 	check(scene.footprint_nodes["U7"].socket.visible, "socket shows on the board")
 	check(scene.ui.remove.text.begins_with("Pull U7"), "next time it is pulled: " + scene.ui.remove.text)
+
+	# Double click on a part glides the camera over it, looking straight down (#38).
+	scene.focus_on("U8")
+	await create_timer(scene.FOCUS_TIME + 0.2).timeout
+	var u8: Vector3 = scene.component_nodes["U8"].global_position
+	check(scene.cam_target.distance_to(u8) < 0.001, "camera centred on U8")
+	check(is_equal_approx(scene.cam_pitch, scene.CAM_PITCH_TOP), "camera looks down on U8")
+	check(scene.cam_dist < 0.4, "camera came close: %.2f m" % scene.cam_dist)
+
+	# Black probe clipped to a pin: Ω reads between the two pins.
+	scene.ui.power.button_pressed = false
+	scene._select("R100")
+	scene._set_black_here()
+	check(scene.ui.black.text.contains("R100"), "black probe on a pin: " + scene.ui.black.text)
+	scene._measure("ohm")
+	check(scene.ui.reading.text.contains(" to R100 pin"), "two-point Ω reading: " + scene.ui.reading.text)
+	scene._set_black_gnd()
+	check(scene.ui.black.text.ends_with("GND"), "black probe back on GND")
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

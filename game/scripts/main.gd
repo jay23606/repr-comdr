@@ -22,6 +22,11 @@ var cam_pitch := -0.9
 var cam_dist := 0.7
 const CAM_TARGET_HOME := Vector3(0, BOARD_TOP + 0.05, -0.1)
 var cam_target := CAM_TARGET_HOME
+const CAM_PITCH_TOP := -1.5  # steepest view, just short of straight down
+const CAM_DIST_MIN := 0.12
+const CAM_DIST_MAX := 1.5
+const FOCUS_TIME := 0.35  # seconds for the double-click glide
+var _focus_tween: Tween
 const PAN_KEY_SPEED := 0.6  # fraction of the camera distance per second
 var tv_screen: MeshInstance3D
 var tv_label: Label3D
@@ -367,7 +372,23 @@ func _build_ui() -> void:
 	meas.add_child(ui.pin_select)
 	var tools := HBoxContainer.new()
 	meas.add_child(tools)
-	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω GND", "ohm", "measure"], ["Diode", "diode", "measure"], ["Logic probe", "logic", "probe"]]:
+	# Black probe: on GND unless clipped to a pin, for Ω and diode readings
+	# between two points (red = the selected pin).
+	var black_row := HBoxContainer.new()
+	meas.add_child(black_row)
+	ui.black = _label(black_row, "")
+	ui.black.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var clip := Button.new()
+	clip.text = "Black → this pin"
+	clip.tooltip_text = "Clip the black probe to the selected pin; Ω and Diode then measure between the two pins."
+	clip.pressed.connect(_set_black_here)
+	black_row.add_child(clip)
+	var to_gnd := Button.new()
+	to_gnd.text = "Black → GND"
+	to_gnd.pressed.connect(_set_black_gnd)
+	black_row.add_child(to_gnd)
+	_show_black()
+	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"], ["Diode", "diode", "measure"], ["Logic probe", "logic", "probe"]]:
 		var b := Button.new()
 		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
 		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
@@ -779,13 +800,22 @@ func _measure(tool: String) -> void:
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before measuring resistance."
 				return
-			r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
+			if black_part == "":
+				r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
+			else:
+				r = "%s pin %d to %s: %s" % [selected, pin, _black_name(), _ohms_text(
+					bench.measure_ohms_between(selected, pin, black_part, black_pin))]
 		"diode":
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before the diode test."
 				return
-			var d: PackedFloat64Array = bench.measure_diode(selected, pin)
-			r = "%s pin %d diode: red on pin %s, red on GND %s" % [selected, pin, _diode_text(d[0]), _diode_text(d[1])]
+			if black_part == "":
+				var d: PackedFloat64Array = bench.measure_diode(selected, pin)
+				r = "%s pin %d diode: red on pin %s, red on GND %s" % [selected, pin, _diode_text(d[0]), _diode_text(d[1])]
+			else:
+				var d: PackedFloat64Array = bench.measure_diode_between(selected, pin, black_part, black_pin)
+				r = "%s pin %d / %s diode: red on %s pin %d %s, red on %s %s" % [selected, pin,
+					_black_name(), selected, pin, _diode_text(d[0]), _black_name(), _diode_text(d[1])]
 		"logic":
 			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
 	ui.reading.text = r
@@ -794,6 +824,36 @@ func _measure(tool: String) -> void:
 	readings.resize(mini(readings.size(), 6))
 	ui.history.text = "\n".join(readings.slice(1))
 	_refresh()
+
+
+var black_part := ""  # "" = black probe on GND
+var black_pin := 0
+
+
+func _black_name() -> String:
+	return "GND" if black_part == "" else "%s pin %d" % [black_part, black_pin]
+
+
+func _show_black() -> void:
+	ui.black.text = "Black probe: " + _black_name()
+
+
+func _set_black_here() -> void:
+	if selected == "" or ui.pin_select.item_count == 0:
+		ui.reading.text = "Select a part and a pin first."
+		return
+	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
+	if pin < 0:
+		ui.reading.text = "No pins modelled for this part yet."
+		return
+	black_part = selected
+	black_pin = pin
+	_show_black()
+
+
+func _set_black_gnd() -> void:
+	black_part = ""
+	_show_black()
 
 
 func _diode_text(v: float) -> String:
@@ -982,18 +1042,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pan(-event.relative * cam_dist * 0.0015)
 		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			cam_yaw -= event.relative.x * 0.005
-			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, -1.45, -0.2)
+			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, CAM_PITCH_TOP, -0.2)
 			_update_camera()
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
-				cam_dist = maxf(0.15, cam_dist * 0.9)
+				cam_dist = maxf(CAM_DIST_MIN, cam_dist * 0.9)
 				_update_camera()
 			MOUSE_BUTTON_WHEEL_DOWN:
-				cam_dist = minf(1.5, cam_dist * 1.1)
+				cam_dist = minf(CAM_DIST_MAX, cam_dist * 1.1)
 				_update_camera()
 			MOUSE_BUTTON_LEFT:
-				_pick(event.position)
+				var d := _pick(event.position)
+				if event.double_click and d != "":
+					focus_on(d)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		cam_target = CAM_TARGET_HOME
 		_update_camera()
@@ -1035,10 +1097,37 @@ func _physics_process(delta: float) -> void:
 		_pan(d.normalized() * cam_dist * PAN_KEY_SPEED * delta)
 
 
-func _pick(screen_pos: Vector2) -> void:
+## Select the part under the cursor; returns its designator or "".
+func _pick(screen_pos: Vector2) -> String:
 	var from := camera.project_ray_origin(screen_pos)
 	var to := from + camera.project_ray_normal(screen_pos) * 5.0
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(from, to))
 	if hit and hit.collider.has_meta("designator"):
-		_select(hit.collider.get_meta("designator"))
+		var d: String = hit.collider.get_meta("designator")
+		_select(d)
+		return d
+	return ""
+
+
+## Double click (#38): glide the camera so it looks straight down at the part,
+## centred in the free part of the view and filling about 40 % of its height.
+func focus_on(d: String) -> void:
+	if not component_nodes.has(d):
+		return
+	var mi: MeshInstance3D = component_nodes[d]
+	var size: Vector3 = (mi.mesh as BoxMesh).size
+	var goal_target := mi.global_position
+	var view_h := 2.0 * tan(deg_to_rad(camera.fov) * 0.5)  # per metre of distance
+	var goal_dist := clampf(maxf(size.x, size.z) / (view_h * 0.4), CAM_DIST_MIN, CAM_DIST_MAX)
+	var from_target := cam_target
+	var from_pitch := cam_pitch
+	var from_dist := cam_dist
+	if _focus_tween:
+		_focus_tween.kill()
+	_focus_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_focus_tween.tween_method(func(t: float) -> void:
+		cam_target = from_target.lerp(goal_target, t)
+		cam_pitch = lerpf(from_pitch, CAM_PITCH_TOP, t)
+		cam_dist = lerpf(from_dist, goal_dist, t)
+		_update_camera(), 0.0, 1.0, FOCUS_TIME)

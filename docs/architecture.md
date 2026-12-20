@@ -190,7 +190,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   SubViewport), otáčení levým tahem myši, zoom kolečkem; DIP s nožičkami,
   zářezem a tečkou u pinu 1, potisk dílu.
 - 3D stůl: deska, díly jako kvádry s popisky, TV s emulovaným obrazem, LED.
-  Výběr dílu kliknutím. Kamera centruje scénu do části okna, kterou nezakrývá
+  Výběr dílu kliknutím, dvojklik plynule natočí kameru kolmo shora na díl a
+  přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
 - Příznaky v panelu MACHINE barevně: zelená = v pořádku, červená = vada.
   Tichý SID se zobrazí jako „SILENT“, protože u případu 002 (prasklá F1)
@@ -213,7 +214,7 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
    (přehřívání). Hotovo: odporová síť `network.rs` (uzly = sítě, prvky =
-   odpory dílů, nodální analýza) a ohmmetr „Ω GND“ při vypnutém napájení
+   odpory dílů, nodální analýza) a ohmmetr „Ω“ při vypnutém napájení
    (zdroj odpojený, vypínač zapnutý). Rezistor je nový druh `resistor`
    (zatím R100); pojistka, kontakty vypínače, svodový či zkratovaný
    kondenzátor a zkratované polovodiče přidávají cesty, čipy a přechody
@@ -227,8 +228,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    (zenerky, B-E/B-C tranzistorů, můstek, nábojová pumpa), měřicí proud
    1 mA, nad 2 V „OL“; čtení = nejmenší součet úbytků na cestě nebo I·R
    odporové sítě. Každý signálový pin čipu má přechod od GND (~0,55 V
-   s červenou na GND). Dál: měření mezi
-   dvěma body v UI, potom stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
+   s červenou na GND). Měření mezi dvěma body: černý hrot je na GND, tlačítkem
+   „Black → this pin“ se připne na vybraný pin; Ω a Diode pak měří mezi
+   vybraným pinem (červený) a černým hrotem. Dál: stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
    řešení stejnosměrného obvodu napájení.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý
