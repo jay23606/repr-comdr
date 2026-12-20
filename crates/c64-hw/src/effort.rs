@@ -57,6 +57,48 @@ pub fn replace_cost(c: &ComponentDef) -> u32 {
     }
 }
 
+/// Pins of the part, if it is a DIP chip (the parts that can take a socket).
+pub fn lead_count(c: &ComponentDef) -> Option<u32> {
+    pin_count(c.kind)
+}
+
+/// DIP chips can go into a socket.
+pub fn takes_socket(c: &ComponentDef) -> bool {
+    pin_count(c.kind).is_some()
+}
+
+/// Pulling a chip from its socket with an IC puller, or plugging one in.
+pub const COST_SOCKET_SWAP: u32 = 1;
+/// Extra over soldering the pins: cutting and seating a new socket.
+pub const COST_FIT_SOCKET: u32 = 2;
+
+/// Points to take the part out of the board. A socketed chip is pulled; the
+/// power brick is unplugged; anything else is desoldered and the holes
+/// cleaned, which is about half of a full replacement.
+pub fn remove_cost(c: &ComponentDef, socketed: bool) -> u32 {
+    if socketed || c.kind == ComponentKind::PowerSupply {
+        return COST_SOCKET_SWAP;
+    }
+    replace_cost(c).div_ceil(2)
+}
+
+/// Points to put a part into the empty place: plug it into its socket, plug
+/// in the brick, or solder it in. Fitting a socket costs the soldering of its
+/// pins plus seating it, and then the chip plugs in.
+pub fn install_cost(c: &ComponentDef, socketed: bool, fit_socket: bool) -> u32 {
+    if c.kind == ComponentKind::PowerSupply {
+        return COST_SOCKET_SWAP;
+    }
+    let solder = replace_cost(c) - replace_cost(c).div_ceil(2);
+    if socketed {
+        COST_SOCKET_SWAP
+    } else if fit_socket && takes_socket(c) {
+        solder + COST_FIT_SOCKET + COST_SOCKET_SWAP
+    } else {
+        solder
+    }
+}
+
 /// Default budget for a case: twice the ideal path, so it is never tight.
 pub fn default_budget(case: &Case) -> u32 {
     let Some(board) = crate::builtin::board(&case.board) else {
@@ -203,6 +245,29 @@ mod tests {
                 ledger.budget()
             );
         }
+    }
+
+    #[test]
+    fn remove_and_install_cost_what_a_replacement_costs() {
+        let b = crate::builtin::board("250469").unwrap();
+        for c in &b.components {
+            if c.kind == ComponentKind::PowerSupply {
+                continue;
+            }
+            assert_eq!(
+                remove_cost(c, false) + install_cost(c, false, false),
+                replace_cost(c),
+                "{}",
+                c.designator
+            );
+            assert!(
+                remove_cost(c, true) < remove_cost(c, false),
+                "{}",
+                c.designator
+            );
+        }
+        let pla = b.component("U8").unwrap();
+        assert!(install_cost(pla, false, true) > install_cost(pla, false, false));
     }
 
     #[test]

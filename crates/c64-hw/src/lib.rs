@@ -28,7 +28,7 @@ pub mod sim;
 pub use board::{Board, ComponentDef, ComponentKind, PinDef};
 pub use case::{Case, CaseOutcome};
 pub use fault::Fault;
-pub use sim::{Audio, LogicLevel, Reading, Screen, Simulation, Symptoms};
+pub use sim::{Audio, Install, LogicLevel, Reading, Screen, Simulation, Symptoms};
 
 /// Built-in data compiled into the crate, so the game and WASM builds need no
 /// file system access. More boards/cases can be loaded at runtime from TOML.

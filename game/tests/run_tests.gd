@@ -83,6 +83,21 @@ func _initialize() -> void:
 	b.set_power(true)
 	check(b.screen() == "ready", "without cartridge the old model answers")
 
+	# Take parts out, put them back, swap in a good one.
+	b.load_case("001_dead_pla")
+	check(b.remove("U8") == "" and b.is_removed("U8"), "desolder U8")
+	check(b.effort().spent == b.remove_cost("U8"), "desoldering charged")
+	check(is_nan(b.measure_dc("U8", 10)), "no reading on a removed part")
+	check(b.install("U8", false, true) == "" and b.is_socketed("U8"), "refit U8 into a new socket")
+	b.set_power(true)
+	check(b.screen() == "black", "the same dead PLA is still dead")
+	b.set_power(false)
+	check(b.remove_cost("U8") == 1, "socketed chip comes out cheaply")
+	b.remove("U8")
+	check(b.install("U8", true, false) == "", "fit a known good PLA")
+	b.set_power(true)
+	check(b.screen() == "ready", "READY with the good PLA")
+
 	# Main scene builds and runs a few frames.
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
@@ -103,6 +118,27 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	check(scene.tv_texture != null, "TV shows the emulated picture")
+
+	# Part in hand: remove, inspect, rotate, put back.
+	scene.ui.power.button_pressed = false
+	scene._select("U7")
+	scene._on_remove()
+	check(scene.bench.is_removed("U7"), "UI desolders the VIC-II")
+	check(scene.ui.hand_panel.visible and scene.hand_root.get_child_count() > 10,
+		"VIC-II in hand with its legs")
+	check(not scene.component_nodes["U7"].visible and scene.footprint_nodes["U7"].pads.visible,
+		"empty holes on the board")
+	var drag := InputEventMouseMotion.new()
+	drag.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag.relative = Vector2(40, 10)
+	var before: Basis = scene.hand_root.basis
+	scene._on_hand_input(drag)
+	check(not scene.hand_root.basis.is_equal_approx(before), "mouse drag turns the part")
+	scene.ui.socket.button_pressed = true
+	scene._on_install(false)
+	check(not scene.bench.is_removed("U7") and not scene.ui.hand_panel.visible, "VIC-II back in")
+	check(scene.footprint_nodes["U7"].socket.visible, "socket shows on the board")
+	check(scene.ui.remove.text.begins_with("Pull U7"), "next time it is pulled: " + scene.ui.remove.text)
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
