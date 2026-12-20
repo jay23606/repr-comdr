@@ -536,7 +536,9 @@ impl Simulation {
             .board
             .components_of(ComponentKind::Capacitor)
             .find(|c| {
-                c.params.contains_key("pullup_ohms") && c.pins.iter().any(|p| p.net == net)
+                // Only the + side: the - side is GND.
+                c.params.contains_key("pullup_ohms")
+                    && c.pin_named("+").is_some_and(|p| p.net == net)
             })?;
         let v5 = if self.powered { self.rail("+5V") } else { 0.0 };
         let caps = self.caps_on(net);
@@ -736,7 +738,7 @@ impl Simulation {
                     .as_ref()
                     .and_then(|n| v.get(n).copied())
                     .unwrap_or(0.0);
-                let vz = if short {
+                let vz = if short || self.caps_on(&k).short || self.base_pulled_low(&k, v) {
                     0.0
                 } else if open {
                     feed
@@ -769,6 +771,31 @@ impl Simulation {
             }
             _ => {}
         }
+    }
+
+    /// A grounded-emitter NPN switch (Q2 on 250469) with its collector on
+    /// `net` shorts the zener reference there to ground while it conducts.
+    /// Its base follows a CPU port bit; simplification: the bit reads high
+    /// (switch on) while the CPU is alive and powered.
+    fn base_pulled_low(&self, net: &str, v: &HashMap<String, f32>) -> bool {
+        self.board.components_of(ComponentKind::Npn).any(|q| {
+            let on_net = q.pin_named("C").is_some_and(|p| p.net == net)
+                && q.pin_named("E")
+                    .and_then(|p| self.board.net(&p.net))
+                    .is_some_and(|n| n.kind == NetKind::Gnd);
+            if !on_net || self.is_open(&q.designator) {
+                return false;
+            }
+            self.is_short(&q.designator) || self.cpu_port_high(v)
+        })
+    }
+
+    fn cpu_port_high(&self, v: &HashMap<String, f32>) -> bool {
+        v.get("+5V").copied().unwrap_or(0.0) >= 5.0 * SUPPLY_TOLERANCE
+            && self
+                .board
+                .components_of(ComponentKind::Cpu)
+                .all(|c| !self.is_dead(&c.designator))
     }
 
     fn rail(&self, net: &str) -> f32 {
@@ -1016,6 +1043,17 @@ impl Simulation {
             "PHI2" if self.cpu_running() => LogicLevel::Pulsing,
             "PHI0" | "PHI2" => LogicLevel::Low,
             "RESET" | "EXTRES" => self.reset_level(),
+            "CASS_MOTOR_CTL" if self.cpu_port_high(&self.voltages()) => LogicLevel::High,
+            "CASS_MOTOR_CTL" => LogicLevel::Floating,
+            // 50/60 Hz from the 9 V AC line, clamped by CR6.
+            "TOD_IN" if self.rail("TOD_IN") > LS14_VT_PLUS => LogicLevel::Pulsing,
+            "TOD_IN" => LogicLevel::Low,
+            "TOD" => self
+                .logic_driver("TOD", || match self.net_level("TOD_IN") {
+                    LogicLevel::Pulsing => LogicLevel::Pulsing,
+                    _ => LogicLevel::High,
+                })
+                .unwrap_or(LogicLevel::Floating),
             "RESET_RC" => self.reset_rc_level(),
             "RESET_N" => self
                 .logic_driver("RESET_N", || self.schmitt_out())
@@ -1748,5 +1786,62 @@ mod tests {
             assert_eq!(s.probe_logic("U6", 40).unwrap(), LogicLevel::High);
             assert_eq!(s.screen(), Screen::Ready);
         }
+    }
+
+    #[test]
+    fn cassette_motor_is_off_until_q2_fails() {
+        let s = sim(vec![]);
+        // P5 high: Q2 holds Q1's base at ground, motor pin dead.
+        assert_eq!(s.probe_logic("U6", 24).unwrap(), LogicLevel::High);
+        assert_eq!(dc(&s, "CR1", 2), 0.0);
+        assert_eq!(dc(&s, "Q1", 1), 0.0);
+        // Open Q2: the zener sets the base, the motor runs all the time.
+        let s = sim(vec![Fault::Open {
+            component: "Q2".into(),
+        }]);
+        assert!(approx(dc(&s, "CR1", 2), 6.8));
+        assert!(approx(dc(&s, "Q1", 1), 6.15));
+        // Open CR1 as well: the base follows 9V UNREG through R1.
+        let s = sim(vec![
+            Fault::Open {
+                component: "Q2".into(),
+            },
+            Fault::Open {
+                component: "CR1".into(),
+            },
+        ]);
+        assert!(dc(&s, "Q1", 1) > 10.0);
+        // Dead CPU: P5 floats, Q2 off, motor runs.
+        let s = sim(vec![Fault::Dead {
+            component: "U6".into(),
+        }]);
+        assert!(approx(dc(&s, "Q1", 1), 6.15));
+    }
+
+    #[test]
+    fn tod_clock_reaches_both_cias() {
+        let s = sim(vec![]);
+        assert_eq!(s.probe_logic("CR6", 2).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.probe_logic("U1", 19).unwrap(), LogicLevel::Pulsing);
+        assert_eq!(s.probe_logic("U2", 19).unwrap(), LogicLevel::Pulsing);
+        // Shorted filter cap: no TOD pulses, the inverter output sits high.
+        let s = sim(vec![Fault::Short {
+            component: "C44".into(),
+        }]);
+        assert_eq!(s.probe_logic("U23", 2).unwrap(), LogicLevel::Low);
+        assert_eq!(s.probe_logic("U2", 19).unwrap(), LogicLevel::High);
+        // Dead U23: TOD floats.
+        let s = sim(vec![Fault::Dead {
+            component: "U23".into(),
+        }]);
+        assert_eq!(s.probe_logic("U1", 19).unwrap(), LogicLevel::Floating);
+    }
+
+    #[test]
+    fn super_pla_supply_pins() {
+        let s = sim(vec![]);
+        assert!(approx(dc(&s, "U8", 64), 5.05));
+        assert_eq!(dc(&s, "U8", 16), 0.0);
+        assert!(approx(dc(&s, "C58", 1), 5.05));
     }
 }

@@ -38,6 +38,7 @@ sch = "Commodore 64 BN/E schematic = ASSY 250469 Rev B (corrected scan, 2 sheets
 ds6510 = "MOS 6510 microprocessor data sheet, pin configuration (40-pin DIP; the 8500 is pin compatible)"
 ds41464 = "Samsung KM41464A 64K x 4 DRAM data sheet, pin configuration (18-pin DIP): 1 /OE, 2 DQ1, 3 DQ2, 4 /W, 5 /RAS, 9 VCC, 15 DQ3, 16 /CAS, 17 DQ4, 18 VSS"
 rtw = "RetroTechWiki, Commodore 64C Capacitor Replacement Guide (250469 electrolytics: C43 220 uF/16 V, C63 1000 uF/16 V axial, C66 470 uF/35 V; notes the schematic says 330 uF): https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide"
+ds252535 = "Commodore 252535 memory controller (C65/C64C Super PLA) rev B data sheet, pin table (64 VDD; 16, 33, 48 VSS): https://bio.nic.funet.fi/pub/cbm/documents/chipdata/C65_memory_controller_revB-252535.pdf"
 mjk = "Marko Makela/MJK, Replace SID 8580 by SID 6581 (CR7 = 9.1/10 V zener next to the keyboard connector): https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html"
 
 # kind: "dc" = DC rail, "ac" = AC supply, "logic" = digital signal, "gnd" = ground.
@@ -101,8 +102,8 @@ pins = [
 #   C66 -> collector of Q5 2SC1384; R100 1.8 k from C66 to the base, zener
 #   CR7 from the base to GND; Q5 emitter = +9V -> SID pin 28 (and Q3).
 #   Schematic note 6: CR7 = 9.6 V for the 8580, 12.6 V for the 6581.
-# 9V UNREG also feeds the cassette motor driver (Q1 2SD313, CR1 6.8 V zener)
-# and 9 V AC drives the CIA TOD clock via U23 (CR6 3 V zener): not modelled yet.
+# 9V UNREG also feeds the cassette motor driver and 9 V AC drives the CIA TOD
+# clock via U23: see the sections at the end of this file.
 #
 # Parameters (params) are electrical values the simulation uses:
 # - ripple_v: average sag below peak under load (estimates, to be measured).
@@ -287,6 +288,8 @@ pins = [
   { number = 21, name = "GND",   net = "GND",   src = "ds6510" },
   { number = 22, name = "A14", net = "A14", src = "ds6510" },
   { number = 23, name = "A15",   net = "A15",   src = "gs" },
+  # Processor port bit 5 = cassette motor control (sch: P5 pin 24 -> R3 1 k -> Q2).
+  { number = 24, name = "P5",    net = "CASS_MOTOR_CTL", src = "sch" },
   { number = 30, name = "D7", net = "D7", src = "ds6510" },
   { number = 31, name = "D6", net = "D6", src = "ds6510" },
   { number = 32, name = "D5", net = "D5", src = "ds6510" },
@@ -310,6 +313,12 @@ verified = true
 sources = ["rr", "moc", "rrr", "bb"]
 pins = [
   { number = 12, name = "/CIA2", net = "CIA2_CS", src = "sch" },
+  # Supply (sch: VSS 16, 33, 48; ds252535: VDD 64). Pin 17 /CLRM is tied to
+  # +5 V on this board (sch), kept off the list as it is not a supply.
+  { number = 16, name = "VSS", net = "GND", src = "sch" },
+  { number = 33, name = "VSS", net = "GND", src = "sch" },
+  { number = 48, name = "VSS", net = "GND", src = "sch" },
+  { number = 64, name = "VDD", net = "+5V", src = "ds252535" },
   { number = 13, name = "/CHAROM", net = "CHAROM_CS", src = "sch" },
   # Colour RAM (1K x 4) is inside the Super PLA: its data pins go to the
   # VIC-II colour inputs D8-D11 (sch: U8 18-21 -> U7 38-35).
@@ -417,6 +426,7 @@ verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
   { number = 1,  name = "GND", net = "GND" },
+  { number = 19, name = "TOD", net = "TOD", src = "sch" },
   { number = 20, name = "VCC", net = "+5V" },
   { number = 23, name = "/CS", net = "CIA1_CS", src = "gs" },
 ]
@@ -431,6 +441,7 @@ verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
   { number = 1,  name = "GND", net = "GND" },
+  { number = 19, name = "TOD", net = "TOD", src = "sch" },
   { number = 20, name = "VCC", net = "+5V" },
   { number = 23, name = "/CS", net = "CIA2_CS", src = "sch" },
 ]
@@ -566,8 +577,184 @@ size_mm = [10.0, 19.0]
 verified = true
 sources = ["sm", "sch"]
 pins = [
+  { number = 1,  name = "1Y",  net = "TOD",      src = "sch" },
+  { number = 2,  name = "1A",  net = "TOD_IN",   src = "sch" },
   { number = 5,  name = "3A",  net = "RESET_RC", src = "sch" },
   { number = 6,  name = "3Y",  net = "RESET_N",  src = "sch" },
   { number = 7,  name = "GND", net = "GND",      src = "sch" },
   { number = 14, name = "VCC", net = "+5V",      src = "sch" },
+]
+
+# --- +5 V input filter and decoupling ---------------------------------------
+# CN7 pins 4-5 -> L1 line filter -> power switch SW1 -> +5V with C58
+# 100 uF/16 V to GND (sch; sm parts list: 100 uF 16 V electrolytic). The
+# switch is not modelled yet, so C58 sits straight on the +5V net.
+# Ceramic 0.1 uF decoupling: sm lists C1, 7, 28-30, 34, 35, 37, 39, 40, 47,
+# 48, 55, 61, 69, 79, 84 as 0.1 uF 25 V; only those whose place on the
+# schematic was read are entered (the rest: TODO from sch).
+# Positions: placeholders (not located on the board photo yet).
+[[components]]
+designator = "C58"
+part = "Electrolytic 100 uF/16 V, +5 V input filter after the power switch"
+kind = "capacitor"
+pos_mm = [330.0, 14.0]
+size_mm = [6.5, 6.5]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 100.0, v_rated = 16.0 }
+pins = [
+  { number = 1, name = "+", net = "+5V", src = "sch" },
+  { number = 2, name = "-", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C61"
+part = "Ceramic 0.1 uF, 9 V AC line to GND after the power switch"
+kind = "capacitor"
+pos_mm = [326.0, 24.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "9VAC_IN", src = "sch" },
+  { number = 2, name = "2", net = "GND",     src = "sch" },
+]
+
+[[components]]
+designator = "C1"
+part = "Ceramic 0.1 uF, +5 V decoupling at the cassette port (CN3 pin B/2)"
+kind = "capacitor"
+pos_mm = [60.0, 4.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C18"
+part = "Ceramic 0.1 uF, +5 V decoupling at DRAM U11"
+kind = "capacitor"
+pos_mm = [176.0, 4.0]
+size_mm = [5.0, 3.0]
+# Not in the sm 250469 parts list (only on the schematic): unverified.
+sources = ["sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+# --- Cassette motor driver (sch) ---------------------------------------------
+# 9V UNREG -> Q1 collector; R1 470 ohm 1/2 W from 9V UNREG to Q1 base, zener
+# CR1 6.8 V from the base to GND: Q1 emitter follower gives ~6 V on CN3 pin
+# C/3 (motor). Q2 2SC1815 (base via R3 1 k from CPU P5, pin 24) pulls the
+# base to GND: P5 high = motor off (the KERNAL's default).
+# sm parts list: Q1 2SD880 / 2SD313E/F / TIP29A / 2SD476AC / 2SD1310 (sch
+# draws 2SD313), Q2 2SC1815 (alt. 2SC945, 2SC2458), CR1 RD6.8EB / 1N754A.
+# Simplification: P5 counts as high while the CPU is alive and powered.
+# Positions: placeholders next to the cassette port.
+[[nets]]
+name = "CASS_MOTOR"
+kind = "dc"
+nominal = 6.0
+[[nets]]
+name = "MOTOR_BASE"
+kind = "dc"
+nominal = 6.8
+[[nets]]
+name = "CASS_MOTOR_CTL"
+kind = "logic"
+
+[[components]]
+designator = "CR1"
+part = "Zener diode 6.8 V (RD6.8EB / 1N754A), cassette motor reference"
+kind = "zener"
+pos_mm = [52.0, 12.0]
+size_mm = [4.2, 2.0]
+verified = true
+sources = ["sm", "sch"]
+params = { vz = 6.8 }
+# Biased from 9V UNREG through R1 470 ohm (sch).
+fed_from = "VUNREG"
+pins = [
+  { number = 1, name = "A", net = "GND",        src = "sch" },
+  { number = 2, name = "K", net = "MOTOR_BASE", src = "sch" },
+]
+
+[[components]]
+designator = "Q1"
+part = "NPN power transistor 2SD313 (alt. 2SD880, TIP29A), cassette motor driver"
+kind = "npn"
+pos_mm = [40.0, 6.0]
+size_mm = [10.0, 4.5]
+verified = true
+sources = ["sm", "sch"]
+params = { vbe = 0.65, vce_sat = 0.3 }
+pins = [
+  { number = 1, name = "E", net = "CASS_MOTOR", src = "sch" },
+  { number = 2, name = "C", net = "VUNREG",     src = "sch" },
+  { number = 3, name = "B", net = "MOTOR_BASE", src = "sch" },
+]
+
+[[components]]
+designator = "Q2"
+part = "NPN transistor 2SC1815, cassette motor switch (CPU P5)"
+kind = "npn"
+pos_mm = [52.0, 18.0]
+size_mm = [4.5, 3.5]
+verified = true
+sources = ["sm", "sch"]
+params = { vbe = 0.6, vce_sat = 0.2 }
+pins = [
+  { number = 1, name = "E", net = "GND",            src = "sch" },
+  { number = 2, name = "C", net = "MOTOR_BASE",     src = "sch" },
+  { number = 3, name = "B", net = "CASS_MOTOR_CTL", src = "sch" },
+]
+
+# --- CIA time-of-day clock (sch) ---------------------------------------------
+# 9 V AC -> 560 ohm -> CR6 3.0 V zener + C44 22 uF to GND -> U23 pin 2;
+# U23 pin 1 -> TOD (pin 19) of both CIAs: a 50/60 Hz square wave.
+# sm: CR6 RD3.0EB1 / RD3.0FB2, C44 electrolytic 22 uF 50 V.
+# Positions: placeholders next to U23.
+[[nets]]
+name = "TOD_IN"
+# 50/60 Hz wave clipped at +3 V by CR6: a logic-level net (a "dc" net on a
+# chip pin would count as a supply rail).
+kind = "logic"
+[[nets]]
+name = "TOD"
+kind = "logic"
+
+[[components]]
+designator = "CR6"
+part = "Zener diode 3.0 V (RD3.0EB1), CIA TOD clock clamp"
+kind = "zener"
+pos_mm = [26.0, 62.0]
+size_mm = [4.2, 2.0]
+verified = true
+sources = ["sm", "sch"]
+params = { vz = 3.0 }
+fed_from = "9VAC"
+pins = [
+  { number = 1, name = "A", net = "GND",    src = "sch" },
+  { number = 2, name = "K", net = "TOD_IN", src = "sch" },
+]
+
+[[components]]
+designator = "C44"
+part = "Electrolytic 22 uF/50 V, CIA TOD clock filter"
+kind = "capacitor"
+pos_mm = [26.0, 66.0]
+size_mm = [5.0, 5.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 22.0, v_rated = 50.0 }
+pins = [
+  { number = 1, name = "+", net = "TOD_IN", src = "sch" },
+  { number = 2, name = "-", net = "GND",    src = "sch" },
 ]
