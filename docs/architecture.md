@@ -214,7 +214,7 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 2. **Síťový model na úrovni součástek:** pasivní součástky (R, C, D), cesty a spoje
    jako prvky sítě, odpor a průchodnost pro multimetr, proudy a teploty
    (přehřívání). Hotovo: odporová síť `network.rs` (uzly = sítě, prvky =
-   odpory dílů, nodální analýza) a ohmmetr „Ω GND“ při vypnutém napájení
+   odpory dílů, nodální analýza) a ohmmetr „Ω“ při vypnutém napájení
    (zdroj odpojený, vypínač zapnutý). Rezistor je nový druh `resistor`
    (zatím R100); pojistka, kontakty vypínače, svodový či zkratovaný
    kondenzátor a zkratované polovodiče přidávají cesty, čipy a přechody
@@ -228,8 +228,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    (zenerky, B-E/B-C tranzistorů, můstek, nábojová pumpa), měřicí proud
    1 mA, nad 2 V „OL“; čtení = nejmenší součet úbytků na cestě nebo I·R
    odporové sítě. Každý signálový pin čipu má přechod od GND (~0,55 V
-   s červenou na GND). Dál: měření mezi
-   dvěma body v UI, potom stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
+   s červenou na GND). Měření mezi dvěma body: černý hrot je na GND, tlačítkem
+   „Black → this pin“ se připne na vybraný pin; Ω a Diode pak měří mezi
+   vybraným pinem (červený) a černým hrotem. Dál: stejnosměrné řešení napájení s proudy. Jádro `sim.rs` se rozroste z „funkčních závislostí“ na
    řešení stejnosměrného obvodu napájení.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý

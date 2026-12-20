@@ -250,6 +250,60 @@ impl RepairBench {
         PackedFloat64Array::from(&[a, b][..])
     }
 
+    /// Ohms between two pins (red, black) with the power off: INF for "OL",
+    /// NAN if a pin is not modelled or the board is powered.
+    #[func]
+    fn measure_ohms_between(
+        &mut self,
+        red: GString,
+        red_pin: i64,
+        black: GString,
+        black_pin: i64,
+    ) -> f64 {
+        let r = self.with_pins(&red, red_pin, &black, black_pin, |s, a, b| {
+            s.measure_ohms(a, b)
+        });
+        if r.is_some() {
+            self.charge(
+                format!("Ohms {red} pin {red_pin} to {black} pin {black_pin}"),
+                effort::COST_MEASURE,
+            );
+        }
+        match r {
+            Some(Some(ohms)) => f64::from(ohms),
+            Some(None) => f64::INFINITY,
+            None => f64::NAN,
+        }
+    }
+
+    /// Diode test between two pins with the power off, both ways:
+    /// [red on the first pin, red on the second] in volts. INF is "OL";
+    /// NAN if a pin is not modelled or the board is powered.
+    #[func]
+    fn measure_diode_between(
+        &mut self,
+        red: GString,
+        red_pin: i64,
+        black: GString,
+        black_pin: i64,
+    ) -> PackedFloat64Array {
+        let r = self.with_pins(&red, red_pin, &black, black_pin, |s, a, b| {
+            Ok::<_, c64_hw::sim::MeasureError>((s.measure_diode(a, b)?, s.measure_diode(b, a)?))
+        });
+        if r.is_some() {
+            self.charge(
+                format!("Diode {red} pin {red_pin} to {black} pin {black_pin}"),
+                effort::COST_MEASURE,
+            );
+        }
+        let volts = |v: Option<f32>| v.map_or(f64::INFINITY, f64::from);
+        let (a, b) = match r {
+            Some((fwd, rev)) => (volts(fwd), volts(rev)),
+            None => (f64::NAN, f64::NAN),
+        };
+        PackedFloat64Array::from(&[a, b][..])
+    }
+
     /// "low" | "high" | "pulsing" | "floating", or "" if not modelled.
     #[func]
     fn probe_logic(&mut self, designator: GString, pin: i64) -> GString {
@@ -577,5 +631,20 @@ impl RepairBench {
         let sim = self.sim.as_ref()?;
         let pin = u8::try_from(pin).ok()?;
         f(sim, &designator.to_string(), pin).ok()
+    }
+
+    /// Like `with_pin`, for a reading between two pins (red, black).
+    fn with_pins<T, E>(
+        &self,
+        red: &GString,
+        red_pin: i64,
+        black: &GString,
+        black_pin: i64,
+        f: impl FnOnce(&Simulation, (&str, u8), (&str, u8)) -> Result<T, E>,
+    ) -> Option<T> {
+        let sim = self.sim.as_ref()?;
+        let rp = u8::try_from(red_pin).ok()?;
+        let bp = u8::try_from(black_pin).ok()?;
+        f(sim, (&red.to_string(), rp), (&black.to_string(), bp)).ok()
     }
 }

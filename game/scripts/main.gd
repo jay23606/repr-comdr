@@ -372,7 +372,23 @@ func _build_ui() -> void:
 	meas.add_child(ui.pin_select)
 	var tools := HBoxContainer.new()
 	meas.add_child(tools)
-	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω GND", "ohm", "measure"], ["Diode", "diode", "measure"], ["Logic probe", "logic", "probe"]]:
+	# Black probe: on GND unless clipped to a pin, for Ω and diode readings
+	# between two points (red = the selected pin).
+	var black_row := HBoxContainer.new()
+	meas.add_child(black_row)
+	ui.black = _label(black_row, "")
+	ui.black.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var clip := Button.new()
+	clip.text = "Black → this pin"
+	clip.tooltip_text = "Clip the black probe to the selected pin; Ω and Diode then measure between the two pins."
+	clip.pressed.connect(_set_black_here)
+	black_row.add_child(clip)
+	var to_gnd := Button.new()
+	to_gnd.text = "Black → GND"
+	to_gnd.pressed.connect(_set_black_gnd)
+	black_row.add_child(to_gnd)
+	_show_black()
+	for t in [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"], ["Diode", "diode", "measure"], ["Logic probe", "logic", "probe"]]:
 		var b := Button.new()
 		b.text = "%s  ·%d" % [t[0], costs.get(t[2], 0)]
 		b.tooltip_text = "Costs %d effort point(s) per reading." % costs.get(t[2], 0)
@@ -784,13 +800,22 @@ func _measure(tool: String) -> void:
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before measuring resistance."
 				return
-			r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
+			if black_part == "":
+				r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
+			else:
+				r = "%s pin %d to %s: %s" % [selected, pin, _black_name(), _ohms_text(
+					bench.measure_ohms_between(selected, pin, black_part, black_pin))]
 		"diode":
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before the diode test."
 				return
-			var d: PackedFloat64Array = bench.measure_diode(selected, pin)
-			r = "%s pin %d diode: red on pin %s, red on GND %s" % [selected, pin, _diode_text(d[0]), _diode_text(d[1])]
+			if black_part == "":
+				var d: PackedFloat64Array = bench.measure_diode(selected, pin)
+				r = "%s pin %d diode: red on pin %s, red on GND %s" % [selected, pin, _diode_text(d[0]), _diode_text(d[1])]
+			else:
+				var d: PackedFloat64Array = bench.measure_diode_between(selected, pin, black_part, black_pin)
+				r = "%s pin %d / %s diode: red on %s pin %d %s, red on %s %s" % [selected, pin,
+					_black_name(), selected, pin, _diode_text(d[0]), _black_name(), _diode_text(d[1])]
 		"logic":
 			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
 	ui.reading.text = r
@@ -799,6 +824,36 @@ func _measure(tool: String) -> void:
 	readings.resize(mini(readings.size(), 6))
 	ui.history.text = "\n".join(readings.slice(1))
 	_refresh()
+
+
+var black_part := ""  # "" = black probe on GND
+var black_pin := 0
+
+
+func _black_name() -> String:
+	return "GND" if black_part == "" else "%s pin %d" % [black_part, black_pin]
+
+
+func _show_black() -> void:
+	ui.black.text = "Black probe: " + _black_name()
+
+
+func _set_black_here() -> void:
+	if selected == "" or ui.pin_select.item_count == 0:
+		ui.reading.text = "Select a part and a pin first."
+		return
+	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
+	if pin < 0:
+		ui.reading.text = "No pins modelled for this part yet."
+		return
+	black_part = selected
+	black_pin = pin
+	_show_black()
+
+
+func _set_black_gnd() -> void:
+	black_part = ""
+	_show_black()
 
 
 func _diode_text(v: float) -> String:
