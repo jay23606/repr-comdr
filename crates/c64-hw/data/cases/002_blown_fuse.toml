@@ -1,0 +1,13 @@
+id = "002_blown_fuse"
+board = "250469"
+title = "Silent after a thunderstorm"
+customer = "It starts and BASIC works, but games have no sound at all."
+faults = [ { kind = "open", component = "F1" } ]
+background = """
+F1 protects the 9 V AC line. Without 9 V AC there is no +9 V from VR1, so the
+8580 SID gets no VDD and stays silent. The 8565 VIC-II runs on 5 V only, so
+the picture is fine (unlike breadbin boards, where the VIC also needs 12 V).
+To verify on the real board: what else hangs on 9 V AC (CIA TOD 50 Hz, user
+port, cassette motor).
+"""
+sources = ["community knowledge (to be replaced with concrete repair logs)"]

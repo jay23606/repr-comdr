@@ -1,0 +1,195 @@
+# C64C "short board", ASSY 250469.
+#
+# STATUS: FIRST DRAFT, NOT VERIFIED. The board type itself still has to be
+# confirmed for phase 1, and every designator, part number, pin number and
+# position below was entered from memory/datasheets and MUST be checked
+# against the 250469 schematic and real board photos. Each entry carries
+# `verified = false` until someone checks it, so verified and guessed data
+# never mix silently. Pin lists are intentionally partial: only pins the first
+# cases need. Full pinouts get entered from datasheets.
+#
+# Coordinates: millimetres, origin = rear-left corner of the PCB seen from the
+# component side, x to the right, y towards the front (keyboard edge).
+# Positions are PLACEHOLDERS until photo-based placement.
+
+id = "250469"
+name = "C64C mainboard 250469 (short board)"
+size_mm = [280.0, 165.0]
+
+# kind: "dc" = DC rail, "ac" = AC supply, "logic" = digital signal, "gnd" = ground.
+# nominal = spec value; typical = what a healthy machine measures (optional).
+[[nets]]
+name = "+5V"
+kind = "dc"
+nominal = 5.0
+typical = 5.05
+[[nets]]
+name = "9VAC_IN"
+kind = "ac"
+nominal = 9.0
+typical = 9.6
+[[nets]]
+name = "9VAC"
+kind = "ac"
+nominal = 9.0
+[[nets]]
+name = "+9V"
+kind = "dc"
+nominal = 9.0
+typical = 9.02
+[[nets]]
+name = "GND"
+kind = "gnd"
+
+[[components]]
+designator = "PSU"
+part = "C64 power supply (5 V DC / 9 V AC)"
+kind = "power_supply"
+off_board = true
+pos_mm = [300.0, 30.0]
+size_mm = [50.0, 80.0]
+pins = [
+  { number = 1, name = "+5VDC", net = "+5V" },
+  { number = 2, name = "9VAC",  net = "9VAC_IN" },
+  { number = 3, name = "GND",   net = "GND" },
+]
+
+[[components]]
+designator = "F1"
+part = "Fuse on the 9 V AC line (rating: verify)"
+kind = "fuse"
+pos_mm = [262.0, 20.0]
+size_mm = [18.0, 6.0]
+pins = [
+  { number = 1, name = "IN",  net = "9VAC_IN" },
+  { number = 2, name = "OUT", net = "9VAC" },
+]
+
+[[components]]
+designator = "VR1"
+part = "9 V regulator for SID VDD (7809 / 78L09: verify)"
+kind = "regulator"
+pos_mm = [266.0, 48.0]
+size_mm = [8.0, 12.0]
+pins = [
+  { number = 1, name = "IN",  net = "9VAC" },
+  { number = 2, name = "GND", net = "GND" },
+  { number = 3, name = "OUT", net = "+9V" },
+]
+
+[[components]]
+designator = "U3"
+part = "MOS 8500 CPU (6510 compatible)"
+kind = "cpu"
+pos_mm = [140.0, 85.0]
+size_mm = [52.0, 15.0]
+pins = [
+  { number = 1,  name = "PHI0",  net = "PHI0" },
+  { number = 6,  name = "VCC",   net = "+5V" },
+  { number = 7,  name = "A0",    net = "A0" },
+  { number = 21, name = "GND",   net = "GND" },
+  { number = 23, name = "A15",   net = "A15" },
+  { number = 37, name = "D0",    net = "D0" },
+  { number = 38, name = "R/W",   net = "RW" },
+  { number = 39, name = "PHI2",  net = "PHI2" },
+  { number = 40, name = "/RES",  net = "RESET" },
+]
+
+[[components]]
+designator = "U8"
+part = "PLA (251715-01 / 906114-01 on this board: verify)"
+kind = "pla"
+pos_mm = [190.0, 110.0]
+size_mm = [36.0, 15.0]
+pins = [
+  { number = 14, name = "GND",     net = "GND" },
+  { number = 15, name = "/CHAROM", net = "CHAROM_CS" },
+  { number = 16, name = "/KERNAL", net = "KERNAL_CS" },
+  { number = 17, name = "/BASIC",  net = "BASIC_CS" },
+  { number = 18, name = "/CASRAM", net = "CASRAM" },
+  { number = 28, name = "VCC",     net = "+5V" },
+]
+
+[[components]]
+designator = "U4"
+part = "251913-01 KERNAL+BASIC ROM"
+kind = "rom_kernal"
+pos_mm = [110.0, 120.0]
+size_mm = [36.0, 15.0]
+pins = [
+  { number = 14, name = "GND", net = "GND" },
+  { number = 20, name = "/CE", net = "KERNAL_CS" },
+  { number = 28, name = "VCC", net = "+5V" },
+]
+
+[[components]]
+designator = "U5"
+part = "901225-01 Character ROM"
+kind = "rom_char"
+pos_mm = [200.0, 75.0]
+size_mm = [32.0, 15.0]
+pins = [
+  { number = 12, name = "GND", net = "GND" },
+  { number = 20, name = "/CS", net = "CHAROM_CS" },
+  { number = 24, name = "VCC", net = "+5V" },
+]
+
+[[components]]
+designator = "U7"
+part = "MOS 8565 VIC-II (PAL, HMOS, 5 V only)"
+kind = "vic"
+pos_mm = [205.0, 40.0]
+size_mm = [52.0, 15.0]
+pins = [
+  { number = 17, name = "PHI0", net = "PHI0" },
+  { number = 20, name = "GND", net = "GND" },
+  { number = 40, name = "VCC", net = "+5V" },
+]
+
+[[components]]
+designator = "U9"
+part = "MOS 8580 SID (9 V VDD)"
+kind = "sid"
+pos_mm = [150.0, 35.0]
+size_mm = [36.0, 15.0]
+pins = [
+  { number = 14, name = "GND", net = "GND" },
+  { number = 25, name = "VCC", net = "+5V" },
+  { number = 28, name = "VDD", net = "+9V" },
+]
+
+[[components]]
+designator = "U1"
+part = "MOS 6526A CIA #1 (keyboard/joystick)"
+kind = "cia"
+pos_mm = [60.0, 135.0]
+size_mm = [52.0, 15.0]
+pins = [
+  { number = 1,  name = "GND", net = "GND" },
+  { number = 20, name = "VCC", net = "+5V" },
+]
+
+[[components]]
+designator = "U2"
+part = "MOS 6526A CIA #2 (serial/user port)"
+kind = "cia"
+pos_mm = [60.0, 30.0]
+size_mm = [52.0, 15.0]
+pins = [
+  { number = 1,  name = "GND", net = "GND" },
+  { number = 20, name = "VCC", net = "+5V" },
+]
+
+# 2x 41464 (64K x 4) DRAM. Pinout not entered yet.
+[[components]]
+designator = "U10"
+part = "41464 DRAM 64Kx4"
+kind = "dram"
+pos_mm = [40.0, 85.0]
+size_mm = [24.0, 9.0]
+[[components]]
+designator = "U11"
+part = "41464 DRAM 64Kx4"
+kind = "dram"
+pos_mm = [70.0, 85.0]
+size_mm = [24.0, 9.0]

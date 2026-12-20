@@ -1,0 +1,14 @@
+id = "001_dead_pla"
+board = "250469"
+title = "Black screen after the summer"
+customer = "It worked fine last year. Now the power LED lights up, but the TV stays black."
+# Ground truth, hidden from the player.
+faults = [ { kind = "dead", component = "U8" } ]
+# Why this case is realistic. Replace "community knowledge" with concrete
+# repair logs/links once collected.
+background = """
+A dead PLA is one of the most commonly reported C64 failures; it typically
+gives a black screen with the power LED on, because the CPU can no longer
+select the KERNAL ROM.
+"""
+sources = ["community knowledge (to be replaced with concrete repair logs)"]
