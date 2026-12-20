@@ -223,7 +223,10 @@ impl RepairBench {
             s.measure_current(d, p).map(f64::from)
         });
         if r.is_some() {
-            self.charge(format!("Current {designator} pin {pin}"), effort::COST_MEASURE);
+            self.charge(
+                format!("Current {designator} pin {pin}"),
+                effort::COST_MEASURE,
+            );
         }
         r.unwrap_or(f64::NAN)
     }
