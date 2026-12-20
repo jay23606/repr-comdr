@@ -19,7 +19,9 @@ var camera: Camera3D
 var cam_yaw := 0.0
 var cam_pitch := -0.9
 var cam_dist := 0.7
-var cam_target := Vector3(0, BOARD_TOP + 0.05, -0.1)
+const CAM_TARGET_HOME := Vector3(0, BOARD_TOP + 0.05, -0.1)
+var cam_target := CAM_TARGET_HOME
+const PAN_KEY_SPEED := 0.6  # fraction of the camera distance per second
 var tv_screen: MeshInstance3D
 var tv_label: Label3D
 var power_led: MeshInstance3D
@@ -31,6 +33,7 @@ var ui := {}
 var _noise_t := 0.0
 var _emu_t := 0.0
 var tv_texture: ImageTexture
+const TV_TEXT_AREA := 0.84  # share of the screen inside the border
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
 
@@ -222,6 +225,7 @@ func _build_ui() -> void:
 	sb.set_content_margin_all(8)
 	bg.add_theme_stylebox_override("panel", sb)
 	layer.add_child(bg)
+	ui.panel = bg
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	bg.add_child(scroll)
@@ -322,7 +326,8 @@ func _build_ui() -> void:
 	# 6. Board documentation
 	ui.board_docs = _section(v, "BOARD DOCUMENTATION")
 
-	var help := _label(layer, "Right drag: orbit   Wheel: zoom   Left click: select part")
+	var help := _label(layer, ("Right drag: orbit   Middle drag / Shift+right drag / WASD: pan   "
+		+ "Wheel: zoom   Home: reset view   Left click: select part"))
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_top = -28
@@ -538,11 +543,35 @@ func _refresh() -> void:
 			m.albedo_color = Color("3e31a2")
 			tv_label.text = "    **** COMMODORE 64 BASIC V2 ****\n\n 64K RAM SYSTEM  38911 BASIC BYTES FREE\n\nREADY.\n█"
 			tv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_fit_tv_label()
 		"garbage":
 			m.albedo_color = Color("3e31a2")
 			tv_label.text = "@#%&*!?▒▓░@#%&\n*!?▒▓░@#%&*!?▒\n▓░@#%&*!?▒▓░@#"
+			_fit_tv_label()
 		"no_signal":
 			m.albedo_color = Color(0.5, 0.5, 0.5)
+
+
+## Scale the TV text so it fills the picture area inside the border, like the
+## C64's 40x25 text window, without spilling over the screen edge.
+func _fit_tv_label() -> void:
+	var font: Font = tv_label.font if tv_label.font else ThemeDB.fallback_font
+	var px := font.get_multiline_string_size(tv_label.text, tv_label.horizontal_alignment,
+		-1, tv_label.font_size)
+	var screen: Vector2 = (tv_screen.mesh as QuadMesh).size * TV_TEXT_AREA
+	tv_label.pixel_size = minf(screen.x / px.x, screen.y / px.y)
+	# Left-aligned text starts at the node; shift it so the block is centred
+	# across and starts at the top of the text window, as on a real C64.
+	var spare_y := screen.y / tv_label.pixel_size - px.y
+	var left := tv_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT
+	tv_label.offset = Vector2(-px.x / 2 if left else 0.0, spare_y / 2)
+
+
+## Size of the label in metres, for tests.
+func tv_label_size() -> Vector2:
+	var font: Font = tv_label.font if tv_label.font else ThemeDB.fallback_font
+	return font.get_multiline_string_size(tv_label.text, tv_label.horizontal_alignment,
+		-1, tv_label.font_size) * tv_label.pixel_size
 
 
 func _refresh_effort() -> void:
@@ -581,6 +610,7 @@ func _update_tv_picture() -> void:
 
 
 func _process(delta: float) -> void:
+	_pan_keys(delta)
 	if bench and bench.screen() == "emulated":
 		# Run the 6510 in real time, at most a few frames per redraw.
 		_emu_t += delta
@@ -604,10 +634,19 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- input ----
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		cam_yaw -= event.relative.x * 0.005
-		cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, -1.45, -0.2)
-		_update_camera()
+	# The left panel lets wheel events through when it has nothing to scroll;
+	# nothing over it may move the camera or pick parts behind it.
+	if event is InputEventMouse and _over_panel(event.position):
+		return
+	if event is InputEventMouseMotion:
+		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
+			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
+		if pan:
+			_pan(Vector2(-event.relative.x, event.relative.y) * cam_dist * 0.0015)
+		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+			cam_yaw -= event.relative.x * 0.005
+			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, -1.45, -0.2)
+			_update_camera()
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
@@ -618,6 +657,42 @@ func _unhandled_input(event: InputEvent) -> void:
 				_update_camera()
 			MOUSE_BUTTON_LEFT:
 				_pick(event.position)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
+		cam_target = CAM_TARGET_HOME
+		_update_camera()
+
+
+func _over_panel(pos: Vector2) -> bool:
+	return ui.has("panel") and ui.panel.visible and ui.panel.get_global_rect().has_point(pos)
+
+
+## Slide the camera over the table: x = to the right, y = away from the viewer
+## (in screen terms), in metres.
+func _pan(d: Vector2) -> void:
+	var right := camera.global_basis.x
+	right.y = 0
+	var fwd := -camera.global_basis.z
+	fwd.y = 0
+	if fwd.length() < 0.01:
+		fwd = -camera.global_basis.y  # looking straight down
+		fwd.y = 0
+	cam_target += right.normalized() * d.x - fwd.normalized() * d.y
+	cam_target.x = clampf(cam_target.x, -0.6, 0.6)
+	cam_target.z = clampf(cam_target.z, -0.6, 0.4)
+	_update_camera()
+
+
+## WASD panning, held keys; ignored while a text field has focus.
+func _pan_keys(delta: float) -> void:
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	var d := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A): d.x -= 1
+	if Input.is_physical_key_pressed(KEY_D): d.x += 1
+	if Input.is_physical_key_pressed(KEY_W): d.y += 1
+	if Input.is_physical_key_pressed(KEY_S): d.y -= 1
+	if d != Vector2.ZERO:
+		_pan(d.normalized() * cam_dist * PAN_KEY_SPEED * delta)
 
 
 func _pick(screen_pos: Vector2) -> void:
