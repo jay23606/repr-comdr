@@ -661,6 +661,16 @@ impl Simulation {
                 };
                 v.insert(out, if open { 0.0 } else { vin });
             }
+            ComponentKind::Switch => {
+                for pole in 1..=4 {
+                    let (Some((_, vin)), Some((out, _))) =
+                        (get(v, &format!("IN{pole}")), get(v, &format!("OUT{pole}")))
+                    else {
+                        continue;
+                    };
+                    v.insert(out, if open { 0.0 } else { vin });
+                }
+            }
             ComponentKind::Regulator => {
                 let (Some((inp, vin)), Some((out, _))) = (get(v, "IN"), get(v, "OUT")) else {
                     return;
@@ -1843,5 +1853,19 @@ mod tests {
         assert!(approx(dc(&s, "U8", 64), 5.05));
         assert_eq!(dc(&s, "U8", 16), 0.0);
         assert!(approx(dc(&s, "C58", 1), 5.05));
+    }
+
+    #[test]
+    fn worn_power_switch_cuts_both_rails() {
+        let s = sim(vec![]);
+        assert!(approx(dc(&s, "SW1", 5), 5.05));
+        assert!(approx(s.measure_ac("SW1", 2).unwrap(), 9.6));
+        let s = sim(vec![Fault::Open {
+            component: "SW1".into(),
+        }]);
+        assert!(approx(dc(&s, "SW1", 4), 5.05));
+        assert_eq!(dc(&s, "SW1", 5), 0.0);
+        assert_eq!(s.measure_ac("F1", 1).unwrap(), 0.0);
+        assert_eq!(s.screen(), Screen::NoSignal);
     }
 }

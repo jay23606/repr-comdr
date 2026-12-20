@@ -7,6 +7,9 @@ use serde::Deserialize;
 pub enum ComponentKind {
     PowerSupply,
     Fuse,
+    /// Power switch, one or more poles: pins IN1/OUT1, IN2/OUT2, ... A fault
+    /// `open` (worn contacts) cuts every pole.
+    Switch,
     /// Three-pin linear regulator: pins named IN, GND, OUT.
     Regulator,
     /// Full-wave bridge: pins AC, +, -. Param `ripple_v`.
