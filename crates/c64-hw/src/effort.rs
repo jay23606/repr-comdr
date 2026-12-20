@@ -53,6 +53,8 @@ pub fn replace_cost(c: &ComponentDef) -> u32 {
         ComponentKind::PowerSupply => 2,
         ComponentKind::Fuse => 5,
         ComponentKind::Regulator => 8,
+        // Two-lead electrolytic: desolder, mind the polarity, solder.
+        ComponentKind::Capacitor => 6,
         // Small discretes (transistor, diode, rectifier) and anything new.
         _ => 8,
     }

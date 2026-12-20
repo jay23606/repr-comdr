@@ -165,6 +165,18 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   hodiny a VIC-II běží, ale /RES CPU (U6 pin 40) je trvale low. Řetězec podle
   schématu Rev B: C43 + RP3 → U23 pin 5/6 → 7406 U22 pin 1/2 (otevřený
   kolektor, pull-up RP6) → /RES. Mrtvý U22 reset naopak uvolní (pull-up).
+- Případ 007: zkratovaný elektrolyt C66 (zásobník nábojové pumpy SID) → hra
+  běží, bez zvuku; F1 i 9V UNREG v pořádku (proud omezí C45), C66, kolektor
+  Q5 i pin 28 SID mají 0 V. Typická závada stárnoucích elektrolytů, ne jedna
+  konkrétní zdokumentovaná oprava.
+- Kondenzátory (druh `capacitor`, piny `+`/`-`, parametry `uf`, `v_rated`):
+  C63 (filtr 9V UNREG), C45 (čerpací) a C66 (zásobník) nábojové pumpy, C43
+  (reset, parametr `pullup_ohms` = RP3). Závady `dried` (zbývá `remaining`
+  kapacity → víc zvlnění), `leaky` (svod `ohms` → odběr I = U/R, pokles
+  I/(n·C)), `short` (síť na 0 V; zkrat C63 spálí F1), `open`. Vyschlý C63
+  srazí 9V UNREG na 2/π špičky, SID to ještě ustojí; s přerušeným C45 už
+  stabilizátor vypadne. Svodový C43 (~1 kΩ) dělí RP3 pod práh 74LS14 → reset
+  drží. Časování RC (délka resetu) zatím nemodelujeme, jen ustálený stav.
 - Přístroje: multimetr DC/AC, logická sonda (low/high/pulsing/floating),
   diagnostická cartridge (běží na emulovaném CPU, obraz na TV).
 - Výměna součástky jen při vypnutém stroji. Přepětí ze zdroje (> 5,7 V) při
@@ -182,8 +194,10 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 ## Další kroky (návrh pořadí)
 
-1. **Dokončit data desky 250469:** kondenzátory jako samostatné součástky
-   (C63, C45, C66 …), motor kazetofonu (Q1/Q2/CR1), TOD hodiny CIA (U23, CR6),
+1. **Dokončit data desky 250469:** ~~elektrolyty C43, C45, C63, C66~~
+   (hotovo; pozice zatím odhad, ověřit na fotce; C66 schéma 330 µF vs.
+   rozpiska 470 µF), další kondenzátory (C58 za vypínačem +5 V, blokovací),
+   motor kazetofonu (Q1/Q2/CR1), TOD hodiny CIA (U23, CR6),
    napájecí piny Super PLA, kompletní pinouty z datasheetů a pasivní součástky
    ze schématu 252312. Hotovo: logické čipy U3, U18, U21, U22, U23 (druh
    `logic`) a obvod resetu; U21 zatím jen z rozpisky dílů, U23 na fotce

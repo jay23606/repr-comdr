@@ -24,6 +24,12 @@ pub enum Fault {
         pin: u8,
         level: PinLevel,
     },
+    /// Electrolytic capacitor that has dried out: only `remaining` (0..1) of
+    /// its rated capacitance is left. Filters ripple worse, times shorter.
+    Dried { component: String, remaining: f32 },
+    /// Electrolytic capacitor that conducts DC: a leakage resistance of
+    /// `ohms` in parallel with the capacitance.
+    Leaky { component: String, ohms: f32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -40,7 +46,9 @@ impl Fault {
             | Fault::Open { component }
             | Fault::Short { component }
             | Fault::Overvoltage { component, .. }
-            | Fault::StuckPin { component, .. } => component,
+            | Fault::StuckPin { component, .. }
+            | Fault::Dried { component, .. }
+            | Fault::Leaky { component, .. } => component,
         }
     }
 }
