@@ -208,5 +208,13 @@ func _initialize() -> void:
 	check(scene.footprint_nodes["U7"].socket.visible, "socket shows on the board")
 	check(scene.ui.remove.text.begins_with("Pull U7"), "next time it is pulled: " + scene.ui.remove.text)
 
+	# Double click on a part glides the camera over it, looking straight down (#38).
+	scene.focus_on("U8")
+	await create_timer(scene.FOCUS_TIME + 0.2).timeout
+	var u8: Vector3 = scene.component_nodes["U8"].global_position
+	check(scene.cam_target.distance_to(u8) < 0.001, "camera centred on U8")
+	check(is_equal_approx(scene.cam_pitch, scene.CAM_PITCH_TOP), "camera looks down on U8")
+	check(scene.cam_dist < 0.4, "camera came close: %.2f m" % scene.cam_dist)
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

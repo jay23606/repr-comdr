@@ -190,7 +190,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   SubViewport), otáčení levým tahem myši, zoom kolečkem; DIP s nožičkami,
   zářezem a tečkou u pinu 1, potisk dílu.
 - 3D stůl: deska, díly jako kvádry s popisky, TV s emulovaným obrazem, LED.
-  Výběr dílu kliknutím. Kamera centruje scénu do části okna, kterou nezakrývá
+  Výběr dílu kliknutím, dvojklik plynule natočí kameru kolmo shora na díl a
+  přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
 - Příznaky v panelu MACHINE barevně: zelená = v pořádku, červená = vada.
   Tichý SID se zobrazí jako „SILENT“, protože u případu 002 (prasklá F1)

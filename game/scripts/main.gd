@@ -22,6 +22,11 @@ var cam_pitch := -0.9
 var cam_dist := 0.7
 const CAM_TARGET_HOME := Vector3(0, BOARD_TOP + 0.05, -0.1)
 var cam_target := CAM_TARGET_HOME
+const CAM_PITCH_TOP := -1.5  # steepest view, just short of straight down
+const CAM_DIST_MIN := 0.12
+const CAM_DIST_MAX := 1.5
+const FOCUS_TIME := 0.35  # seconds for the double-click glide
+var _focus_tween: Tween
 const PAN_KEY_SPEED := 0.6  # fraction of the camera distance per second
 var tv_screen: MeshInstance3D
 var tv_label: Label3D
@@ -982,18 +987,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pan(-event.relative * cam_dist * 0.0015)
 		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			cam_yaw -= event.relative.x * 0.005
-			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, -1.45, -0.2)
+			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, CAM_PITCH_TOP, -0.2)
 			_update_camera()
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
-				cam_dist = maxf(0.15, cam_dist * 0.9)
+				cam_dist = maxf(CAM_DIST_MIN, cam_dist * 0.9)
 				_update_camera()
 			MOUSE_BUTTON_WHEEL_DOWN:
-				cam_dist = minf(1.5, cam_dist * 1.1)
+				cam_dist = minf(CAM_DIST_MAX, cam_dist * 1.1)
 				_update_camera()
 			MOUSE_BUTTON_LEFT:
-				_pick(event.position)
+				var d := _pick(event.position)
+				if event.double_click and d != "":
+					focus_on(d)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		cam_target = CAM_TARGET_HOME
 		_update_camera()
@@ -1035,10 +1042,37 @@ func _physics_process(delta: float) -> void:
 		_pan(d.normalized() * cam_dist * PAN_KEY_SPEED * delta)
 
 
-func _pick(screen_pos: Vector2) -> void:
+## Select the part under the cursor; returns its designator or "".
+func _pick(screen_pos: Vector2) -> String:
 	var from := camera.project_ray_origin(screen_pos)
 	var to := from + camera.project_ray_normal(screen_pos) * 5.0
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(from, to))
 	if hit and hit.collider.has_meta("designator"):
-		_select(hit.collider.get_meta("designator"))
+		var d: String = hit.collider.get_meta("designator")
+		_select(d)
+		return d
+	return ""
+
+
+## Double click (#38): glide the camera so it looks straight down at the part,
+## centred in the free part of the view and filling about 40 % of its height.
+func focus_on(d: String) -> void:
+	if not component_nodes.has(d):
+		return
+	var mi: MeshInstance3D = component_nodes[d]
+	var size: Vector3 = (mi.mesh as BoxMesh).size
+	var goal_target := mi.global_position
+	var view_h := 2.0 * tan(deg_to_rad(camera.fov) * 0.5)  # per metre of distance
+	var goal_dist := clampf(maxf(size.x, size.z) / (view_h * 0.4), CAM_DIST_MIN, CAM_DIST_MAX)
+	var from_target := cam_target
+	var from_pitch := cam_pitch
+	var from_dist := cam_dist
+	if _focus_tween:
+		_focus_tween.kill()
+	_focus_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_focus_tween.tween_method(func(t: float) -> void:
+		cam_target = from_target.lerp(goal_target, t)
+		cam_pitch = lerpf(from_pitch, CAM_PITCH_TOP, t)
+		cam_dist = lerpf(from_dist, goal_dist, t)
+		_update_camera(), 0.0, 1.0, FOCUS_TIME)
