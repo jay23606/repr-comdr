@@ -375,16 +375,48 @@ impl RepairBench {
     /// Plug the diagnostic cartridge in (machine off). "" or the reason.
     #[func]
     fn insert_diag_cart(&mut self) -> GString {
+        self.insert_cart(GString::from("diag"))
+    }
+
+    /// Plug one of our cartridges in (machine off): "diag" (diagnostic) or
+    /// "sid" (SID test). One port: it replaces any cartridge in it.
+    /// "" or the reason.
+    #[func]
+    fn insert_cart(&mut self, kind: GString) -> GString {
+        let cart = match kind.to_string().as_str() {
+            "diag" => Cartridge::diagnostic(),
+            "sid" => Cartridge::sid_test(),
+            k => return GString::from(format!("unknown cartridge {k}").as_str()),
+        };
         let Some(s) = self.sim.as_mut() else {
             return GString::from("no case loaded");
         };
-        match s.insert_cartridge(Cartridge::diagnostic()) {
+        let label = format!("Plug {}", cart.name);
+        match s.insert_cartridge(cart) {
             Ok(()) => {
-                self.charge("Plug diagnostic cartridge", effort::COST_CARTRIDGE);
+                self.charge(&label, effort::COST_CARTRIDGE);
                 GString::new()
             }
             Err(e) => GString::from(e.as_str()),
         }
+    }
+
+    /// Which of our cartridges is plugged in: "diag", "sid" or "".
+    #[func]
+    fn cart_kind(&self) -> GString {
+        let name = self
+            .sim
+            .as_ref()
+            .and_then(|s| s.cartridge())
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
+        GString::from(if name == Cartridge::diagnostic().name {
+            "diag"
+        } else if name == Cartridge::sid_test().name {
+            "sid"
+        } else {
+            ""
+        })
     }
 
     /// Pull the cartridge (machine off). "" or the reason.

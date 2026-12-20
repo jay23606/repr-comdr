@@ -10,6 +10,7 @@ use crate::asm;
 
 pub const KERNAL_SOURCE: &str = include_str!("../rom/kernal.s");
 pub const DIAG_SOURCE: &str = include_str!("../rom/diag.s");
+pub const SIDTEST_SOURCE: &str = include_str!("../rom/sidtest.s");
 pub const FONT: &str = include_str!("../rom/font.s");
 pub const FONT_LOWER: &str = include_str!("../rom/font_lower.s");
 pub const FONT_GFX: &str = include_str!("../rom/font_gfx.s");
@@ -90,6 +91,12 @@ fn chargen() -> Vec<u8> {
 pub fn diag_romh() -> &'static [u8] {
     static ROM: OnceLock<Vec<u8>> = OnceLock::new();
     ROM.get_or_init(|| assemble_builtin("diag.s", DIAG_SOURCE).window(0xE000, 0x2000))
+}
+
+/// Our SID test cartridge ROMH image (8 KB at $E000), assembled once.
+pub fn sidtest_romh() -> &'static [u8] {
+    static ROM: OnceLock<Vec<u8>> = OnceLock::new();
+    ROM.get_or_init(|| assemble_builtin("sidtest.s", SIDTEST_SOURCE).window(0xE000, 0x2000))
 }
 
 #[cfg(test)]

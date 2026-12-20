@@ -117,6 +117,15 @@ KERNAL ani znakovou ROM (VIC-II bere tvary znaků z ROMH na $F000). Postup:
 4. Na konci každého průchodu zvukový test (#30): tóny C, E, G postupně na
    hlasech 1–3 (trojúhelník, pila, pulz), každý ~0,26 s. Technik poslouchá.
 
+**SID test cartridge** (`rom/sidtest.s`, MIT, #32) je testovací program pro
+zvukový čip, protože disketová jednotka je mimo fázi 1: stupnice C dur na
+každém hlase s každým průběhem (12 kroků po ~0,8 s, právě hrající řádek je
+bílý), pak sweep hlasitosti 15→0, a znovu. Na rozdíl od diagnostické cartridge
+věří RAM. V UI je v panelu nástrojů (CARTRIDGES); port je jeden, cartridge se
+navzájem nahrazují. Pro skutečný C64: `cargo run -p c64-hw --bin diagcart --
+--sid sidtest.crt`. Další testovací programy půjdou stejnou cestou (vlastní
+Ultimax cartridge), dokud nebude 1541 nebo načítání PRG.
+
 **Zvuk ze SID** (`src/sid.rs`, vlastní kód pod MIT podle popisu registrů, nic
 z reSID): tři hlasy s 24bitovým akumulátorem, čtyři průběhy (kombinace = AND),
 test bit, šum z 23bitového LFSR, ADSR s časy z datasheetu (lineárně) a hlasitost.

@@ -513,14 +513,13 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 		var box := _section(v, g[0])
 		for t in g[1]:
 			if t[0] == "cart":
-				ui.cart = Button.new()
-				ui.cart.toggle_mode = true
-				ui.cart.text = "Diag cart: out"
-				ui.cart.tooltip_text = ("Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
-					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM and CIAs.\n"
-					+ "Plug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0))
-				ui.cart.toggled.connect(_on_cart)
-				box.add_child(ui.cart)
+				ui.cart = _cart_button(box, "diag", "Diag cart",
+					"Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
+					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM, CIAs\n"
+					+ "and plays a sound test.")
+				ui.sid_cart = _cart_button(box, "sid", "SID test cart",
+					"Our own SID test program: a scale on every voice and waveform,\n"
+					+ "then a volume sweep. Needs working RAM: run the diag cart first.")
 				continue
 			var b := Button.new()
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -788,8 +787,7 @@ func _load_case(id: String, hidden := false) -> void:
 	ui.customer.text = "\"%s\"" % info.get("customer", "")
 	ui.power.set_pressed_no_signal(false)
 	ui.power.text = "Power: OFF"
-	ui.cart.set_pressed_no_signal(false)
-	ui.cart.text = "Diag cart: out"
+	_show_carts()
 	ui.reading.text = "—"
 	readings.clear()
 	ui.history.text = ""
@@ -1028,15 +1026,38 @@ func _on_power(on: bool) -> void:
 	_refresh()
 
 
-func _on_cart(plug: bool) -> void:
-	var err: String = bench.insert_diag_cart() if plug else bench.remove_cart()
+func _cart_button(box: Node, kind: String, label: String, tip: String) -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.tooltip_text = tip + "\nPlug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0)
+	b.toggled.connect(_on_cart.bind(kind))
+	b.set_meta("label", label)
+	box.add_child(b)
+	return b
+
+
+func _on_cart(plug: bool, kind := "diag") -> void:
+	var err: String = bench.insert_cart(kind) if plug else bench.remove_cart()
 	if err != "":
-		ui.cart.set_pressed_no_signal(not plug)
 		ui.log.text = err
 	else:
-		ui.log.text = "Diagnostic cartridge plugged in." if plug else "Cartridge removed."
-	ui.cart.text = "Diag cart: %s" % ("IN" if bench.has_cart() else "out")
+		ui.log.text = ("%s plugged in." % _cart_label(kind)) if plug else "Cartridge removed."
+	_show_carts()
 	_refresh()
+
+
+func _cart_label(kind: String) -> String:
+	return (ui.cart if kind == "diag" else ui.sid_cart).get_meta("label")
+
+
+## One expansion port: the buttons show which cartridge is in.
+func _show_carts() -> void:
+	var inside: String = bench.cart_kind()
+	for pair in [[ui.cart, "diag"], [ui.sid_cart, "sid"]]:
+		var b: Button = pair[0]
+		b.set_pressed_no_signal(inside == pair[1])
+		b.text = "%s: %s" % [b.get_meta("label"), "IN" if inside == pair[1] else "out"]
 
 
 func _on_replace() -> void:

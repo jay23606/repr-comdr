@@ -145,6 +145,16 @@ impl Cartridge {
         }
     }
 
+    /// Our own SID test cartridge (rom/sidtest.s): scales on every voice
+    /// and waveform, then a volume sweep.
+    pub fn sid_test() -> Cartridge {
+        Cartridge {
+            name: "repr-comdr SID test cartridge".into(),
+            ultimax: true,
+            romh: firmware::sidtest_romh().to_vec(),
+        }
+    }
+
     /// The cartridge as a .crt file (the format C64 emulators and the C64
     /// Ultimate load), so the same ROM runs on real hardware.
     pub fn to_crt(&self) -> Vec<u8> {
@@ -903,6 +913,11 @@ impl Machine {
         self.cpu.memory.ram[addr as usize]
     }
 
+    /// Colour RAM nibble at `index` (0-1023), as stored.
+    pub fn color_ram(&self, index: usize) -> u8 {
+        self.cpu.memory.color[index & 0x3FF]
+    }
+
     pub fn vic_reg(&self, reg: u8) -> u8 {
         self.cpu.memory.vic[(reg & 0x3F) as usize]
     }
@@ -1034,6 +1049,22 @@ mod tests {
             dead.take_audio().iter().all(|x| *x == 0.0),
             "dead SID is silent"
         );
+    }
+
+    #[test]
+    fn sid_test_cart_marks_each_step_and_plays() {
+        let mut m = Machine::new(Wiring::healthy(), Some(Cartridge::sid_test()));
+        m.run_frames(10);
+        let text = m.screen_text();
+        assert!(text[0].contains("SID TEST CARTRIDGE"), "{text:#?}");
+        assert!(text[14].contains("VOICE 3  NOISE"), "{text:#?}");
+        // One step is ~0.8 s: after 3 s it plays step 3 (voice 1 noise).
+        m.run_frames(140);
+        let white = |m: &Machine, row: usize| m.color_ram(row * 40 + 1) & 0x0F == 1;
+        let lit: Vec<usize> = (3..=15).filter(|r| white(&m, *r)).collect();
+        assert_eq!(lit.len(), 1, "{lit:?}");
+        let a = m.take_audio();
+        assert!(a.iter().filter(|x| x.abs() > 0.05).count() > 1000);
     }
 
     #[test]
