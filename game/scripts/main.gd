@@ -33,7 +33,6 @@ var ui := {}
 var _noise_t := 0.0
 var _emu_t := 0.0
 var tv_texture: ImageTexture
-const TV_TEXT_AREA := 0.84  # share of the screen inside the border
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
 
@@ -543,35 +542,11 @@ func _refresh() -> void:
 			m.albedo_color = Color("3e31a2")
 			tv_label.text = "    **** COMMODORE 64 BASIC V2 ****\n\n 64K RAM SYSTEM  38911 BASIC BYTES FREE\n\nREADY.\n█"
 			tv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			_fit_tv_label()
 		"garbage":
 			m.albedo_color = Color("3e31a2")
 			tv_label.text = "@#%&*!?▒▓░@#%&\n*!?▒▓░@#%&*!?▒\n▓░@#%&*!?▒▓░@#"
-			_fit_tv_label()
 		"no_signal":
 			m.albedo_color = Color(0.5, 0.5, 0.5)
-
-
-## Scale the TV text so it fills the picture area inside the border, like the
-## C64's 40x25 text window, without spilling over the screen edge.
-func _fit_tv_label() -> void:
-	var font: Font = tv_label.font if tv_label.font else ThemeDB.fallback_font
-	var px := font.get_multiline_string_size(tv_label.text, tv_label.horizontal_alignment,
-		-1, tv_label.font_size)
-	var screen: Vector2 = (tv_screen.mesh as QuadMesh).size * TV_TEXT_AREA
-	tv_label.pixel_size = minf(screen.x / px.x, screen.y / px.y)
-	# Left-aligned text starts at the node; shift it so the block is centred
-	# across and starts at the top of the text window, as on a real C64.
-	var spare_y := screen.y / tv_label.pixel_size - px.y
-	var left := tv_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT
-	tv_label.offset = Vector2(-px.x / 2 if left else 0.0, spare_y / 2)
-
-
-## Size of the label in metres, for tests.
-func tv_label_size() -> Vector2:
-	var font: Font = tv_label.font if tv_label.font else ThemeDB.fallback_font
-	return font.get_multiline_string_size(tv_label.text, tv_label.horizontal_alignment,
-		-1, tv_label.font_size) * tv_label.pixel_size
 
 
 func _refresh_effort() -> void:
@@ -610,7 +585,6 @@ func _update_tv_picture() -> void:
 
 
 func _process(delta: float) -> void:
-	_pan_keys(delta)
 	if bench and bench.screen() == "emulated":
 		# Run the 6510 in real time, at most a few frames per redraw.
 		_emu_t += delta
@@ -683,7 +657,7 @@ func _pan(d: Vector2) -> void:
 
 
 ## WASD panning, held keys; ignored while a text field has focus.
-func _pan_keys(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return
 	var d := Vector2.ZERO

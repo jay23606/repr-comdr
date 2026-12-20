@@ -129,17 +129,5 @@ func _initialize() -> void:
 	scene._unhandled_input(home)
 	check(scene.cam_target == scene.CAM_TARGET_HOME, "Home resets the view")
 
-	# The READY screen text fits on the TV.
-	scene.ui.power.button_pressed = false
-	scene.ui.cart.button_pressed = false
-	scene.bench.load_case("001_dead_pla")
-	scene.bench.replace("U8")
-	scene.bench.set_power(true)
-	scene._refresh()
-	var tv: Vector2 = (scene.tv_screen.mesh as QuadMesh).size
-	var txt: Vector2 = scene.tv_label_size()
-	check(scene.bench.screen() == "ready" and txt.x <= tv.x and txt.y <= tv.y,
-		"boot screen text %.3fx%.3f m fits the TV %.2fx%.2f m" % [txt.x, txt.y, tv.x, tv.y])
-
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
