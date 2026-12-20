@@ -40,6 +40,10 @@ var hand_cam: Camera3D
 var hand_dist := 0.1
 var hand_part := ""
 
+# Random job ("New Repair"): the case id and title stay hidden until fixed.
+var job_hidden := false
+var job_number := 0
+
 # UI
 var ui := {}
 
@@ -297,7 +301,23 @@ func _build_ui() -> void:
 
 	# 1. Job
 	var job := _section(v, "JOB")
+	var new_row := HBoxContainer.new()
+	job.add_child(new_row)
+	ui.difficulty = OptionButton.new()
+	var names: PackedStringArray = RepairBench.difficulty_names()
+	for i in names.size():
+		ui.difficulty.add_item("%d %s" % [i + 1, names[i]], i + 1)
+	ui.difficulty.tooltip_text = "Difficulty of the next random job."
+	ui.difficulty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	new_row.add_child(ui.difficulty)
+	ui.new_repair = Button.new()
+	ui.new_repair.text = "New Repair"
+	ui.new_repair.tooltip_text = ("A random job of the chosen difficulty. You only get the "
+		+ "customer's story; the fault is revealed when the machine is fixed.")
+	ui.new_repair.pressed.connect(_on_new_repair)
+	new_row.add_child(ui.new_repair)
 	ui.case_select = OptionButton.new()
+	ui.case_select.tooltip_text = "Pick a known case (practice)."
 	ui.case_select.item_selected.connect(func(i): _load_case(ui.case_select.get_item_text(i)))
 	job.add_child(ui.case_select)
 	ui.title = _label(job, "", 20)
@@ -650,12 +670,35 @@ func _fill_links(box: Control, links: Array, keep_first := 0) -> void:
 		box.add_child(b)
 
 
-func _load_case(id: String) -> void:
+func _on_new_repair() -> void:
+	var level: int = ui.difficulty.get_selected_id()
+	var pool: PackedStringArray = RepairBench.case_ids_for_difficulty(level)
+	if pool.is_empty():
+		ui.log.text = "No jobs available."
+		return
+	var current: String = bench.case_info().get("id", "")
+	if pool.size() > 1 and pool.has(current):
+		pool.remove_at(pool.find(current))
+	job_number += 1
+	_load_case(pool[randi() % pool.size()], true)
+	var got: int = bench.case_info().get("difficulty", level)
+	if got != level:
+		ui.log.text = "No %s job in the shop right now, you got a %s one." % [
+			ui.difficulty.get_item_text(ui.difficulty.get_item_index(level)),
+			ui.difficulty.get_item_text(ui.difficulty.get_item_index(got))]
+
+
+func _load_case(id: String, hidden := false) -> void:
 	if not bench.load_case(id):
 		push_error("unknown case " + id)
 		return
+	job_hidden = hidden
 	var info: Dictionary = bench.case_info()
-	ui.title.text = info.get("title", "")
+	if hidden:
+		ui.case_select.select(-1)
+		ui.title.text = "Repair job #%d" % job_number
+	else:
+		ui.title.text = info.get("title", "")
 	ui.customer.text = "\"%s\"" % info.get("customer", "")
 	ui.power.set_pressed_no_signal(false)
 	ui.power.text = "Power: OFF"
@@ -919,6 +962,16 @@ func _on_replace() -> void:
 	_after_part_change(selected)
 
 
+func _reveal_job() -> void:
+	var info: Dictionary = bench.case_info()
+	ui.title.text = info.get("title", "")
+	ui.log.text += "\nIt was case %s: \"%s\"." % [info.get("id", ""), info.get("title", "")]
+	for i in ui.case_select.item_count:
+		if ui.case_select.get_item_text(i) == info.get("id", ""):
+			ui.case_select.select(i)
+	job_hidden = false
+
+
 func _on_evaluate() -> void:
 	var was_closed: bool = bench.effort().get("closed", false)
 	var result: String = bench.hand_back()
@@ -928,6 +981,8 @@ func _on_evaluate() -> void:
 			var stars := "★".repeat(e.stars) + "☆".repeat(3 - e.stars)
 			ui.log.text = "Case closed! The customer is happy.\n%s   %d of %d effort points" % [
 				stars, e.spent, e.budget]
+			if job_hidden:
+				_reveal_job()
 			if was_closed:
 				ui.log.text += "\n(Already closed: pick another case.)"
 		"partially_fixed":

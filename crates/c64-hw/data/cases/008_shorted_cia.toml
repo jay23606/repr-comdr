@@ -2,6 +2,7 @@ id = "008_shorted_cia"
 board = "250469"
 title = "Dead, power light barely glows"
 customer = "It just died. The red light is very faint now and the TV shows nothing at all, not even a black screen. The power supply is a new one."
+difficulty = 4
 faults = [ { kind = "short", component = "U1" } ]
 background = """
 CIA #1 (U1) has failed with an internal short from VCC (pin 20) to GND.

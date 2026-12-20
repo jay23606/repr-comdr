@@ -127,6 +127,16 @@ cargo run -p c64-hw --bin diagcart -- diag.bin   # 8 KB pro EPROM
 Případ 003 teď místo „mrtvé“ U11 modeluje zaseknutý D7 (pin 17), jak ho popisuje
 zdrojový opravářský deník (Dead Test ukázal na datový bit 7).
 
+## Zakázky a obtížnost
+
+Každý případ (`data/cases/*.toml`) má povinné pole `difficulty` 1–5
+(Apprentice, Technician, Repairer, Expert, Wizard; `case::DIFFICULTY_NAMES`).
+Tlačítko „New Repair“ v sekci JOB vybere náhodný případ zvolené obtížnosti
+(`case::ids_for_difficulty`: přesně ta úroveň, jinak nejbližší nižší, jinak
+vyšší, která nějaké případy má). Název a id případu jsou skryté, hráč vidí jen
+popis od zákazníka; po opravě se případ odhalí. Rozbalovací seznam případů
+zůstává pro trénink. Zařazení stávajících případů do úrovní je zatím odhad.
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,

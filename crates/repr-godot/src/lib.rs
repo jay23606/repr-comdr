@@ -65,6 +65,26 @@ impl RepairBench {
             .collect()
     }
 
+    /// Names of the difficulty levels; index 0 = level 1.
+    #[func]
+    fn difficulty_names() -> PackedStringArray {
+        c64_hw::case::DIFFICULTY_NAMES
+            .iter()
+            .map(|n| GString::from(*n))
+            .collect()
+    }
+
+    /// Case ids a random job at `level` (1-based) draws from: that level,
+    /// else the nearest level below, else above, that has cases.
+    #[func]
+    fn case_ids_for_difficulty(level: i64) -> PackedStringArray {
+        let level = u8::try_from(level.clamp(0, 255)).unwrap_or(0);
+        c64_hw::case::ids_for_difficulty(&builtin::cases(), level)
+            .iter()
+            .map(|id| GString::from(id.as_str()))
+            .collect()
+    }
+
     /// Load a case onto the bench (machine powered off). Returns false if unknown.
     #[func]
     fn load_case(&mut self, id: GString) -> bool {
@@ -87,6 +107,7 @@ impl RepairBench {
             d.set("id", c.id.as_str());
             d.set("title", c.title.as_str());
             d.set("customer", c.customer.as_str());
+            d.set("difficulty", i64::from(c.difficulty));
         }
         d
     }

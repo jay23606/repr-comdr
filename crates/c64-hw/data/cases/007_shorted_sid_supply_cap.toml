@@ -2,6 +2,7 @@ id = "007_shorted_sid_supply_cap"
 board = "250469"
 title = "Games run, not a sound"
 customer = "Everything loads and runs fine, but there is no sound at all any more. It went quiet one evening, there was a faint smell."
+difficulty = 3
 faults = [ { kind = "short", component = "C66" } ]
 background = """
 The SID's +9 V (pin 28) comes from a regulator on the board: the charge
