@@ -912,7 +912,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
 			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
 		if pan:
-			_pan(Vector2(-event.relative.x, event.relative.y) * cam_dist * 0.0015)
+			_pan(-event.relative * cam_dist * 0.0015)
 		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 			cam_yaw -= event.relative.x * 0.005
 			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, -1.45, -0.2)
