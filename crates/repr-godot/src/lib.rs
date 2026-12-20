@@ -230,6 +230,23 @@ impl RepairBench {
         }
     }
 
+    /// Diode test between a pin and GND with the power off, both ways:
+    /// [red on the pin, red on GND] in volts. INF is "OL"; NAN if the pin
+    /// is not modelled or the board is powered.
+    #[func]
+    fn measure_diode(&mut self, designator: GString, pin: i64) -> PackedFloat64Array {
+        let r = self.with_pin(&designator, pin, |s, d, p| s.measure_diode_to_gnd(d, p));
+        if r.is_some() {
+            self.charge(format!("Diode {designator} pin {pin}"), effort::COST_MEASURE);
+        }
+        let volts = |v: Option<f32>| v.map_or(f64::INFINITY, f64::from);
+        let (a, b) = match r {
+            Some((fwd, rev)) => (volts(fwd), volts(rev)),
+            None => (f64::NAN, f64::NAN),
+        };
+        PackedFloat64Array::from(&[a, b][..])
+    }
+
     /// "low" | "high" | "pulsing" | "floating", or "" if not modelled.
     #[func]
     fn probe_logic(&mut self, designator: GString, pin: i64) -> GString {

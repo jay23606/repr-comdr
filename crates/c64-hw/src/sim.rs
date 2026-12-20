@@ -19,7 +19,7 @@ use std::collections::{BTreeSet, HashMap};
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
 use crate::fault::{Fault, PinLevel};
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
-use crate::network::{Element, Network};
+use crate::network::{self, Element, Junction, Network};
 
 /// What a logic probe shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1047,7 +1047,8 @@ impl Simulation {
             // VIC-II refreshes and fetches DRAM even when the CPU is dead.
             "RAS" | "CAS" if self.vic_running() => LogicLevel::Pulsing,
             "RAS" | "CAS" => LogicLevel::High,
-            "AUDIO" => {
+            // R9 passes the SID output on to Q3's base.
+            "AUDIO" | "Q3_BASE" => {
                 if self.sid_sound() {
                     LogicLevel::Pulsing
                 } else {
@@ -1058,8 +1059,19 @@ impl Simulation {
             "PHI2" if self.cpu_running() => LogicLevel::Pulsing,
             "PHI0" | "PHI2" => LogicLevel::Low,
             "RESET" | "EXTRES" => self.reset_level(),
-            "CASS_MOTOR_CTL" if self.cpu_port_high(&self.voltages()) => LogicLevel::High,
-            "CASS_MOTOR_CTL" => LogicLevel::Floating,
+            "CASS_MOTOR_CTL" | "Q2_BASE" if self.cpu_port_high(&self.voltages()) => {
+                LogicLevel::High
+            }
+            "CASS_MOTOR_CTL" | "Q2_BASE" => LogicLevel::Floating,
+            // Pulled up by RP5 (and set high by the KERNAL); power LED via R5.
+            "LORAM" | "HIRAM" | "CHAREN" | "LED_A"
+                if self.rail("+5V") >= 5.0 * SUPPLY_TOLERANCE =>
+            {
+                LogicLevel::High
+            }
+            "LORAM" | "HIRAM" | "CHAREN" | "LED_A" => LogicLevel::Low,
+            // Nothing plugged into the audio input: R14 holds it at GND.
+            "AUD_IN" => LogicLevel::Low,
             // 50/60 Hz from the 9 V AC line, clamped by CR6.
             "TOD_IN" if self.rail("TOD_IN") > LS14_VT_PLUS => LogicLevel::Pulsing,
             "TOD_IN" => LogicLevel::Low,
@@ -1186,6 +1198,12 @@ impl Simulation {
                 ComponentKind::Resistor if !open => {
                     add("1", "2", if short { 0.0 } else { c.param("ohms", 0.0) })
                 }
+                ComponentKind::ResistorNetwork if !open => {
+                    let ohms = if short { 0.0 } else { c.param("ohms", 0.0) };
+                    for p in c.pins.iter().filter(|p| p.name != "C") {
+                        add("C", &p.name, ohms);
+                    }
+                }
                 ComponentKind::Fuse if !open => add("IN", "OUT", c.param("ohms", FUSE_OHMS)),
                 ComponentKind::Switch if !open => {
                     for pole in 1..=4 {
@@ -1215,6 +1233,98 @@ impl Simulation {
             }
         }
         out
+    }
+
+    /// Semiconductor junctions the diode range of a multimeter can open.
+    /// Chips are left out (their input protection diodes are not modelled
+    /// yet); failed-short parts are already low resistances, open parts
+    /// have no junction.
+    pub fn junctions(&self) -> Vec<Junction> {
+        let mut out = Vec::new();
+        for c in &self.board.components {
+            if c.off_board
+                || self.is_removed(&c.designator)
+                || self.is_open(&c.designator)
+                || self.is_short(&c.designator)
+            {
+                continue;
+            }
+            let mut add = |a: &str, k: &str, vf: f32| {
+                let (Some(pa), Some(pk)) = (c.pin_named(a), c.pin_named(k)) else {
+                    return;
+                };
+                out.push(Junction {
+                    anode: pa.net.clone(),
+                    cathode: pk.net.clone(),
+                    vf,
+                    part: c.designator.clone(),
+                });
+            };
+            match c.kind {
+                ComponentKind::Zener => {
+                    add("A", "K", SIGNAL_DIODE_VF);
+                    // Zener voltages within the meter's range read backwards.
+                    add("K", "A", c.param("vz", f32::MAX));
+                }
+                ComponentKind::Npn => {
+                    add("B", "E", c.param("vbe", 0.65));
+                    add("B", "C", c.param("vbe", 0.65) - 0.02);
+                }
+                ComponentKind::BridgeRectifier => {
+                    add("AC", "+", RECTIFIER_VF);
+                    add("-", "AC", RECTIFIER_VF);
+                }
+                // CR4 from the 9 V base into the pump node, CR3 on to C66.
+                ComponentKind::ChargePump => {
+                    add("BASE", "PUMP", RECTIFIER_VF);
+                    add("PUMP", "OUT", RECTIFIER_VF);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Diode test between two pins (red, black) with the power off, in
+    /// volts. `Ok(None)` is "OL".
+    pub fn measure_diode(
+        &self,
+        red: (&str, u8),
+        black: (&str, u8),
+    ) -> Result<Option<f32>, MeasureError> {
+        let a = self.resolve_pin(red.0, red.1)?.to_string();
+        let b = self.resolve_pin(black.0, black.1)?.to_string();
+        self.diode_between(&a, &b)
+    }
+
+    /// Diode test between a pin and GND, both ways:
+    /// (red on the pin, red on GND).
+    pub fn measure_diode_to_gnd(
+        &self,
+        designator: &str,
+        pin: u8,
+    ) -> Result<(Option<f32>, Option<f32>), MeasureError> {
+        let net = self.resolve_pin(designator, pin)?.to_string();
+        let Some(gnd) = self.board.nets.iter().find(|n| n.kind == NetKind::Gnd) else {
+            return Ok((None, None));
+        };
+        let gnd = gnd.name.clone();
+        Ok((
+            self.diode_between(&net, &gnd)?,
+            self.diode_between(&gnd, &net)?,
+        ))
+    }
+
+    fn diode_between(&self, red: &str, black: &str) -> Result<Option<f32>, MeasureError> {
+        if self.powered {
+            return Err(MeasureError::Powered);
+        }
+        Ok(network::diode_reading(
+            &self.resistive_elements(),
+            &self.junctions(),
+            red,
+            black,
+        ))
     }
 
     /// Ohmmeter between two pins. `Ok(None)` is an open circuit ("OL").
@@ -1252,6 +1362,10 @@ impl Simulation {
 const FUSE_OHMS: f32 = 0.1;
 /// Closed switch contact.
 const CONTACT_OHMS: f32 = 0.05;
+/// Forward drop of a small-signal silicon junction at the 1 mA diode test.
+const SIGNAL_DIODE_VF: f32 = 0.62;
+/// Forward drop of a rectifier diode (1N4001, bridge) at 1 mA.
+const RECTIFIER_VF: f32 = 0.52;
 /// A part that has failed short.
 const SHORT_OHMS: f32 = 0.3;
 
@@ -1311,6 +1425,48 @@ mod tests {
         // Through R100 the zener node sees the short as 1.8 k.
         let r = s.measure_ohms_to_gnd("CR7", 2).unwrap().unwrap();
         assert!((r - 1800.0).abs() < 2.0, "{r}");
+    }
+
+    #[test]
+    fn ohmmeter_sees_the_schematic_resistors() {
+        let s = off(vec![]);
+        let near = |r: Option<f32>, want: f32| r.is_some_and(|r| (r - want).abs() < want * 1e-3);
+        assert!(near(s.measure_ohms_to_gnd("Q3", 1).unwrap(), 1000.0)); // R12
+        assert!(near(s.measure_ohms_to_gnd("R14", 1).unwrap(), 100e3));
+        assert!(near(s.measure_ohms(("Q1", 2), ("Q1", 3)).unwrap(), 470.0)); // R1
+        assert!(near(s.measure_ohms(("U6", 24), ("Q2", 3)).unwrap(), 1000.0)); // R3
+        assert!(near(s.measure_ohms(("U9", 27), ("Q3", 3)).unwrap(), 10e3)); // R9
+        assert!(near(s.measure_ohms(("CR6", 2), ("F1", 2)).unwrap(), 560.0)); // R16
+        // Two RP5 pull-ups in series between LORAM and HIRAM.
+        assert!(near(s.measure_ohms(("U6", 29), ("U6", 28)).unwrap(), 6600.0));
+        assert!(near(s.measure_ohms(("C43", 1), ("U6", 6)).unwrap(), 3300.0)); // RP3
+    }
+
+    #[test]
+    fn diode_test_reads_junctions() {
+        let s = off(vec![]);
+        // Q2 base-emitter: red on the base reads one junction, reversed OL.
+        let (fwd, rev) = s.measure_diode_to_gnd("Q2", 3).unwrap();
+        assert!(fwd.is_some_and(|v| (0.5..0.75).contains(&v)), "{fwd:?}");
+        assert_eq!(rev, None);
+        // Bridge CR2: GND -> AC -> + is two rectifier diodes (~1.0 V).
+        let (fwd, rev) = s.measure_diode_to_gnd("CR2", 2).unwrap();
+        assert_eq!(fwd, None);
+        assert!(rev.is_some_and(|v| (0.9..1.2).contains(&v)), "{rev:?}");
+        // Base to collector of Q5 (red on base) is a junction too.
+        let v = s.measure_diode(("Q5", 3), ("Q5", 2)).unwrap();
+        assert!(v.is_some_and(|v| v < 0.75), "{v:?}");
+        // A shorted Q2 reads ~0 from collector to GND.
+        let s = off(vec![Fault::Short {
+            component: "Q2".into(),
+        }]);
+        let (fwd, _) = s.measure_diode_to_gnd("Q2", 2).unwrap();
+        assert!(fwd.is_some_and(|v| v < 0.01), "{fwd:?}");
+        // Open Q2: the base junction is gone.
+        let s = off(vec![Fault::Open {
+            component: "Q2".into(),
+        }]);
+        assert_eq!(s.measure_diode_to_gnd("Q2", 3).unwrap(), (None, None));
     }
 
     #[test]

@@ -300,7 +300,7 @@ params = { vbe = 0.6, vce_sat = 0.2 }
 pins = [
   { number = 1, name = "E", net = "AUD_OUT", src = "sch" },
   { number = 2, name = "C", net = "+9V",     src = "sch" },
-  { number = 3, name = "B", net = "AUDIO",   src = "sch" },
+  { number = 3, name = "B", net = "Q3_BASE", src = "sch" },
 ]
 
 [[components]]
@@ -333,6 +333,9 @@ pins = [
   { number = 23, name = "A15",   net = "A15",   src = "gs" },
   # Processor port bit 5 = cassette motor control (sch: P5 pin 24 -> R3 1 k -> Q2).
   { number = 24, name = "P5",    net = "CASS_MOTOR_CTL", src = "sch" },
+  { number = 27, name = "P2",    net = "CHAREN", src = "sch" },
+  { number = 28, name = "P1",    net = "HIRAM",  src = "sch" },
+  { number = 29, name = "P0",    net = "LORAM",  src = "sch" },
   { number = 30, name = "D7", net = "D7", src = "ds6510" },
   { number = 31, name = "D6", net = "D6", src = "ds6510" },
   { number = 32, name = "D5", net = "D5", src = "ds6510" },
@@ -757,7 +760,7 @@ params = { vbe = 0.6, vce_sat = 0.2 }
 pins = [
   { number = 1, name = "E", net = "GND",            src = "sch" },
   { number = 2, name = "C", net = "MOTOR_BASE",     src = "sch" },
-  { number = 3, name = "B", net = "CASS_MOTOR_CTL", src = "sch" },
+  { number = 3, name = "B", net = "Q2_BASE",        src = "sch" },
 ]
 
 # --- CIA time-of-day clock (sch) ---------------------------------------------
@@ -919,4 +922,169 @@ params = { uf = 47.0, v_rated = 16.0 }
 pins = [
   { number = 1, name = "+", net = "+5V", src = "sch" },
   { number = 2, name = "-", net = "GND", src = "sch" },
+]
+
+# --- Resistors (sch Rev B, values cross-checked with the sm parts list) -------
+# Only resistors whose both ends sit on nets the model already has (or on a
+# new, clearly readable net) are listed. Not yet modelled:
+# - R2 20 ohm 5 W: France version only (sch note 7), not fitted here.
+# - R8 1 k: removed on 8580 boards (sch note 8).
+# - R101 100 ohm: series resistor in /CASRAM (U8 pin 22 -> DRAM /CAS); the
+#   logic wiring uses the CASRAM net on both ends, so it needs a logic-
+#   transparent series resistor first.
+# - R17 10 k, R19 10 ohm and most pins of the packs RP3, RP4, RP6: their nets
+#   (reset/expansion, power input, serial bus, user port) are not modelled.
+# Positions: placeholders next to the related parts (not located on the photo).
+[[nets]]
+name = "Q2_BASE"
+kind = "logic"
+[[nets]]
+name = "Q3_BASE"
+kind = "logic"
+[[nets]]
+name = "LED_A"
+kind = "logic"
+[[nets]]
+name = "AUD_IN"
+kind = "logic"
+[[nets]]
+name = "LORAM"
+kind = "logic"
+[[nets]]
+name = "HIRAM"
+kind = "logic"
+[[nets]]
+name = "CHAREN"
+kind = "logic"
+
+[[components]]
+designator = "R1"
+part = "Resistor 470 ohm 1/2 W, cassette motor regulator bias (Q1 base, CR1)"
+kind = "resistor"
+pos_mm = [47.0, 33.0]
+size_mm = [9.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 470.0 }
+pins = [
+  { number = 1, name = "1", net = "VUNREG",     src = "sch" },
+  { number = 2, name = "2", net = "MOTOR_BASE", src = "sch" },
+]
+
+[[components]]
+designator = "R3"
+part = "Resistor 1 k, CPU P5 to cassette motor switch Q2"
+kind = "resistor"
+pos_mm = [57.0, 60.0]
+size_mm = [6.5, 2.5]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 1000.0 }
+pins = [
+  { number = 1, name = "1", net = "CASS_MOTOR_CTL", src = "sch" },
+  { number = 2, name = "2", net = "Q2_BASE",        src = "sch" },
+]
+
+[[components]]
+designator = "R5"
+part = "Resistor 390 ohm, power LED series resistor (+5V to LED connector CN10)"
+kind = "resistor"
+pos_mm = [12.0, 8.0]
+size_mm = [6.5, 2.5]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 390.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V",   src = "sch" },
+  { number = 2, name = "2", net = "LED_A", src = "sch" },
+]
+
+[[components]]
+designator = "R9"
+part = "Resistor 10 k, SID AUDIO OUT to audio buffer Q3 base"
+kind = "resistor"
+pos_mm = [208.0, 62.0]
+size_mm = [6.5, 2.5]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 10000.0 }
+pins = [
+  { number = 1, name = "1", net = "AUDIO",   src = "sch" },
+  { number = 2, name = "2", net = "Q3_BASE", src = "sch" },
+]
+
+[[components]]
+designator = "R12"
+part = "Resistor 1 k, audio buffer Q3 emitter resistor"
+kind = "resistor"
+pos_mm = [217.0, 55.0]
+size_mm = [6.5, 2.5]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 1000.0 }
+# The model joins Q3's emitter and the A/V audio pin (C77 in between).
+pins = [
+  { number = 1, name = "1", net = "AUD_OUT", src = "sch" },
+  { number = 2, name = "2", net = "GND",     src = "sch" },
+]
+
+[[components]]
+designator = "R14"
+part = "Resistor 100 k, audio input (A/V pin 5) to GND, SID EXT IN via C79"
+kind = "resistor"
+pos_mm = [226.0, 62.0]
+size_mm = [6.5, 2.5]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 100000.0 }
+pins = [
+  { number = 1, name = "1", net = "AUD_IN", src = "sch" },
+  { number = 2, name = "2", net = "GND",    src = "sch" },
+]
+
+[[components]]
+designator = "R16"
+part = "Resistor 560 ohm, 9 V AC to the TOD clock clamp CR6"
+kind = "resistor"
+pos_mm = [26.0, 57.0]
+size_mm = [6.5, 2.5]
+verified = true
+# Value on the sch (no designator printed there); R16 = 560 ohm in the sm.
+sources = ["sm", "sch"]
+params = { ohms = 560.0 }
+pins = [
+  { number = 1, name = "1", net = "9VAC",   src = "sch" },
+  { number = 2, name = "2", net = "TOD_IN", src = "sch" },
+]
+
+[[components]]
+designator = "RP5"
+part = "Resistor pack 3.3 k (8-pin SIP), pull-ups LORAM/HIRAM/CHAREN"
+kind = "resistor_network"
+pos_mm = [100.0, 30.0]
+size_mm = [20.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 3300.0 }
+# Pins 2, 3, 5 and 8 (cassette sense, cartridge lines) are not modelled yet.
+pins = [
+  { number = 1, name = "C", net = "+5V",    src = "sch" },
+  { number = 4, name = "4", net = "LORAM",  src = "sch" },
+  { number = 6, name = "6", net = "HIRAM",  src = "sch" },
+  { number = 7, name = "7", net = "CHAREN", src = "sch" },
+]
+
+[[components]]
+designator = "RP3"
+part = "Resistor pack 3.3 k (8-pin SIP), pull-ups (reset timer C43, ...)"
+kind = "resistor_network"
+pos_mm = [52.0, 42.0]
+size_mm = [20.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 3300.0 }
+# Only the reset timer pull-up (pin 3, charges C43) is modelled so far.
+pins = [
+  { number = 1, name = "C", net = "+5V",      src = "sch" },
+  { number = 3, name = "3", net = "RESET_RC", src = "sch" },
 ]
