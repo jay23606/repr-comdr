@@ -1093,7 +1093,7 @@ impl Simulation {
                 }
             }
             // PLA outputs (active-low chip selects).
-            "KERNAL_CS" | "BASIC_CS" | "CASRAM" | "IO" | "CIA1_CS" => {
+            "KERNAL_CS" | "BASIC_CS" | "CASRAM" | "CASRAM_D" | "IO" | "CIA1_CS" => {
                 driven_by_pla(self.cpu_running())
             }
             "CHAROM_CS" => driven_by_pla(self.vic_running()),
@@ -1236,11 +1236,18 @@ impl Simulation {
     }
 
     /// Semiconductor junctions the diode range of a multimeter can open.
-    /// Chips are left out (their input protection diodes are not modelled
-    /// yet); failed-short parts are already low resistances, open parts
-    /// have no junction.
+    /// Every signal pin of a chip has a junction from GND (substrate /
+    /// input protection diode): red probe on GND, black on the pin reads
+    /// ~0.5 V, the classic "diode mode" check of chip pins. Failed-short
+    /// parts are already low resistances, open parts have no junction.
     pub fn junctions(&self) -> Vec<Junction> {
         let mut out = Vec::new();
+        let gnd = self
+            .board
+            .nets
+            .iter()
+            .find(|n| n.kind == NetKind::Gnd)
+            .map(|n| n.name.clone());
         for c in &self.board.components {
             if c.off_board
                 || self.is_removed(&c.designator)
@@ -1278,6 +1285,23 @@ impl Simulation {
                 ComponentKind::ChargePump => {
                     add("BASE", "PUMP", RECTIFIER_VF);
                     add("PUMP", "OUT", RECTIFIER_VF);
+                }
+                k if is_chip(k) => {
+                    let Some(gnd) = &gnd else { continue };
+                    for p in &c.pins {
+                        let signal = self
+                            .board
+                            .net(&p.net)
+                            .is_none_or(|n| n.kind == NetKind::Logic);
+                        if signal {
+                            out.push(Junction {
+                                anode: gnd.clone(),
+                                cathode: p.net.clone(),
+                                vf: CHIP_PIN_VF,
+                                part: c.designator.clone(),
+                            });
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -1364,6 +1388,18 @@ const FUSE_OHMS: f32 = 0.1;
 const CONTACT_OHMS: f32 = 0.05;
 /// Forward drop of a small-signal silicon junction at the 1 mA diode test.
 const SIGNAL_DIODE_VF: f32 = 0.62;
+/// Substrate / input protection diode of a chip pin at 1 mA.
+const CHIP_PIN_VF: f32 = 0.55;
+
+/// Integrated circuits (as opposed to discrete parts).
+fn is_chip(kind: ComponentKind) -> bool {
+    use ComponentKind::*;
+    matches!(
+        kind,
+        Cpu | Pla | Oscillator | RomBasic | RomKernal | RomChar | Vic | Sid | Cia | Dram | Logic
+    )
+}
+
 /// Forward drop of a rectifier diode (1N4001, bridge) at 1 mA.
 const RECTIFIER_VF: f32 = 0.52;
 /// A part that has failed short.
@@ -1443,6 +1479,15 @@ mod tests {
             6600.0
         ));
         assert!(near(s.measure_ohms(("C43", 1), ("U6", 6)).unwrap(), 3300.0)); // RP3
+        assert!(near(
+            s.measure_ohms(("U8", 22), ("U10", 16)).unwrap(),
+            100.0
+        )); // R101
+        assert!(near(s.measure_ohms(("U6", 23), ("U6", 6)).unwrap(), 3300.0)); // RP4 A15
+        assert!(near(
+            s.measure_ohms(("U22", 2), ("U22", 14)).unwrap(),
+            1000.0
+        )); // RP6
     }
 
     #[test]
@@ -1451,7 +1496,12 @@ mod tests {
         // Q2 base-emitter: red on the base reads one junction, reversed OL.
         let (fwd, rev) = s.measure_diode_to_gnd("Q2", 3).unwrap();
         assert!(fwd.is_some_and(|v| (0.5..0.75).contains(&v)), "{fwd:?}");
-        assert_eq!(rev, None);
+        // Reversed: the CPU's P5 protection diode plus R3 1 k (1 V).
+        assert!(rev.is_some_and(|v| (1.5..1.6).contains(&v)), "{rev:?}");
+        // A chip data pin: ~0.55 V with red on GND, OL the other way.
+        let (fwd, rev) = s.measure_diode_to_gnd("U6", 30).unwrap();
+        assert_eq!(fwd, None);
+        assert!(rev.is_some_and(|v| (0.5..0.6).contains(&v)), "{rev:?}");
         // Bridge CR2: GND -> AC -> + is two rectifier diodes (~1.0 V).
         let (fwd, rev) = s.measure_diode_to_gnd("CR2", 2).unwrap();
         assert_eq!(fwd, None);
@@ -1469,7 +1519,7 @@ mod tests {
         let s = off(vec![Fault::Open {
             component: "Q2".into(),
         }]);
-        assert_eq!(s.measure_diode_to_gnd("Q2", 3).unwrap(), (None, None));
+        assert_eq!(s.measure_diode_to_gnd("Q2", 3).unwrap().0, None);
     }
 
     #[test]

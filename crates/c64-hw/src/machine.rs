@@ -217,7 +217,8 @@ fn sig_for_net(net: &str) -> Option<u8> {
     }
     Some(match net {
         "RW" => Sig::Rw,
-        "CASRAM" => Sig::Casram,
+        // DRAM side of the series resistor R101: the same signal.
+        "CASRAM" | "CASRAM_D" => Sig::Casram,
         "KERNAL_CS" => Sig::Kernal,
         "BASIC_CS" => Sig::Basic,
         "CHAROM_CS" => Sig::Charom,

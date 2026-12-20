@@ -509,7 +509,7 @@ pins = [
   { number = 5,  name = "/RAS", net = "RAS", src = "gs" },
   { number = 9,  name = "VCC",  net = "+5V", src = "sch" },
   { number = 15, name = "DQ3",  net = "D2",  src = "sch" },
-  { number = 16, name = "/CAS", net = "CASRAM", src = "sch" },
+  { number = 16, name = "/CAS", net = "CASRAM_D", src = "sch" },
   { number = 17, name = "DQ4",  net = "D3",  src = "sch" },
   { number = 18, name = "VSS",  net = "GND", src = "sch" },
 ]
@@ -528,7 +528,7 @@ pins = [
   { number = 5,  name = "/RAS", net = "RAS", src = "gs" },
   { number = 9,  name = "VCC",  net = "+5V", src = "sch" },
   { number = 15, name = "DQ3",  net = "D6",  src = "sch" },
-  { number = 16, name = "/CAS", net = "CASRAM", src = "sch" },
+  { number = 16, name = "/CAS", net = "CASRAM_D", src = "sch" },
   { number = 17, name = "DQ4",  net = "D7",  src = "sch" },
   { number = 18, name = "VSS",  net = "GND", src = "sch" },
 ]
@@ -929,11 +929,11 @@ pins = [
 # new, clearly readable net) are listed. Not yet modelled:
 # - R2 20 ohm 5 W: France version only (sch note 7), not fitted here.
 # - R8 1 k: removed on 8580 boards (sch note 8).
-# - R101 100 ohm: series resistor in /CASRAM (U8 pin 22 -> DRAM /CAS); the
-#   logic wiring uses the CASRAM net on both ends, so it needs a logic-
-#   transparent series resistor first.
-# - R17 10 k, R19 10 ohm and most pins of the packs RP3, RP4, RP6: their nets
-#   (reset/expansion, power input, serial bus, user port) are not modelled.
+# - R17 10 k (+5V, 4.7 uF to GND, near U22/U23) and R19 10 ohm (across the
+#   +5 V pole of SW1, next to C58): the scan does not show clearly where
+#   their other ends go.
+# - RP3 pins other than 3 (serial bus, user port, CIA), RP4 pins 2, 6, 8
+#   (cartridge lines), RP5 pins 2, 3, 5, 8: nets not modelled yet.
 # Positions: placeholders next to the related parts (not located on the photo).
 [[nets]]
 name = "Q2_BASE"
@@ -1087,4 +1087,55 @@ params = { ohms = 3300.0 }
 pins = [
   { number = 1, name = "C", net = "+5V",      src = "sch" },
   { number = 3, name = "3", net = "RESET_RC", src = "sch" },
+]
+
+[[nets]]
+name = "CASRAM_D"
+kind = "logic"
+
+[[components]]
+designator = "R101"
+part = "Resistor 100 ohm, series in /CASRAM (U8 pin 22 to DRAM /CAS)"
+kind = "resistor"
+pos_mm = [95.0, 90.0]
+size_mm = [6.5, 2.5]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 100.0 }
+# Logic sees CASRAM and CASRAM_D as one signal (machine.rs, sim.rs).
+pins = [
+  { number = 1, name = "1", net = "CASRAM",   src = "sch" },
+  { number = 2, name = "2", net = "CASRAM_D", src = "sch" },
+]
+
+[[components]]
+designator = "RP4"
+part = "Resistor pack 3.3 k (9-pin SIP), pull-ups A12-A15 (...)"
+kind = "resistor_network"
+pos_mm = [100.0, 36.0]
+size_mm = [23.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 3300.0 }
+pins = [
+  { number = 1, name = "C", net = "+5V", src = "sch" },
+  { number = 3, name = "3", net = "A15", src = "sch" },
+  { number = 4, name = "4", net = "A14", src = "sch" },
+  { number = 5, name = "5", net = "A13", src = "sch" },
+  { number = 7, name = "7", net = "A12", src = "sch" },
+]
+
+[[components]]
+designator = "RP6"
+part = "Resistor pack 1 k (6-pin SIP), pull-ups of the open-collector reset drivers U22"
+kind = "resistor_network"
+pos_mm = [36.0, 52.0]
+size_mm = [15.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { ohms = 1000.0 }
+pins = [
+  { number = 1, name = "C", net = "+5V",    src = "sch" },
+  { number = 2, name = "2", net = "EXTRES", src = "sch" },
+  { number = 3, name = "3", net = "RESET",  src = "sch" },
 ]
