@@ -1,0 +1,1065 @@
+//! The running machine: a real 6510 (the `mos6502` core) on a C64 bus whose
+//! chips follow the board's state.
+//!
+//! The simulation decides at power-up which chips are alive (powered, not
+//! dead) and which pins are stuck; that is the [`Wiring`]. The bus then
+//! routes every CPU access through the PLA decode to the chip that answers.
+//! A dead chip does not drive the data bus, so the CPU reads what is left on
+//! it (open bus); a stuck data pin forces its bit. Symptoms are therefore not
+//! scripted: a program (like the diagnostic cartridge) sees exactly the
+//! hardware it runs on, and the logic probe sees the resulting bus activity.
+//!
+//! Simplifications (documented in docs/architecture.md): instruction-level
+//! timing (the core counts cycles per instruction, the bus is sampled per
+//! access, not per half-cycle), the VIC-II renders text mode only and does
+//! not steal cycles, CIA timers A/B and registers without interrupts, SID
+//! registers without sound, open bus = last byte the CPU saw on the bus.
+
+use mos6502::cpu::CPU;
+use mos6502::instruction::Nmos6502;
+use mos6502::memory::Bus;
+
+use crate::pla::{self, Lines, Target};
+use crate::sim::LogicLevel;
+
+/// PAL timing: 63 cycles per line, 312 lines per frame.
+pub const CYCLES_PER_LINE: u64 = 63;
+pub const LINES_PER_FRAME: u64 = 312;
+pub const CYCLES_PER_FRAME: u64 = CYCLES_PER_LINE * LINES_PER_FRAME;
+/// How far back (in frames, 2 s) the logic probe looks for activity.
+pub const PROBE_WINDOW_FRAMES: usize = 100;
+
+/// Output picture: 320x200 display window with a 32/36 pixel border.
+pub const FRAME_W: usize = 384;
+pub const FRAME_H: usize = 272;
+const BORDER_X: usize = 32;
+const BORDER_Y: usize = 36;
+
+/// The 16 VIC-II colours as sRGB. Values from Philip "Pepto" Timmermann's
+/// measurements of a PAL VIC-II (www.pepto.de/projects/colorvic/); numbers
+/// only, recorded in THIRD_PARTY.md.
+pub const PALETTE: [[u8; 3]; 16] = [
+    [0x00, 0x00, 0x00],
+    [0xFF, 0xFF, 0xFF],
+    [0x68, 0x37, 0x2B],
+    [0x70, 0xA4, 0xB2],
+    [0x6F, 0x3D, 0x86],
+    [0x58, 0x8D, 0x43],
+    [0x35, 0x28, 0x79],
+    [0xB8, 0xC7, 0x6F],
+    [0x6F, 0x4F, 0x25],
+    [0x43, 0x39, 0x00],
+    [0x9A, 0x67, 0x59],
+    [0x44, 0x44, 0x44],
+    [0x6C, 0x6C, 0x6C],
+    [0x9A, 0xD2, 0x84],
+    [0x6C, 0x5E, 0xB5],
+    [0x95, 0x95, 0x95],
+];
+
+/// One memory chip's contribution to the data bus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChipLink {
+    /// Powered and not dead.
+    pub alive: bool,
+    /// Data bits this chip drives (e.g. $0F for the DRAM holding D0-D3).
+    pub mask: u8,
+    /// Bits whose output is stuck, and the level they are stuck at.
+    pub stuck_mask: u8,
+    pub stuck_val: u8,
+}
+
+impl ChipLink {
+    pub const fn good(mask: u8) -> Self {
+        ChipLink {
+            alive: true,
+            mask,
+            stuck_mask: 0,
+            stuck_val: 0,
+        }
+    }
+
+    fn apply_stuck(&self, v: u8) -> u8 {
+        (v & !self.stuck_mask) | (self.stuck_val & self.stuck_mask)
+    }
+}
+
+/// Health of every chip on the bus, decided by the simulation at power-up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wiring {
+    pub pla: bool,
+    pub vic: bool,
+    pub sid: bool,
+    pub cia1: bool,
+    pub cia2: bool,
+    /// DRAM chips; together their masks cover D0-D7.
+    pub dram: Vec<ChipLink>,
+    /// Colour RAM (1K x 4); on 250469 it sits inside the Super PLA.
+    pub color_ram: ChipLink,
+    /// CPU pins stuck: address bits and data bits forced on every access.
+    pub cpu_addr_stuck: (u16, u16),
+    pub cpu_data_stuck: (u8, u8),
+}
+
+impl Wiring {
+    /// Everything working, 2 x 64Kx4 DRAM like on 250469.
+    pub fn healthy() -> Self {
+        Wiring {
+            pla: true,
+            vic: true,
+            sid: true,
+            cia1: true,
+            cia2: true,
+            dram: vec![ChipLink::good(0x0F), ChipLink::good(0xF0)],
+            color_ram: ChipLink::good(0x0F),
+            cpu_addr_stuck: (0, 0),
+            cpu_data_stuck: (0, 0),
+        }
+    }
+}
+
+/// A cartridge in the expansion port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cartridge {
+    pub name: String,
+    /// Ultimax mode: /GAME low, /EXROM high; ROMH at $E000.
+    pub ultimax: bool,
+    /// 8 KB at $E000 (Ultimax) or $A000.
+    pub romh: Vec<u8>,
+}
+
+pub const DIAG_SOURCE: &str = include_str!("../rom/diag.s");
+pub const DIAG_FONT: &str = include_str!("../rom/font.s");
+
+impl Cartridge {
+    /// Our own diagnostic cartridge (rom/diag.s), assembled on the fly.
+    pub fn diagnostic() -> Cartridge {
+        let img = crate::asm::assemble("diag.s", DIAG_SOURCE, &|name| {
+            (name == "font.s").then(|| DIAG_FONT.to_string())
+        })
+        .unwrap_or_else(|e| panic!("diagnostic ROM does not assemble: {e}"));
+        Cartridge {
+            name: "repr-comdr diagnostic cartridge".into(),
+            ultimax: true,
+            romh: img.window(0xE000, 0x2000),
+        }
+    }
+
+    /// The cartridge as a .crt file (the format C64 emulators and the C64
+    /// Ultimate load), so the same ROM runs on real hardware.
+    pub fn to_crt(&self) -> Vec<u8> {
+        let mut v = Vec::with_capacity(0x40 + 0x10 + self.romh.len());
+        v.extend_from_slice(b"C64 CARTRIDGE   ");
+        v.extend_from_slice(&0x40u32.to_be_bytes());
+        v.extend_from_slice(&0x0100u16.to_be_bytes()); // version 1.0
+        v.extend_from_slice(&0u16.to_be_bytes()); // hardware type 0: normal
+        // EXROM and GAME line state: 0 = active (low).
+        let (exrom, game) = if self.ultimax { (1u8, 0u8) } else { (0, 1) };
+        v.push(exrom);
+        v.push(game);
+        v.extend_from_slice(&[0; 6]);
+        let mut name = [0u8; 32];
+        for (d, s) in name.iter_mut().zip(self.name.to_ascii_uppercase().bytes()) {
+            *d = s;
+        }
+        v.extend_from_slice(&name);
+        v.extend_from_slice(b"CHIP");
+        v.extend_from_slice(&(0x10 + self.romh.len() as u32).to_be_bytes());
+        v.extend_from_slice(&0u16.to_be_bytes()); // ROM
+        v.extend_from_slice(&0u16.to_be_bytes()); // bank 0
+        let load: u16 = if self.ultimax { 0xE000 } else { 0xA000 };
+        v.extend_from_slice(&load.to_be_bytes());
+        v.extend_from_slice(&(self.romh.len() as u16).to_be_bytes());
+        v.extend_from_slice(&self.romh);
+        v
+    }
+}
+
+/// Bus signals the logic probe can look at while the machine runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum Sig {
+    // 0-15 address, 16-23 data
+    Rw = 24,
+    Casram,
+    Kernal,
+    Basic,
+    Charom,
+    Romh,
+    Roml,
+    Io,
+    Cia1,
+    Cia2,
+}
+
+const ALL_SELECTS: [Sig; 9] = [
+    Sig::Casram,
+    Sig::Kernal,
+    Sig::Basic,
+    Sig::Charom,
+    Sig::Romh,
+    Sig::Roml,
+    Sig::Io,
+    Sig::Cia1,
+    Sig::Cia2,
+];
+
+fn sig_for_net(net: &str) -> Option<u8> {
+    let numbered = |prefix: char, max: u8| {
+        net.strip_prefix(prefix)
+            .and_then(|n| n.parse::<u8>().ok())
+            .filter(|n| *n <= max)
+    };
+    if let Some(n) = numbered('A', 15) {
+        return Some(n);
+    }
+    if let Some(n) = numbered('D', 7) {
+        return Some(16 + n);
+    }
+    Some(match net {
+        "RW" => Sig::Rw,
+        "CASRAM" => Sig::Casram,
+        "KERNAL_CS" => Sig::Kernal,
+        "BASIC_CS" => Sig::Basic,
+        "CHAROM_CS" => Sig::Charom,
+        "ROMH" => Sig::Romh,
+        "ROML" => Sig::Roml,
+        "IO" => Sig::Io,
+        "CIA1_CS" => Sig::Cia1,
+        "CIA2_CS" => Sig::Cia2,
+        _ => return None,
+    } as u8)
+}
+
+/// Which levels each signal showed during a time window.
+#[derive(Debug, Clone, Copy, Default)]
+struct Activity {
+    driven: u64,
+    low: u64,
+    high: u64,
+}
+
+impl Activity {
+    fn drive(&mut self, sig: u8, high: bool) {
+        let bit = 1u64 << sig;
+        self.driven |= bit;
+        if high {
+            self.high |= bit;
+        } else {
+            self.low |= bit;
+        }
+    }
+
+    fn level(&self, sig: u8) -> LogicLevel {
+        let bit = 1u64 << sig;
+        match (
+            self.driven & bit != 0,
+            self.low & bit != 0,
+            self.high & bit != 0,
+        ) {
+            (false, ..) => LogicLevel::Floating,
+            (true, true, true) => LogicLevel::Pulsing,
+            (true, false, true) => LogicLevel::High,
+            _ => LogicLevel::Low,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct Timer {
+    latch: u16,
+    /// Counter value at `since` (cycle), and whether it counts.
+    value: u16,
+    since: u64,
+    running: bool,
+    one_shot: bool,
+}
+
+impl Timer {
+    fn now(&self, cycles: u64) -> u16 {
+        if !self.running {
+            return self.value;
+        }
+        let elapsed = cycles.saturating_sub(self.since);
+        let v = u64::from(self.value);
+        if elapsed <= v {
+            return (v - elapsed) as u16;
+        }
+        if self.one_shot {
+            return self.latch;
+        }
+        let period = u64::from(self.latch) + 1;
+        (u64::from(self.latch) - (elapsed - v - 1) % period) as u16
+    }
+
+    fn freeze(&mut self, cycles: u64) {
+        self.value = self.now(cycles);
+        self.since = cycles;
+    }
+}
+
+/// MOS 6526: data registers, data direction, timers A/B. No TOD, no IRQs.
+#[derive(Debug, Clone, Default)]
+struct Cia {
+    regs: [u8; 16],
+    ta: Timer,
+    tb: Timer,
+}
+
+impl Cia {
+    fn read(&self, reg: u8, cycles: u64) -> u8 {
+        match reg {
+            // Ports: outputs read back, inputs float high (nothing pressed).
+            0x00 => self.regs[0] | !self.regs[2],
+            0x01 => self.regs[1] | !self.regs[3],
+            0x04 => self.ta.now(cycles) as u8,
+            0x05 => (self.ta.now(cycles) >> 8) as u8,
+            0x06 => self.tb.now(cycles) as u8,
+            0x07 => (self.tb.now(cycles) >> 8) as u8,
+            0x0D => 0,
+            r => self.regs[r as usize],
+        }
+    }
+
+    fn write(&mut self, reg: u8, v: u8, cycles: u64) {
+        let (timer, lo) = match reg {
+            0x04 | 0x05 => (&mut self.ta, reg == 0x04),
+            0x06 | 0x07 => (&mut self.tb, reg == 0x06),
+            0x0E | 0x0F => {
+                let t = if reg == 0x0E {
+                    &mut self.ta
+                } else {
+                    &mut self.tb
+                };
+                t.freeze(cycles);
+                if v & 0x10 != 0 {
+                    t.value = t.latch;
+                }
+                t.running = v & 0x01 != 0;
+                t.one_shot = v & 0x08 != 0;
+                self.regs[reg as usize] = v & !0x10;
+                return;
+            }
+            r => {
+                self.regs[r as usize] = v;
+                return;
+            }
+        };
+        timer.latch = if lo {
+            (timer.latch & 0xFF00) | u16::from(v)
+        } else {
+            (timer.latch & 0x00FF) | (u16::from(v) << 8)
+        };
+        // Writing the high byte of a stopped timer loads it.
+        if !lo && !timer.running {
+            timer.value = timer.latch;
+        }
+    }
+}
+
+/// Deterministic noise for what a floating line reads as when the VIC-II
+/// fetches it (dead RAM shows as garbage on the screen).
+fn noise(addr: u32) -> u8 {
+    let mut x = addr.wrapping_mul(0x9E37_79B9) ^ 0x5bd1_e995;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2c1b_3c6d);
+    (x >> 24) as u8
+}
+
+/// Everything the CPU sees.
+pub struct C64Bus {
+    wiring: Wiring,
+    cart: Option<Cartridge>,
+    ram: Vec<u8>,
+    color: [u8; 1024],
+    vic: [u8; 64],
+    sid: [u8; 32],
+    cia1: Cia,
+    cia2: Cia,
+    port_ddr: u8,
+    port_data: u8,
+    /// Last byte on the data bus: what a read of an undriven bus returns.
+    open_bus: u8,
+    /// Cycle count at the start of the current instruction.
+    now: u64,
+    activity: Activity,
+}
+
+impl C64Bus {
+    fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
+        // DRAM powers up with a stripe pattern, like real 4164/41464s.
+        let ram = (0..0x10000)
+            .map(|a| if a & 0x40 == 0 { 0x00 } else { 0xFF })
+            .collect();
+        C64Bus {
+            wiring,
+            cart,
+            ram,
+            color: [0; 1024],
+            vic: [0; 64],
+            sid: [0; 32],
+            cia1: Cia::default(),
+            cia2: Cia::default(),
+            port_ddr: 0,
+            port_data: 0,
+            open_bus: 0xFF,
+            now: 0,
+            activity: Activity::default(),
+        }
+    }
+
+    fn lines(&self) -> Lines {
+        // Port pins that are inputs are pulled up.
+        let p = self.port_data | !self.port_ddr;
+        let ultimax = self.cart.as_ref().is_some_and(|c| c.ultimax);
+        Lines {
+            loram: p & 1 != 0,
+            hiram: p & 2 != 0,
+            charen: p & 4 != 0,
+            game: !ultimax,
+            exrom: true,
+        }
+    }
+
+    fn raster(&self) -> u16 {
+        ((self.now / CYCLES_PER_LINE) % LINES_PER_FRAME) as u16
+    }
+
+    /// Value of the RAM as the DRAM chips return it (CPU side).
+    fn dram_read(&self, addr: u16) -> (u8, u8) {
+        let mut v = 0u8;
+        let mut driven = 0u8;
+        for chip in &self.wiring.dram {
+            if !chip.alive {
+                continue;
+            }
+            v |= chip.apply_stuck(self.ram[addr as usize]) & chip.mask;
+            driven |= chip.mask;
+        }
+        (v, driven)
+    }
+
+    fn dram_write(&mut self, addr: u16, val: u8) {
+        let old = self.ram[addr as usize];
+        let mut new = old;
+        for chip in &self.wiring.dram {
+            if chip.alive {
+                let stored = chip.apply_stuck(val);
+                new = (new & !chip.mask) | (stored & chip.mask);
+            }
+        }
+        self.ram[addr as usize] = new;
+    }
+
+    fn select(&mut self, active: Option<Sig>) {
+        if !self.wiring.pla {
+            return; // PLA outputs float
+        }
+        for s in ALL_SELECTS {
+            self.activity.drive(s as u8, Some(s) != active);
+        }
+    }
+
+    fn record(&mut self, addr: u16, data: u8, driven: u8, write: bool) {
+        for i in 0..16 {
+            self.activity.drive(i, addr & (1 << i) != 0);
+        }
+        for i in 0..8 {
+            if driven & (1 << i) != 0 {
+                self.activity.drive(16 + i, data & (1 << i) != 0);
+            }
+        }
+        self.activity.drive(Sig::Rw as u8, !write);
+    }
+
+    /// Read through the PLA decode. Returns (value, bits actually driven).
+    fn bus_read(&mut self, addr: u16) -> (u8, u8) {
+        if !self.wiring.pla {
+            return (0, 0);
+        }
+        let l = self.lines();
+        let ultimax = !l.game;
+        let romh = |s: &Self, a: u16| s.cart.as_ref().map(|c| c.romh[(a & 0x1FFF) as usize]);
+        if ultimax {
+            return match addr {
+                0x0000..=0x0FFF => {
+                    self.select(Some(Sig::Casram));
+                    self.dram_read(addr)
+                }
+                0xD000..=0xDFFF => self.io_read(addr),
+                0xE000..=0xFFFF => {
+                    self.select(Some(Sig::Romh));
+                    (romh(self, addr).unwrap_or(0), 0xFF)
+                }
+                _ => {
+                    self.select(None);
+                    (0, 0)
+                }
+            };
+        }
+        match pla::cpu_read_target(addr, l) {
+            Target::Ram => {
+                self.select(Some(Sig::Casram));
+                self.dram_read(addr)
+            }
+            // No Commodore ROM images ship with the game: the board ROMs read
+            // as an empty socket until our own replacement firmware exists.
+            Target::BasicRom => {
+                self.select(Some(Sig::Basic));
+                (0, 0)
+            }
+            Target::KernalRom => {
+                self.select(Some(Sig::Kernal));
+                (0, 0)
+            }
+            Target::CharRom => {
+                self.select(Some(Sig::Charom));
+                (0, 0)
+            }
+            Target::Io => self.io_read(addr),
+        }
+    }
+
+    fn io_read(&mut self, addr: u16) -> (u8, u8) {
+        let w = self.wiring.clone();
+        match addr {
+            0xD000..=0xD3FF => {
+                self.select(Some(Sig::Io));
+                if !w.vic {
+                    return (0, 0);
+                }
+                let r = (addr & 0x3F) as usize;
+                let raster = self.raster();
+                let v = match r {
+                    0x11 => (self.vic[r] & 0x7F) | (((raster >> 8) as u8) << 7),
+                    0x12 => raster as u8,
+                    0x19 => self.vic[r] | 0x70,
+                    0x1E | 0x1F => 0,
+                    0x20..=0x2E => self.vic[r] | 0xF0,
+                    0x2F..=0x3F => 0xFF,
+                    _ => self.vic[r],
+                };
+                (v, 0xFF)
+            }
+            0xD400..=0xD7FF => {
+                self.select(Some(Sig::Io));
+                match (w.sid, addr & 0x1F) {
+                    (true, 0x19..=0x1C) => (0, 0xFF),
+                    _ => (0, 0), // write-only registers: open bus
+                }
+            }
+            0xD800..=0xDBFF => {
+                self.select(Some(Sig::Io));
+                let c = w.color_ram;
+                if !c.alive {
+                    return (0, 0);
+                }
+                let v = c.apply_stuck(self.color[(addr & 0x3FF) as usize]) & 0x0F;
+                (v, 0x0F) // upper nibble is not connected: open bus
+            }
+            0xDC00..=0xDCFF => {
+                self.select(Some(Sig::Cia1));
+                if !w.cia1 {
+                    return (0, 0);
+                }
+                (self.cia1.read((addr & 0x0F) as u8, self.now), 0xFF)
+            }
+            0xDD00..=0xDDFF => {
+                self.select(Some(Sig::Cia2));
+                if !w.cia2 {
+                    return (0, 0);
+                }
+                (self.cia2.read((addr & 0x0F) as u8, self.now), 0xFF)
+            }
+            _ => {
+                self.select(Some(Sig::Io));
+                (0, 0)
+            }
+        }
+    }
+
+    fn bus_write(&mut self, addr: u16, val: u8) {
+        if !self.wiring.pla {
+            return;
+        }
+        let l = self.lines();
+        let target = if !l.game {
+            match addr {
+                0x0000..=0x0FFF => Some(Target::Ram),
+                0xD000..=0xDFFF => Some(Target::Io),
+                _ => None,
+            }
+        } else {
+            // Writes to ROM areas land in the RAM underneath.
+            match pla::cpu_read_target(addr, l) {
+                Target::Io => Some(Target::Io),
+                _ => Some(Target::Ram),
+            }
+        };
+        match target {
+            Some(Target::Ram) => {
+                self.select(Some(Sig::Casram));
+                self.dram_write(addr, val);
+            }
+            Some(Target::Io) => self.io_write(addr, val),
+            _ => self.select(None),
+        }
+    }
+
+    fn io_write(&mut self, addr: u16, val: u8) {
+        let now = self.now;
+        match addr {
+            0xD000..=0xD3FF => {
+                self.select(Some(Sig::Io));
+                if self.wiring.vic {
+                    self.vic[(addr & 0x3F) as usize] = val;
+                }
+            }
+            0xD400..=0xD7FF => {
+                self.select(Some(Sig::Io));
+                if self.wiring.sid {
+                    self.sid[(addr & 0x1F) as usize] = val;
+                }
+            }
+            0xD800..=0xDBFF => {
+                self.select(Some(Sig::Io));
+                let c = self.wiring.color_ram;
+                if c.alive {
+                    self.color[(addr & 0x3FF) as usize] = c.apply_stuck(val) & 0x0F;
+                }
+            }
+            0xDC00..=0xDCFF => {
+                self.select(Some(Sig::Cia1));
+                if self.wiring.cia1 {
+                    self.cia1.write((addr & 0x0F) as u8, val, now);
+                }
+            }
+            0xDD00..=0xDDFF => {
+                self.select(Some(Sig::Cia2));
+                if self.wiring.cia2 {
+                    self.cia2.write((addr & 0x0F) as u8, val, now);
+                }
+            }
+            _ => self.select(Some(Sig::Io)),
+        }
+    }
+
+    /// What the VIC-II reads at a 14-bit address in its current bank.
+    fn vic_fetch(&self, va: u16) -> u8 {
+        let va = va & 0x3FFF;
+        let pins = self.cia2.regs[0] | !self.cia2.regs[2];
+        let bank = if self.wiring.cia2 {
+            3 - u16::from(pins & 3)
+        } else {
+            0
+        };
+        let full = (bank << 14) | va;
+        let ultimax = !self.lines().game;
+        if !self.wiring.pla {
+            return noise(u32::from(full));
+        }
+        if ultimax && va & 0x3000 == 0x3000 {
+            return self
+                .cart
+                .as_ref()
+                .map_or(0xFF, |c| c.romh[(0x1000 | (va & 0x0FFF)) as usize]);
+        }
+        if !ultimax && bank & 1 == 0 && va & 0x3000 == 0x1000 {
+            // Character ROM: not shipped (no Commodore ROMs in the game).
+            return noise(u32::from(full) | 0x10000);
+        }
+        let mut v = 0u8;
+        for chip in &self.wiring.dram {
+            let bits = if chip.alive {
+                chip.apply_stuck(self.ram[full as usize])
+            } else {
+                noise(u32::from(full))
+            };
+            v |= bits & chip.mask;
+        }
+        v
+    }
+
+    fn color_fetch(&self, i: u16) -> u8 {
+        let c = self.wiring.color_ram;
+        if c.alive {
+            c.apply_stuck(self.color[i as usize]) & 0x0F
+        } else {
+            noise(u32::from(i) | 0x20000) & 0x0F
+        }
+    }
+}
+
+impl Bus for C64Bus {
+    fn get_byte(&mut self, address: u16) -> u8 {
+        let (am, av) = self.wiring.cpu_addr_stuck;
+        let addr = (address & !am) | (av & am);
+        // The 6510 I/O port lives inside the CPU.
+        let (val, driven) = match addr {
+            0x0000 => (self.port_ddr, 0xFF),
+            0x0001 => {
+                // Pins set as inputs: bit 4 (cassette sense) pulled up,
+                // others reflect the pull-ups on the board.
+                (
+                    (self.port_data & self.port_ddr) | (!self.port_ddr & 0xDF),
+                    0xFF,
+                )
+            }
+            _ => self.bus_read(addr),
+        };
+        let val = (val & driven) | (self.open_bus & !driven);
+        let (dm, dv) = self.wiring.cpu_data_stuck;
+        let val = (val & !dm) | (dv & dm);
+        self.record(addr, val, driven | dm, false);
+        self.open_bus = val;
+        val
+    }
+
+    fn set_byte(&mut self, address: u16, value: u8) {
+        let (am, av) = self.wiring.cpu_addr_stuck;
+        let addr = (address & !am) | (av & am);
+        let (dm, dv) = self.wiring.cpu_data_stuck;
+        let value = (value & !dm) | (dv & dm);
+        match addr {
+            0x0000 => self.port_ddr = value,
+            0x0001 => self.port_data = value,
+            _ => {}
+        }
+        // Like the real 6510, the port addresses also reach the bus (RAM).
+        self.bus_write(addr, value);
+        self.record(addr, value, 0xFF, true);
+        self.open_bus = value;
+    }
+}
+
+/// A decoded picture: `rgba` is FRAME_W x FRAME_H x 4 bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// CPU + bus. Created by the simulation at power-up.
+pub struct Machine {
+    cpu: CPU<C64Bus, Nmos6502>,
+    /// Bus activity of the last complete frames, newest last. A logic probe
+    /// stretches short pulses so the eye catches them; we look back
+    /// [`PROBE_WINDOW_FRAMES`].
+    history: std::collections::VecDeque<Activity>,
+    frame_start: u64,
+}
+
+impl Machine {
+    pub fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
+        let mut cpu = CPU::new(C64Bus::new(wiring, cart), Nmos6502);
+        cpu.reset();
+        Machine {
+            cpu,
+            history: std::collections::VecDeque::new(),
+            frame_start: 0,
+        }
+    }
+
+    pub fn cycles(&self) -> u64 {
+        self.cpu.cycles
+    }
+
+    pub fn wiring(&self) -> &Wiring {
+        &self.cpu.memory.wiring
+    }
+
+    /// Run for at least `cycles` clock cycles (whole instructions).
+    pub fn run(&mut self, cycles: u64) {
+        let end = self.cpu.cycles + cycles;
+        while self.cpu.cycles < end {
+            self.cpu.memory.now = self.cpu.cycles;
+            let before = self.cpu.cycles;
+            self.cpu.single_step();
+            if self.cpu.cycles == before {
+                // Defensive: never spin without time passing.
+                self.cpu.cycles += 1;
+            }
+            if self.cpu.cycles - self.frame_start >= CYCLES_PER_FRAME {
+                self.frame_start += CYCLES_PER_FRAME;
+                self.end_frame();
+            }
+        }
+    }
+
+    pub fn run_frames(&mut self, frames: u64) {
+        self.run(frames * CYCLES_PER_FRAME);
+    }
+
+    fn end_frame(&mut self) {
+        let bus = &mut self.cpu.memory;
+        let mut a = std::mem::take(&mut bus.activity);
+        if bus.wiring.vic {
+            // The VIC-II fetches from memory every cycle: the data bus and
+            // the DRAM strobes toggle even when the CPU is lost.
+            for i in 16..24 {
+                if bus.wiring.pla {
+                    a.drive(i, true);
+                    a.drive(i, false);
+                }
+            }
+            if bus.wiring.pla {
+                a.drive(Sig::Casram as u8, true);
+                a.drive(Sig::Casram as u8, false);
+            }
+        }
+        if self.history.len() == PROBE_WINDOW_FRAMES {
+            self.history.pop_front();
+        }
+        self.history.push_back(a);
+    }
+
+    /// What a logic probe shows on a bus net, if the bus model knows it.
+    pub fn probe(&self, net: &str) -> Option<LogicLevel> {
+        let all = self
+            .history
+            .iter()
+            .fold(Activity::default(), |a, b| Activity {
+                driven: a.driven | b.driven,
+                low: a.low | b.low,
+                high: a.high | b.high,
+            });
+        sig_for_net(net).map(|s| all.level(s))
+    }
+
+    /// RAM content as stored in the chips (debugging and tests).
+    pub fn ram(&self, addr: u16) -> u8 {
+        self.cpu.memory.ram[addr as usize]
+    }
+
+    pub fn vic_reg(&self, reg: u8) -> u8 {
+        self.cpu.memory.vic[(reg & 0x3F) as usize]
+    }
+
+    pub fn pc(&self) -> u16 {
+        self.cpu.registers.program_counter
+    }
+
+    fn screen_base(&self) -> u16 {
+        u16::from(self.vic_reg(0x18) >> 4) * 0x400
+    }
+
+    fn display_on(&self) -> bool {
+        self.cpu.memory.wiring.vic && self.vic_reg(0x11) & 0x10 != 0
+    }
+
+    /// The 25 text lines as the VIC-II would fetch them, decoded from screen
+    /// codes to ASCII ('?' for codes without an ASCII equivalent). Empty
+    /// when the display is off.
+    pub fn screen_text(&self) -> Vec<String> {
+        if !self.display_on() {
+            return Vec::new();
+        }
+        let base = self.screen_base();
+        let bus = &self.cpu.memory;
+        (0..25)
+            .map(|row| {
+                (0..40)
+                    .map(|col| screen_char(bus.vic_fetch(base + row * 40 + col)))
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    pub fn border_color(&self) -> u8 {
+        self.vic_reg(0x20) & 0x0F
+    }
+
+    /// Render the current picture (text mode).
+    pub fn frame(&self) -> Frame {
+        let bus = &self.cpu.memory;
+        let rgba_of = |c: u8| {
+            let p = PALETTE[(c & 0x0F) as usize];
+            [p[0], p[1], p[2], 0xFF]
+        };
+        let border = rgba_of(self.border_color());
+        let mut rgba: Vec<u8> = border.repeat(FRAME_W * FRAME_H);
+        if !self.display_on() {
+            return Frame {
+                width: FRAME_W,
+                height: FRAME_H,
+                rgba,
+            };
+        }
+        let bg = rgba_of(self.vic_reg(0x21));
+        let screen = self.screen_base();
+        let chars = u16::from(self.vic_reg(0x18) & 0x0E) * 0x400;
+        for cy in 0..25u16 {
+            for cx in 0..40u16 {
+                let cell = cy * 40 + cx;
+                let code = bus.vic_fetch(screen + cell);
+                let fg = rgba_of(bus.color_fetch(cell));
+                for line in 0..8u16 {
+                    let bits = bus.vic_fetch(chars + u16::from(code) * 8 + line);
+                    let y = BORDER_Y + (cy * 8 + line) as usize;
+                    for px in 0..8 {
+                        let x = BORDER_X + (cx * 8) as usize + px;
+                        let c = if bits & (0x80 >> px) != 0 { fg } else { bg };
+                        let i = (y * FRAME_W + x) * 4;
+                        rgba[i..i + 4].copy_from_slice(&c);
+                    }
+                }
+            }
+        }
+        Frame {
+            width: FRAME_W,
+            height: FRAME_H,
+            rgba,
+        }
+    }
+}
+
+/// ASCII for a screen code of the upper case set.
+fn screen_char(code: u8) -> char {
+    match code & 0x7F {
+        0 => '@',
+        c @ 1..=26 => (b'A' + c - 1) as char,
+        27 => '[',
+        29 => ']',
+        c @ 32..=63 => c as char,
+        _ => '?',
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn diag(wiring: Wiring) -> Machine {
+        Machine::new(wiring, Some(Cartridge::diagnostic()))
+    }
+
+    fn row(m: &Machine, r: usize) -> String {
+        m.screen_text().get(r).cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn diagnostic_rom_assembles_with_vectors_and_font() {
+        let c = Cartridge::diagnostic();
+        assert_eq!(c.romh.len(), 0x2000);
+        let reset = u16::from_le_bytes([c.romh[0x1FFC], c.romh[0x1FFD]]);
+        assert_eq!(reset, 0xE000);
+        // 'A' (screen code 1) is in the font at $F008.
+        assert_ne!(&c.romh[0x1008..0x1010], &[0; 8]);
+        let crt = c.to_crt();
+        assert_eq!(&crt[..16], b"C64 CARTRIDGE   ");
+        assert_eq!(
+            (crt[0x18], crt[0x19]),
+            (1, 0),
+            "Ultimax: EXROM high, GAME low"
+        );
+        assert_eq!(&crt[0x40..0x44], b"CHIP");
+        assert_eq!(crt.len(), 0x40 + 0x10 + 0x2000);
+    }
+
+    #[test]
+    fn healthy_machine_passes_every_test() {
+        let mut m = diag(Wiring::healthy());
+        m.run_frames(150);
+        let text = m.screen_text();
+        assert!(row(&m, 0).contains("DIAGNOSTIC CARTRIDGE"), "{text:#?}");
+        for r in 3..=9 {
+            assert!(row(&m, r).ends_with("OK"), "row {r}: {text:#?}");
+        }
+        assert!(row(&m, 11).starts_with(" PASS 00"), "{text:#?}");
+        assert_ne!(row(&m, 11), " PASS 0000", "{text:#?}");
+        assert_eq!(m.border_color(), 11);
+        // The bus is alive: address lines toggle, ROMH is selected.
+        assert_eq!(m.probe("A0"), Some(LogicLevel::Pulsing));
+        assert_eq!(m.probe("ROMH"), Some(LogicLevel::Pulsing));
+        assert_eq!(m.probe("KERNAL_CS"), Some(LogicLevel::High));
+        let f = m.frame();
+        assert_eq!(f.rgba.len(), FRAME_W * FRAME_H * 4);
+    }
+
+    #[test]
+    fn stuck_data_bit_flashes_the_bit_number() {
+        let mut w = Wiring::healthy();
+        w.dram[1].stuck_mask = 0x80; // D7 on the high nibble chip
+        w.dram[1].stuck_val = 0x00;
+        let mut m = diag(w);
+        m.run_frames(5);
+        assert!(m.screen_text().is_empty(), "display switched off");
+        // Count white flashes over a few seconds, sampled each frame.
+        let (mut flashes, mut was_white) = (0, false);
+        for _ in 0..250 {
+            m.run_frames(1);
+            let white = m.border_color() == 1;
+            if white && !was_white {
+                flashes += 1;
+            }
+            was_white = white;
+        }
+        // 8 flashes per group (bit 7), a group takes well under 250 frames.
+        assert!((8..=16).contains(&flashes), "flashes {flashes}");
+    }
+
+    #[test]
+    fn dead_cia2_is_reported() {
+        let mut w = Wiring::healthy();
+        w.cia2 = false;
+        let mut m = diag(w);
+        m.run_frames(150);
+        assert!(row(&m, 8).ends_with("OK"), "{:#?}", m.screen_text());
+        assert!(row(&m, 9).ends_with("BAD"), "{:#?}", m.screen_text());
+        assert_eq!(m.border_color(), 2);
+        assert_eq!(m.probe("CIA2_CS"), Some(LogicLevel::Pulsing));
+    }
+
+    #[test]
+    fn bad_color_ram_bit_is_reported() {
+        let mut w = Wiring::healthy();
+        w.color_ram.stuck_mask = 0x04;
+        w.color_ram.stuck_val = 0x04;
+        let mut m = diag(w);
+        m.run_frames(150);
+        assert!(
+            row(&m, 7).ends_with("BAD .....2.."),
+            "{:#?}",
+            m.screen_text()
+        );
+        assert!(row(&m, 6).ends_with("OK"), "{:#?}", m.screen_text());
+    }
+
+    #[test]
+    fn dead_pla_cpu_reads_garbage_selects_float() {
+        let mut w = Wiring::healthy();
+        w.pla = false;
+        let mut m = diag(w);
+        m.run_frames(10);
+        assert_eq!(m.probe("ROMH"), Some(LogicLevel::Floating));
+        assert_eq!(m.probe("KERNAL_CS"), Some(LogicLevel::Floating));
+        assert!(m.screen_text().iter().all(|l| !l.contains("DIAGNOSTIC")));
+    }
+
+    #[test]
+    fn garbage_on_the_bus_never_panics() {
+        // Every opcode, documented or not, from an all-open bus.
+        for fill in [0x02u8, 0x12, 0x8B, 0xFF] {
+            let mut w = Wiring::healthy();
+            w.pla = false;
+            w.cpu_data_stuck = (0xFF, fill);
+            let mut m = diag(w);
+            m.run(20_000);
+        }
+    }
+
+    #[test]
+    fn cia_timer_counts_and_reloads() {
+        let mut c = Cia::default();
+        c.write(0x04, 0x10, 0);
+        c.write(0x05, 0x00, 0);
+        c.write(0x0E, 0x11, 100);
+        assert_eq!(c.read(0x04, 100), 0x10);
+        assert_eq!(c.read(0x04, 105), 0x0B);
+        assert_eq!(c.read(0x04, 116), 0x00);
+        assert_eq!(c.read(0x04, 117), 0x10, "reloads after underflow");
+    }
+}

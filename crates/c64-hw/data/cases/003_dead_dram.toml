@@ -2,7 +2,8 @@ id = "003_dead_dram"
 board = "250469"
 title = "Black screen, chip gets hot"
 customer = "The screen is black. When I opened it, one of the chips was really hot."
-faults = [ { kind = "dead", component = "U11" } ]
+# Data bit 7 of U11 (pin 17, DQ4 -> D7 on the Rev B schematic) is stuck.
+faults = [ { kind = "stuck_pin", component = "U11", pin = 17, level = "low" } ]
 background = """
 Based on a documented repair: a 250469 with a black screen, where a Dead Test
 cartridge pointed at data bit 7 and one of the 41464 DRAMs had failed.

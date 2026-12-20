@@ -4,14 +4,20 @@
 //! is data-driven (rails, fuses, rectifiers, zeners and pass transistors come
 //! from the board file with their electrical parameters; a
 //! chip counts as powered when every supply pin sees its rail), signals are
-//! derived from which chips run. Deliberately simple and deterministic. The
-//! cycle-level emulation (CPU, VIC-II, ...) plugs in behind the same API
-//! later; see docs/architecture.md.
+//! derived from which chips run. Deliberately simple and deterministic.
+//!
+//! With a cartridge in the expansion port, a real 6510 runs on the board
+//! ([`crate::machine`]): at power-up the simulation hands the bus the health
+//! of every chip, and the picture and the logic probe on bus lines then come
+//! from what the program actually does. Without a cartridge the machine would
+//! need the KERNAL, which we do not ship, so the functional model above
+//! answers. See docs/architecture.md.
 
 use std::collections::HashMap;
 
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
-use crate::fault::Fault;
+use crate::fault::{Fault, PinLevel};
+use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 
 /// What a logic probe shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +47,9 @@ pub enum Screen {
     Garbage,
     /// Blue screen with the BASIC READY prompt.
     Ready,
+    /// The emulated picture: a cartridge program runs, see
+    /// [`Simulation::frame`].
+    Emulated,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +106,9 @@ pub struct Simulation {
     powered: bool,
     /// Log of things that happened (damage on power-up etc.), for the UI.
     events: Vec<String>,
+    cartridge: Option<Cartridge>,
+    /// The running CPU and bus, while powered with a cartridge.
+    machine: Option<Machine>,
 }
 
 impl Simulation {
@@ -106,6 +118,8 @@ impl Simulation {
             faults,
             powered: false,
             events: Vec::new(),
+            cartridge: None,
+            machine: None,
         }
     }
 
@@ -129,9 +143,145 @@ impl Simulation {
         if on && !self.powered {
             self.powered = true;
             self.apply_power_on_damage();
+            if self.cartridge.is_some() && self.cpu_running() {
+                self.machine = Some(Machine::new(self.wiring(), self.cartridge.clone()));
+            }
         } else if !on {
             self.powered = false;
+            self.machine = None;
         }
+    }
+
+    /// Plug a cartridge into the expansion port (machine off).
+    pub fn insert_cartridge(&mut self, cart: Cartridge) -> Result<(), String> {
+        if self.powered {
+            return Err("switch the machine off before plugging a cartridge".into());
+        }
+        self.events.push(format!("{} plugged in", cart.name));
+        self.cartridge = Some(cart);
+        Ok(())
+    }
+
+    pub fn remove_cartridge(&mut self) -> Result<(), String> {
+        if self.powered {
+            return Err("switch the machine off before pulling the cartridge".into());
+        }
+        self.cartridge = None;
+        Ok(())
+    }
+
+    pub fn cartridge(&self) -> Option<&Cartridge> {
+        self.cartridge.as_ref()
+    }
+
+    /// The running machine, if the CPU runs a cartridge program.
+    pub fn machine(&self) -> Option<&Machine> {
+        self.machine.as_ref()
+    }
+
+    /// Advance the running machine by `cycles` CPU cycles (about 1 MHz).
+    pub fn run(&mut self, cycles: u64) {
+        if let Some(m) = &mut self.machine {
+            m.run(cycles);
+        }
+    }
+
+    /// The picture on the TV while a program runs.
+    pub fn frame(&self) -> Option<Frame> {
+        self.machine.as_ref().map(Machine::frame)
+    }
+
+    /// Health of every chip on the bus, for the running machine.
+    pub fn wiring(&self) -> Wiring {
+        let v = self.voltages();
+        let alive = |c: &ComponentDef| !self.is_dead(&c.designator) && self.chip_powered(c, &v);
+        let all_alive = |k: ComponentKind| self.board.components_of(k).all(alive);
+        let mut w = Wiring::healthy();
+        w.pla = all_alive(ComponentKind::Pla);
+        w.vic = all_alive(ComponentKind::Vic);
+        w.sid = all_alive(ComponentKind::Sid);
+        // CIAs by the chip select they are wired to, else in board order.
+        let cias: Vec<&ComponentDef> = self.board.components_of(ComponentKind::Cia).collect();
+        let cia = |sel: &str, idx: usize| {
+            cias.iter()
+                .find(|c| c.pins.iter().any(|p| p.net == sel))
+                .or(cias.get(idx))
+                .is_none_or(|c| alive(c))
+        };
+        w.cia1 = cia("CIA1_CS", 0);
+        w.cia2 = cia("CIA2_CS", 1);
+
+        // DRAM: each chip drives the data bits its pins are wired to.
+        let drams: Vec<ChipLink> = self
+            .board
+            .components_of(ComponentKind::Dram)
+            .map(|c| {
+                let bits = |p: &crate::board::PinDef| data_bit(&p.net).filter(|b| *b < 8);
+                let mask = c
+                    .pins
+                    .iter()
+                    .filter_map(bits)
+                    .fold(0u8, |m, b| m | (1 << b));
+                let (sm, sv) = self.stuck_bits(c, |n| data_bit(n).filter(|b| *b < 8));
+                ChipLink {
+                    alive: alive(c),
+                    mask,
+                    stuck_mask: sm as u8,
+                    stuck_val: sv as u8,
+                }
+            })
+            .filter(|l| l.mask != 0)
+            .collect();
+        if !drams.is_empty() {
+            w.dram = drams;
+        }
+        // Colour RAM: the part wired to the VIC-II colour nibble D8-D11.
+        let colour = |n: &str| data_bit(n).filter(|b| (8..12).contains(b)).map(|b| b - 8);
+        if let Some(c) = self.board.components.iter().find(|c| {
+            c.kind != ComponentKind::Vic && c.pins.iter().any(|p| colour(&p.net).is_some())
+        }) {
+            let (sm, sv) = self.stuck_bits(c, colour);
+            w.color_ram = ChipLink {
+                alive: alive(c),
+                mask: 0x0F,
+                stuck_mask: sm as u8,
+                stuck_val: sv as u8,
+            };
+        }
+        if let Some(cpu) = self.board.components_of(ComponentKind::Cpu).next() {
+            let (am, av) = self.stuck_bits(cpu, address_bit);
+            w.cpu_addr_stuck = (am as u16, av as u16);
+            let (dm, dv) = self.stuck_bits(cpu, |n| data_bit(n).filter(|b| *b < 8));
+            w.cpu_data_stuck = (dm as u8, dv as u8);
+        }
+        w
+    }
+
+    /// Mask and value of the bits stuck by StuckPin faults on `c`, where
+    /// `bit` maps the pin's net to a bit number.
+    fn stuck_bits(&self, c: &ComponentDef, bit: impl Fn(&str) -> Option<u8>) -> (u32, u32) {
+        let mut mask = 0u32;
+        let mut val = 0u32;
+        for f in &self.faults {
+            let Fault::StuckPin {
+                component,
+                pin,
+                level,
+            } = f
+            else {
+                continue;
+            };
+            if *component != c.designator {
+                continue;
+            }
+            if let Some(b) = c.pin(*pin).and_then(|p| bit(&p.net)) {
+                mask |= 1 << b;
+                if *level == PinLevel::High {
+                    val |= 1 << b;
+                }
+            }
+        }
+        (mask, val)
     }
 
     /// Replace a component with a known good part. Removes its faults.
@@ -157,6 +307,12 @@ impl Simulation {
 
     pub fn is_dead(&self, designator: &str) -> bool {
         self.has_fault(designator, |f| matches!(f, Fault::Dead { .. }))
+    }
+
+    fn has_stuck_pin(&self, kind: ComponentKind) -> bool {
+        self.board
+            .components_of(kind)
+            .any(|c| self.has_fault(&c.designator, |f| matches!(f, Fault::StuckPin { .. })))
     }
 
     fn is_open(&self, designator: &str) -> bool {
@@ -402,8 +558,18 @@ impl Simulation {
     }
 
     fn boots(&self) -> bool {
+        // A stuck data or address line on the boot path crashes the KERNAL.
+        let stuck = [
+            ComponentKind::Cpu,
+            ComponentKind::Pla,
+            ComponentKind::RomKernal,
+            ComponentKind::Dram,
+        ]
+        .into_iter()
+        .any(|k| self.has_stuck_pin(k));
         self.cpu_running()
             && self.pla_ok()
+            && !stuck
             && self.works(ComponentKind::RomKernal)
             && self.works(ComponentKind::Dram)
             && self.works(ComponentKind::Cia)
@@ -414,7 +580,9 @@ impl Simulation {
     }
 
     pub fn screen(&self) -> Screen {
-        if !self.vic_running() {
+        if self.machine.is_some() {
+            Screen::Emulated
+        } else if !self.vic_running() {
             Screen::NoSignal
         } else if !self.boots() {
             Screen::Black
@@ -481,6 +649,9 @@ impl Simulation {
     pub fn net_level(&self, net: &str) -> LogicLevel {
         if !self.powered || self.rail("+5V") < 4.5 {
             return LogicLevel::Low;
+        }
+        if let Some(l) = self.machine.as_ref().and_then(|m| m.probe(net)) {
+            return l;
         }
         let driven_by_pla = |active: bool| {
             if !self.pla_ok() {
@@ -586,6 +757,19 @@ impl Simulation {
             Some(NetKind::Logic) | None => self.net_level(net),
         })
     }
+}
+
+/// Bit number of a data net: D0-D7 (CPU bus), D8-D11 (VIC-II colour).
+fn data_bit(net: &str) -> Option<u8> {
+    net.strip_prefix('D')
+        .and_then(|n| n.parse::<u8>().ok())
+        .filter(|n| *n <= 11)
+}
+
+fn address_bit(net: &str) -> Option<u8> {
+    net.strip_prefix('A')
+        .and_then(|n| n.parse::<u8>().ok())
+        .filter(|n| *n <= 15)
 }
 
 /// CPU address/data bus lines and R/W.
@@ -812,6 +996,112 @@ mod tests {
         s.replace("U8").unwrap();
         s.set_power(true);
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    fn with_diag(faults: Vec<Fault>, frames: u64) -> Simulation {
+        let mut s = Simulation::new(builtin::board("250469").unwrap(), faults);
+        s.insert_cartridge(Cartridge::diagnostic()).unwrap();
+        s.set_power(true);
+        s.run(frames * crate::machine::CYCLES_PER_FRAME);
+        s
+    }
+
+    fn diag_row(s: &Simulation, r: usize) -> String {
+        let text = s.machine().map(|m| m.screen_text()).unwrap_or_default();
+        text.get(r).cloned().unwrap_or_default()
+    }
+
+    #[test]
+    fn diag_cart_on_healthy_board() {
+        let s = with_diag(vec![], 150);
+        assert_eq!(s.screen(), Screen::Emulated);
+        for r in 3..=9 {
+            assert!(diag_row(&s, r).ends_with("OK"), "row {r}");
+        }
+        // Probe readings come from the running bus now.
+        assert_eq!(s.probe_logic("U8", 50).unwrap(), LogicLevel::Pulsing); // /ROMH
+        assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::High); // KERNAL unused
+        assert_eq!(s.probe_logic("U6", 7).unwrap(), LogicLevel::Pulsing); // A0
+        assert_eq!(s.probe_logic("U6", 38).unwrap(), LogicLevel::Pulsing); // R/W
+        assert!(s.frame().is_some());
+    }
+
+    #[test]
+    fn diag_cart_needs_power_off_to_plug() {
+        let mut s = sim(vec![]);
+        assert!(s.insert_cartridge(Cartridge::diagnostic()).is_err());
+        s.set_power(false);
+        s.insert_cartridge(Cartridge::diagnostic()).unwrap();
+        s.set_power(true);
+        assert!(s.machine().is_some());
+        s.set_power(false);
+        s.remove_cartridge().unwrap();
+        s.set_power(true);
+        assert!(s.machine().is_none());
+        assert_eq!(s.screen(), Screen::Ready);
+    }
+
+    #[test]
+    fn stuck_dram_bit_from_the_board_flashes_bit_7() {
+        // U11 pin 17 = DQ4 = D7 on the Rev B schematic.
+        let fault = Fault::StuckPin {
+            component: "U11".into(),
+            pin: 17,
+            level: PinLevel::Low,
+        };
+        assert_eq!(sim(vec![fault.clone()]).screen(), Screen::Black);
+        let s = with_diag(vec![fault], 5);
+        let w = s.wiring();
+        assert_eq!(w.dram.len(), 2);
+        assert_eq!((w.dram[1].mask, w.dram[1].stuck_mask), (0xF0, 0x80));
+        let m = s.machine().unwrap();
+        assert!(m.screen_text().is_empty(), "display off while flashing");
+    }
+
+    #[test]
+    fn dead_cia2_on_the_board_is_reported() {
+        let s = with_diag(
+            vec![Fault::Dead {
+                component: "U2".into(),
+            }],
+            150,
+        );
+        assert!(diag_row(&s, 8).ends_with("OK"));
+        assert!(diag_row(&s, 9).ends_with("BAD"));
+    }
+
+    #[test]
+    fn stuck_colour_ram_pin_in_the_super_pla() {
+        // U8 pin 20 = colour RAM data bit 2 (VIC-II D10).
+        let s = with_diag(
+            vec![Fault::StuckPin {
+                component: "U8".into(),
+                pin: 20,
+                level: PinLevel::High,
+            }],
+            150,
+        );
+        assert!(
+            diag_row(&s, 7).ends_with("BAD .....2.."),
+            "{}",
+            diag_row(&s, 7)
+        );
+        assert!(diag_row(&s, 6).ends_with("OK"));
+    }
+
+    #[test]
+    fn dead_pla_with_diag_cart_still_floats_selects() {
+        let s = with_diag(
+            vec![Fault::Dead {
+                component: "U8".into(),
+            }],
+            20,
+        );
+        assert_eq!(s.screen(), Screen::Emulated);
+        assert_eq!(s.probe_logic("U8", 50).unwrap(), LogicLevel::Floating);
+        assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Floating);
+        assert_eq!(s.probe_logic("U6", 7).unwrap(), LogicLevel::Pulsing);
+        assert!((0..25).all(|r| !diag_row(&s, r).contains("DIAGNOSTIC")));
     }
 
     #[test]

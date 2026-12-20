@@ -14,6 +14,10 @@ func check(cond: bool, what: String) -> void:
 		printerr("  FAIL ", what)
 
 
+func bench_has_cart(scene: Node) -> bool:
+	return scene.bench.has_cart()
+
+
 func _initialize() -> void:
 	print("repr-comdr integration tests")
 	check(ClassDB.class_exists("RepairBench"), "RepairBench class registered by the extension")
@@ -57,6 +61,28 @@ func _initialize() -> void:
 	b.set_power(true)
 	check(b.screen() == "ready" and b.audio() == "silent", "blown fuse: picture ok, no sound")
 
+	# Diagnostic cartridge: the real CPU runs our ROM and shows results.
+	b.load_case("001_dead_pla")
+	check(b.insert_diag_cart() == "", "plug diagnostic cartridge")
+	b.set_power(true)
+	check(b.insert_diag_cart() != "", "cartridge refused while powered")
+	check(b.screen() == "emulated", "cartridge program drives the TV: " + b.screen())
+	for i in 20:
+		b.run_frame()
+	check(b.probe_logic("U8", 50) == "floating", "dead PLA: /ROMH floats under the running CPU")
+	var sz: Vector2i = RepairBench.frame_size()
+	check(b.frame_rgba().size() == sz.x * sz.y * 4, "frame is RGBA %dx%d" % [sz.x, sz.y])
+	b.set_power(false)
+	b.replace("U8")
+	b.set_power(true)
+	for i in 60:
+		b.run_frame()
+	check(b.probe_logic("U8", 50) == "pulsing", "good PLA: /ROMH pulses")
+	b.set_power(false)
+	check(b.remove_cart() == "" and not b.has_cart(), "pull cartridge")
+	b.set_power(true)
+	check(b.screen() == "ready", "without cartridge the old model answers")
+
 	# Main scene builds and runs a few frames.
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
 	root.add_child(scene)
@@ -70,6 +96,13 @@ func _initialize() -> void:
 	check(scene.ui.reading.text.contains("V DC"), "UI measurement shows a reading: " + scene.ui.reading.text)
 	check(scene.ui.docs_box.get_child_count() >= 2, "part panel lists documentation links")
 	check(scene.ui.effort.text.contains("Effort"), "effort shown: " + scene.ui.effort.text)
+	scene.ui.power.button_pressed = false
+	scene.ui.cart.button_pressed = true
+	check(bench_has_cart(scene), "UI plugs the cartridge")
+	scene.ui.power.button_pressed = true
+	await process_frame
+	await process_frame
+	check(scene.tv_texture != null, "TV shows the emulated picture")
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

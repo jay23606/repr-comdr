@@ -15,11 +15,13 @@
 //! - [`effort`]: effort points the player spends, budget and rating.
 //! - [`docs`]: links to datasheets and schematics for each part.
 
+pub mod asm;
 pub mod board;
 pub mod case;
 pub mod docs;
 pub mod effort;
 pub mod fault;
+pub mod machine;
 pub mod pla;
 pub mod sim;
 

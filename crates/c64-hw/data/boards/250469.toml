@@ -32,6 +32,8 @@ bb = "breadbox64.com, Assy 250469 Rev 4: https://breadbox64.com/c64-hardware/com
 wiki = "C64-Wiki, Mainboard (250469: SID supply by a transistor circuit, CR2 bridge S2VB10): https://www.c64-wiki.com/wiki/Mainboard"
 hcg = "homecomputerguy.de, C64C with a too quiet sound chip (250469: quiet, noisy SID fixed by replacing Q3 2SC1815; 9 V at SID pin 28): https://homecomputerguy.de/en/2021/12/17/c64c-against-nuclear-power-with-a-to-quiet-sound-chip/"
 sch = "Commodore 64 BN/E schematic = ASSY 250469 Rev B (corrected scan, 2 sheets), zimmers.net: https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif and 250469-rev.B-left-corrected2.gif"
+ds6510 = "MOS 6510 microprocessor data sheet, pin configuration (40-pin DIP; the 8500 is pin compatible)"
+ds41464 = "Samsung KM41464A 64K x 4 DRAM data sheet, pin configuration (18-pin DIP): 1 /OE, 2 DQ1, 3 DQ2, 4 /W, 5 /RAS, 9 VCC, 15 DQ3, 16 /CAS, 17 DQ4, 18 VSS"
 mjk = "Marko Makela/MJK, Replace SID 8580 by SID 6581 (CR7 = 9.1/10 V zener next to the keyboard connector): https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html"
 
 # kind: "dc" = DC rail, "ac" = AC supply, "logic" = digital signal, "gnd" = ground.
@@ -209,9 +211,31 @@ pins = [
   { number = 1,  name = "PHI0",  net = "PHI0",  src = "gs" },
   { number = 6,  name = "VCC",   net = "+5V",   src = "gs" },
   { number = 7,  name = "A0",    net = "A0",    src = "gs" },
-  { number = 21, name = "GND",   net = "GND" },
+  { number = 8, name = "A1", net = "A1", src = "ds6510" },
+  { number = 9, name = "A2", net = "A2", src = "ds6510" },
+  { number = 10, name = "A3", net = "A3", src = "ds6510" },
+  { number = 11, name = "A4", net = "A4", src = "ds6510" },
+  { number = 12, name = "A5", net = "A5", src = "ds6510" },
+  { number = 13, name = "A6", net = "A6", src = "ds6510" },
+  { number = 14, name = "A7", net = "A7", src = "ds6510" },
+  { number = 15, name = "A8", net = "A8", src = "ds6510" },
+  { number = 16, name = "A9", net = "A9", src = "ds6510" },
+  { number = 17, name = "A10", net = "A10", src = "ds6510" },
+  { number = 18, name = "A11", net = "A11", src = "ds6510" },
+  { number = 19, name = "A12", net = "A12", src = "ds6510" },
+  { number = 20, name = "A13", net = "A13", src = "ds6510" },
+  { number = 21, name = "GND",   net = "GND",   src = "ds6510" },
+  { number = 22, name = "A14", net = "A14", src = "ds6510" },
   { number = 23, name = "A15",   net = "A15",   src = "gs" },
+  { number = 30, name = "D7", net = "D7", src = "ds6510" },
+  { number = 31, name = "D6", net = "D6", src = "ds6510" },
+  { number = 32, name = "D5", net = "D5", src = "ds6510" },
+  { number = 33, name = "D4", net = "D4", src = "ds6510" },
+  { number = 34, name = "D3", net = "D3", src = "ds6510" },
+  { number = 35, name = "D2", net = "D2", src = "ds6510" },
+  { number = 36, name = "D1", net = "D1", src = "ds6510" },
   { number = 37, name = "D0",    net = "D0",    src = "gs" },
+  { number = 38, name = "R/W", net = "RW", src = "ds6510" },
   { number = 39, name = "PHI2",  net = "PHI2",  src = "gs" },
   { number = 40, name = "/RES",  net = "RESET", src = "gs" },
 ]
@@ -225,6 +249,16 @@ size_mm = [20.8, 63.4]
 verified = true
 sources = ["rr", "moc", "rrr", "bb"]
 pins = [
+  { number = 12, name = "/CIA2", net = "CIA2_CS", src = "sch" },
+  { number = 13, name = "/CHAROM", net = "CHAROM_CS", src = "sch" },
+  # Colour RAM (1K x 4) is inside the Super PLA: its data pins go to the
+  # VIC-II colour inputs D8-D11 (sch: U8 18-21 -> U7 38-35).
+  { number = 18, name = "CD0", net = "D8",  src = "sch" },
+  { number = 19, name = "CD1", net = "D9",  src = "sch" },
+  { number = 20, name = "CD2", net = "D10", src = "sch" },
+  { number = 21, name = "CD3", net = "D11", src = "sch" },
+  { number = 22, name = "/CASRAM", net = "CASRAM", src = "sch" },
+  { number = 34, name = "/CIA1", net = "CIA1_CS", src = "sch" },
   { number = 44, name = "/ROML", net = "ROML", src = "gs" },
   { number = 50, name = "/ROMH", net = "ROMH", src = "gs" },
 ]
@@ -322,9 +356,11 @@ sources = ["rr", "moc", "rrr"]
 pins = [
   { number = 1,  name = "GND", net = "GND" },
   { number = 20, name = "VCC", net = "+5V" },
+  { number = 23, name = "/CS", net = "CIA2_CS", src = "sch" },
 ]
 
-# 2x 41464 (64K x 4) DRAM: U10 holds D0-D3, U11 holds D4-D7 (moc).
+# 2x 41464 (64K x 4) DRAM: U10 holds D0-D3, U11 holds D4-D7 (moc). Data pins
+# from the Rev B schematic: DQ1-DQ4 = pins 2, 3, 15, 17 (ds41464).
 [[components]]
 designator = "U10"
 part = "41464 DRAM 64Kx4 (D0-D3)"
@@ -334,8 +370,15 @@ size_mm = [10.0, 24.3]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
+  { number = 1,  name = "/OE",  net = "GND", src = "sch" },
+  { number = 2,  name = "DQ1",  net = "D0",  src = "sch" },
+  { number = 3,  name = "DQ2",  net = "D1",  src = "sch" },
   { number = 5,  name = "/RAS", net = "RAS", src = "gs" },
-  { number = 16, name = "/CAS", net = "CAS", src = "gs" },
+  { number = 9,  name = "VCC",  net = "+5V", src = "sch" },
+  { number = 15, name = "DQ3",  net = "D2",  src = "sch" },
+  { number = 16, name = "/CAS", net = "CASRAM", src = "sch" },
+  { number = 17, name = "DQ4",  net = "D3",  src = "sch" },
+  { number = 18, name = "VSS",  net = "GND", src = "sch" },
 ]
 [[components]]
 designator = "U11"
@@ -346,6 +389,13 @@ size_mm = [9.2, 24.3]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
+  { number = 1,  name = "/OE",  net = "GND", src = "sch" },
+  { number = 2,  name = "DQ1",  net = "D4",  src = "sch" },
+  { number = 3,  name = "DQ2",  net = "D5",  src = "sch" },
   { number = 5,  name = "/RAS", net = "RAS", src = "gs" },
-  { number = 16, name = "/CAS", net = "CAS", src = "gs" },
+  { number = 9,  name = "VCC",  net = "+5V", src = "sch" },
+  { number = 15, name = "DQ3",  net = "D6",  src = "sch" },
+  { number = 16, name = "/CAS", net = "CASRAM", src = "sch" },
+  { number = 17, name = "DQ4",  net = "D7",  src = "sch" },
+  { number = 18, name = "VSS",  net = "GND", src = "sch" },
 ]
