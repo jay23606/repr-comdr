@@ -12,9 +12,13 @@
 //! - [`sim`]: evaluates rails, signals and the visible symptom for a board
 //!   with a set of faults, and answers instrument measurements.
 //! - [`case`]: a repair case = board + hidden faults + customer story.
+//! - [`effort`]: effort points the player spends, budget and rating.
+//! - [`docs`]: links to datasheets and schematics for each part.
 
 pub mod board;
 pub mod case;
+pub mod docs;
+pub mod effort;
 pub mod fault;
 pub mod pla;
 pub mod sim;

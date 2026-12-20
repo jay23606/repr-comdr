@@ -1,0 +1,195 @@
+# Documentation shown in the game next to each part: datasheets, pinouts and
+# reference pages, so the player can check every reading against the real
+# chip documentation.
+#
+# LINKS ONLY. No document, scan or text from these sites is copied into this
+# repository (docs/LICENSING.md); the game opens the link in the browser.
+#
+# [[parts]] entries match a component when any string in `match` occurs in its
+# `part` text (case-insensitive). A component can match several entries.
+# [[board]] entries are shown for the whole board.
+#
+# kind: "datasheet" (manufacturer data), "reference" (wiki, technical notes),
+# "schematic", "manual", "measurements".
+
+[[board]]
+board = "250469"
+title = "Commodore C64/C64C Service Manual 314001-03 (1992), PDF"
+kind = "manual"
+url = "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/servicemanuals/C64-C64C_Service_Manual_314001-03_(1992_Mar).pdf"
+
+[[board]]
+board = "250469"
+title = "Schematic 250469 Rev B, left half (corrected)"
+kind = "schematic"
+url = "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-left-corrected2.gif"
+
+[[board]]
+board = "250469"
+title = "Schematic 250469 Rev B, right half (corrected)"
+kind = "schematic"
+url = "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif"
+
+[[board]]
+board = "250469"
+title = "C64 Diagnostic Instruction and Troubleshooting Manual 326070-01, PDF"
+kind = "manual"
+url = "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/servicemanuals/C64_Diagnostic_Instruction_and_Troubleshooting_Manual_(326070-01).pdf"
+
+[[board]]
+board = "250469"
+title = "Oscilloscope measurements on a working C64 (tech.guitarsite.de)"
+kind = "measurements"
+url = "http://tech.guitarsite.de/c64_scope.html"
+
+[[board]]
+board = "250469"
+title = "ASSY 250469 board notes (Retro Rewind wiki)"
+kind = "reference"
+url = "https://hd.retrorewind.ca/commodore/c64/assy-250469"
+
+# ------------------------------------------------------------------ CPU ----
+
+[[parts]]
+match = ["8500", "6510"]
+[[parts.links]]
+title = "MOS 6510 / 8500 pin description (MJK C-64 Workshop)"
+kind = "reference"
+url = "https://ist.uwaterloo.ca/~schepers/MJK/6510.html"
+[[parts.links]]
+title = "MOS Technology 6510 (C64-Wiki)"
+kind = "reference"
+url = "https://www.c64-wiki.com/wiki/MOS_Technology_6510"
+[[parts.links]]
+title = "MOS Technology Data Catalog 1982, PDF (bitsavers)"
+kind = "datasheet"
+url = "https://bitsavers.mirrorservice.org/components/mosTechnology/_dataBooks/1982_MOS_Technology_Data_Catalog.pdf"
+
+# ------------------------------------------------------------------ PLA ----
+
+[[parts]]
+match = ["PLA", "252535", "251715", "906114"]
+[[parts.links]]
+title = "The C64 PLA Dissected (Thomas Giesel), PDF"
+kind = "reference"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/c64_pla_dissected_r1.1_a4ds.pdf"
+[[parts.links]]
+title = "PLA (C64 chip) (C64-Wiki)"
+kind = "reference"
+url = "https://www.c64-wiki.com/wiki/PLA_(C64_chip)"
+[[parts.links]]
+title = "C64 PLA equations (c64-pla.txt)"
+kind = "reference"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/c64-pla.txt"
+
+# ----------------------------------------------------------------- ROMs ----
+
+[[parts]]
+match = ["23128", "251913"]
+[[parts.links]]
+title = "23128 mask ROM data (zimmers chipdata, ZIP)"
+kind = "datasheet"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/23128.zip"
+
+[[parts]]
+match = ["2332", "901225"]
+[[parts.links]]
+title = "MOS 2332 ROM datasheet (Feb 1980), PDF"
+kind = "datasheet"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/mos_2332_rom_feb_1980.pdf"
+
+# --------------------------------------------------------------- VIC-II ----
+
+[[parts]]
+match = ["VIC-II", "8565", "8562", "6569", "6567"]
+[[parts.links]]
+title = "MOS 6567 VIC-II preliminary datasheet, PDF"
+kind = "datasheet"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6567_vicII_preliminary.pdf"
+[[parts.links]]
+title = "MOS Technology 8565 (C64-Wiki)"
+kind = "reference"
+url = "https://c64-wiki.com/wiki/MOS_Technology_8565"
+[[parts.links]]
+title = "VIC-II pin description (MJK C-64 Workshop)"
+kind = "reference"
+url = "https://ist.uwaterloo.ca/~schepers/MJK/vic2.html"
+[[parts.links]]
+title = "The MOS 6567/6569 video controller and its application in the C64 (Christian Bauer)"
+kind = "reference"
+url = "https://ist.uwaterloo.ca/~schepers/MJK/ascii/VIC-Article.txt"
+
+# ---------------------------------------------------------------- Clock ----
+
+[[parts]]
+match = ["8701"]
+[[parts.links]]
+title = "MOS 8701 clock generator notes (zimmers chipdata)"
+kind = "datasheet"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/8701.txt"
+
+# ------------------------------------------------------------------ SID ----
+
+[[parts]]
+match = ["SID", "8580", "6581"]
+[[parts.links]]
+title = "MOS 6581 SID datasheet, PDF (8580 is register compatible; VDD 9 V instead of 12 V)"
+kind = "datasheet"
+url = "https://www.cpcwiki.eu/imgs/9/9d/Mos_6581_sid.pdf"
+[[parts.links]]
+title = "SID (C64-Wiki): 6581 and 8580 variants"
+kind = "reference"
+url = "https://www.c64-wiki.com/wiki/SID"
+[[parts.links]]
+title = "SID pin description (MJK C-64 Workshop)"
+kind = "reference"
+url = "https://ist.uwaterloo.ca/~schepers/MJK/sid.html"
+[[parts.links]]
+title = "Replacing an 8580 by a 6581: supply differences (MJK)"
+kind = "reference"
+url = "https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html"
+
+# ------------------------------------------------------------------ CIA ----
+
+[[parts]]
+match = ["6526", "CIA"]
+[[parts.links]]
+title = "CIA 6526 pin description (MJK C-64 Workshop)"
+kind = "reference"
+url = "https://ist.uwaterloo.ca/~schepers/MJK/cia.html"
+[[parts.links]]
+title = "MOS 6526 CIA datasheet (zimmers chipdata, ZIP)"
+kind = "datasheet"
+url = "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6526.zip"
+
+# ----------------------------------------------------------------- DRAM ----
+
+[[parts]]
+match = ["41464", "4464"]
+[[parts.links]]
+title = "TI MOS Memory Data Book 1986 (TMS4464 = 41464, 64K x 4 DRAM), PDF"
+kind = "datasheet"
+url = "https://kuiper.mirrorservice.org/sites/www.bitsavers.org/components/ti/_dataBooks/1986_SMYD006_TI_MOS_Memory_Data_Book.pdf"
+
+# ------------------------------------------------------------ Discretes ----
+
+[[parts]]
+match = ["2SC1815"]
+[[parts.links]]
+title = "Toshiba 2SC1815 datasheet"
+kind = "datasheet"
+url = "https://www.alldatasheet.net/datasheet-pdf/pdf/562992/TOSHIBA/2SC1815.html"
+
+[[parts]]
+match = ["Fuse"]
+[[parts.links]]
+title = "Service Manual 314001-03: parts list with fuse 903556-18, PDF"
+kind = "manual"
+url = "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/servicemanuals/C64-C64C_Service_Manual_314001-03_(1992_Mar).pdf"
+
+[[parts]]
+match = ["power supply"]
+[[parts.links]]
+title = "C64 power supply: pinout and known failures (C64-Wiki)"
+kind = "reference"
+url = "https://www.c64-wiki.com/wiki/Power_Supply"

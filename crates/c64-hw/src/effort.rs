@@ -1,0 +1,230 @@
+//! Effort points: the bench time a repair costs.
+//!
+//! Every action at the bench costs points; one point is roughly one minute of
+//! a technician's time. Each case gets a generous budget: about twice what a
+//! careful technician would need for diagnosis plus the necessary part swaps.
+//! Going over budget never fails the case. It only lowers the rating, so the
+//! player is rewarded for thinking before desoldering, but is never stuck.
+//!
+//! Looking up documentation is free on purpose: reading the datasheet is what
+//! a good technician does first.
+
+use crate::board::{ComponentDef, ComponentKind};
+use crate::case::{Case, CaseOutcome};
+
+/// Power the machine on and wait for it to boot.
+pub const COST_POWER_ON: u32 = 1;
+pub const COST_POWER_OFF: u32 = 0;
+/// One multimeter reading (DC or AC) on a pin.
+pub const COST_MEASURE: u32 = 1;
+/// One logic probe reading on a pin.
+pub const COST_PROBE: u32 = 1;
+/// Handing back a machine that is not fixed: the customer brings it back.
+pub const COST_RETURN_UNFIXED: u32 = 15;
+/// Diagnosis allowance in the default budget (power-up, measurements).
+pub const DIAGNOSIS_ALLOWANCE: u32 = 20;
+
+/// Number of pins a technician has to desolder for this kind of part on the
+/// 250469 board. Used for the replacement cost.
+fn pin_count(kind: ComponentKind) -> Option<u32> {
+    use ComponentKind::*;
+    match kind {
+        Pla => Some(64), // 252535-01, 64-pin DIP
+        Cpu | Vic | Cia => Some(40),
+        RomBasic | RomKernal | Sid => Some(28), // 23128 ROM, 8580 SID
+        RomChar => Some(24),                    // 2332
+        Dram => Some(18),                       // 41464
+        Oscillator => Some(16),                 // 8701
+        _ => None,
+    }
+}
+
+/// Points to replace a part: desolder, clean the holes, solder the new part,
+/// inspect. Soldered DIP chips cost 10 points plus a quarter point per pin.
+pub fn replace_cost(c: &ComponentDef) -> u32 {
+    if let Some(pins) = pin_count(c.kind) {
+        return 10 + pins.div_ceil(4);
+    }
+    match c.kind {
+        // External brick: unplug, plug in a known good one.
+        ComponentKind::PowerSupply => 2,
+        ComponentKind::Fuse => 5,
+        ComponentKind::Regulator => 8,
+        // Small discretes (transistor, diode, rectifier) and anything new.
+        _ => 8,
+    }
+}
+
+/// Default budget for a case: twice the ideal path, so it is never tight.
+pub fn default_budget(case: &Case) -> u32 {
+    let Some(board) = crate::builtin::board(&case.board) else {
+        return 2 * DIAGNOSIS_ALLOWANCE;
+    };
+    let mut parts: Vec<&str> = case.faults.iter().map(|f| f.component()).collect();
+    parts.sort_unstable();
+    parts.dedup();
+    let swaps: u32 = parts
+        .iter()
+        .filter_map(|d| board.component(d))
+        .map(replace_cost)
+        .sum();
+    2 * (DIAGNOSIS_ALLOWANCE + swaps)
+}
+
+/// One charged action, for the work log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub action: String,
+    pub cost: u32,
+}
+
+/// Running account of effort spent on one case.
+#[derive(Debug, Clone)]
+pub struct Ledger {
+    budget: u32,
+    spent: u32,
+    log: Vec<Entry>,
+    closed: Option<CaseOutcome>,
+}
+
+impl Ledger {
+    pub fn new(budget: u32) -> Self {
+        Self {
+            budget: budget.max(1),
+            spent: 0,
+            log: Vec::new(),
+            closed: None,
+        }
+    }
+
+    pub fn for_case(case: &Case) -> Self {
+        Self::new(case.effort_budget.unwrap_or_else(|| default_budget(case)))
+    }
+
+    pub fn budget(&self) -> u32 {
+        self.budget
+    }
+
+    pub fn spent(&self) -> u32 {
+        self.spent
+    }
+
+    /// Points left; negative when over budget.
+    pub fn remaining(&self) -> i64 {
+        i64::from(self.budget) - i64::from(self.spent)
+    }
+
+    pub fn log(&self) -> &[Entry] {
+        &self.log
+    }
+
+    /// The outcome the case was closed with, if the customer took it home.
+    pub fn closed(&self) -> Option<CaseOutcome> {
+        self.closed
+    }
+
+    /// Book an action. Ignored once the case is closed.
+    pub fn charge(&mut self, action: impl Into<String>, cost: u32) {
+        if self.closed.is_some() {
+            return;
+        }
+        self.spent += cost;
+        self.log.push(Entry {
+            action: action.into(),
+            cost,
+        });
+    }
+
+    /// The machine goes back to the customer. Unfixed machines come back and
+    /// cost extra; a fixed machine closes the case.
+    pub fn hand_back(&mut self, outcome: CaseOutcome) {
+        if self.closed.is_some() {
+            return;
+        }
+        match outcome {
+            CaseOutcome::Fixed => {
+                self.log.push(Entry {
+                    action: "Returned to customer: fixed".into(),
+                    cost: 0,
+                });
+                self.closed = Some(outcome);
+            }
+            _ => self.charge("Returned to customer, came back", COST_RETURN_UNFIXED),
+        }
+    }
+
+    /// 0-3 stars. Only a fixed case earns stars: 3 within 60 % of the budget,
+    /// 2 within the budget, 1 over budget.
+    pub fn stars(&self) -> u8 {
+        if self.closed != Some(CaseOutcome::Fixed) {
+            return 0;
+        }
+        let used = u64::from(self.spent) * 100 / u64::from(self.budget);
+        match used {
+            0..=60 => 3,
+            61..=100 => 2,
+            _ => 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builtin;
+
+    #[test]
+    fn bigger_chips_cost_more_to_replace() {
+        let b = builtin::board("250469").unwrap();
+        let cost = |d| replace_cost(b.component(d).unwrap());
+        assert!(cost("U8") > cost("U6")); // 64-pin PLA vs 40-pin CPU
+        assert!(cost("U6") > cost("U10")); // CPU vs 18-pin DRAM
+        assert!(cost("U10") > cost("F1"));
+        assert!(cost("F1") > cost("PSU"));
+    }
+
+    #[test]
+    fn every_case_budget_covers_the_ideal_path_generously() {
+        for case in builtin::cases() {
+            let ledger = Ledger::for_case(&case);
+            let b = builtin::board(&case.board).unwrap();
+            let ideal: u32 = DIAGNOSIS_ALLOWANCE
+                + case
+                    .faults
+                    .iter()
+                    .map(|f| replace_cost(b.component(f.component()).unwrap()))
+                    .sum::<u32>();
+            assert!(
+                ledger.budget() >= ideal * 3 / 2,
+                "{}: budget {} too tight for ideal path {ideal}",
+                case.id,
+                ledger.budget()
+            );
+        }
+    }
+
+    #[test]
+    fn stars_follow_budget_use() {
+        let mut l = Ledger::new(100);
+        l.charge("work", 50);
+        assert_eq!(l.stars(), 0, "no stars before the case is closed");
+        l.hand_back(CaseOutcome::NotFixed);
+        assert_eq!(l.spent(), 50 + COST_RETURN_UNFIXED);
+        assert!(l.closed().is_none());
+        l.hand_back(CaseOutcome::Fixed);
+        assert_eq!(l.stars(), 2);
+        l.charge("after close", 100);
+        assert_eq!(l.spent(), 65, "closed case takes no more charges");
+
+        let mut l = Ledger::new(100);
+        l.charge("quick", 30);
+        l.hand_back(CaseOutcome::Fixed);
+        assert_eq!(l.stars(), 3);
+
+        let mut l = Ledger::new(100);
+        l.charge("slow", 130);
+        l.hand_back(CaseOutcome::Fixed);
+        assert_eq!(l.stars(), 1, "over budget still earns a star");
+        assert_eq!(l.remaining(), -30);
+    }
+}

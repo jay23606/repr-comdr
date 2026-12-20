@@ -39,6 +39,20 @@ func _initialize() -> void:
 	check(b.screen() == "ready", "READY after replacing PLA")
 	check(b.evaluate() == "fixed", "case evaluates as fixed")
 
+	var e: Dictionary = b.effort()
+	check(e.spent > 0 and e.spent < e.budget, "effort charged within budget: %d/%d" % [e.spent, e.budget])
+	check(b.hand_back() == "fixed" and b.effort().closed, "hand back closes the case")
+	check(b.effort().stars >= 1, "fixed case earns stars")
+	check(b.replace_cost("U8") > b.replace_cost("U10"), "64-pin PLA costs more than DRAM")
+	check(b.docs("U9").size() >= 2, "SID has documentation links")
+	check(b.board_docs().size() >= 3, "board documentation links")
+
+	b.load_case("001_dead_pla")
+	check(b.effort().spent == 0, "fresh case starts at zero effort")
+	b.set_power(true)
+	b.hand_back()
+	check(not b.effort().closed and b.effort().spent > 1, "unfixed hand back costs extra")
+
 	b.load_case("002_blown_fuse")
 	b.set_power(true)
 	check(b.screen() == "ready" and b.audio() == "silent", "blown fuse: picture ok, no sound")
@@ -50,10 +64,12 @@ func _initialize() -> void:
 	await process_frame
 	check(scene.component_nodes.has("U8"), "main scene built the board")
 	scene._select("U6")
-	check(scene.ui.selected.text.contains("verified"), "selection shows verification state")
+	check(scene.ui.verified.text.contains("verified"), "selection shows verification state")
 	scene.ui.power.button_pressed = true
 	scene._measure("dc")
 	check(scene.ui.reading.text.contains("V DC"), "UI measurement shows a reading: " + scene.ui.reading.text)
+	check(scene.ui.docs_box.get_child_count() >= 2, "part panel lists documentation links")
+	check(scene.ui.effort.text.contains("Effort"), "effort shown: " + scene.ui.effort.text)
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

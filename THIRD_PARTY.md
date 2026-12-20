@@ -29,3 +29,4 @@ Used only to compare behaviour or read facts; no code or content copied.
 | Reference | URL | License | Use |
 |---|---|---|---|
 | VICE emulator | https://vice-emu.sourceforge.io/ | GPL-2.0+ | behaviour comparison only |
+| Datasheets, schematics, manuals linked in the game | see `crates/c64-hw/data/docs.toml` | various (zimmers.net, C64-Wiki, MJK, bitsavers, cpcwiki, alldatasheet) | links only, opened in the player's browser | no document or text copied into the repo |
