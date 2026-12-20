@@ -7,7 +7,14 @@ when it is added. See [docs/LICENSING.md](docs/LICENSING.md) for the policy.
 
 | Component | Location in repo | Source (URL) | Author | License | Verified on | Notes |
 |---|---|---|---|---|---|---|
-| _none yet_ | | | | | | |
+| godot-rust: `godot`, `godot-core`, `godot-ffi`, `godot-macros`, `godot-codegen`, `godot-bindings`, `godot-cell`, `gdextension-api` | Cargo dependency | https://github.com/godot-rust/gdext | godot-rust contributors | MPL-2.0 | 2026-12-20 | unmodified dependency only |
+| `serde`, `serde_core`, `serde_derive`, `serde_spanned` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 | 2026-12-20 | transitive |
+| `toml`, `toml_datetime`, `toml_parser`, `toml_writer` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 | 2026-12-20 | transitive |
+| `glam`, `libc`, `proc-macro2`, `quote`, `syn`, `heck`, `nanoserde`, `unicode-ident` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 (unicode-ident also Unicode-3.0) | 2026-12-20 | transitive |
+| `nanoserde-derive`, `venial`, `winnow` | Cargo dependency | https://crates.io | various | MIT | 2026-12-20 | transitive |
+| Godot Engine 4.8 | runtime, not in repo | https://godotengine.org | Godot Engine contributors | MIT | 2026-12-20 | editor/export templates installed separately |
+
+Licenses of Cargo dependencies are enforced in CI by `cargo-deny` (see `deny.toml`).
 
 ## Assets (photos, textures, 3D models, sounds, fonts, documents)
 
