@@ -29,6 +29,10 @@ pub enum ComponentKind {
     Sid,
     Cia,
     Dram,
+    /// Glue logic: 74xx TTL gates and 4066 analog switches (14-pin DIP).
+    /// Each gate's role comes from the nets on its pins; on 250469 U23
+    /// (74LS14) and U22 (7406) form the power-on reset (see `sim.rs`).
+    Logic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

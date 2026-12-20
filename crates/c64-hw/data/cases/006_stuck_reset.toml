@@ -1,0 +1,19 @@
+id = "006_stuck_reset"
+board = "250469"
+title = "Power light on, nothing else"
+customer = "The red light comes on, the screen stays black. No READY, no cursor, not even a flicker when I switch it on."
+faults = [ { kind = "dead", component = "U23" } ]
+background = """
+The CPU only starts once its /RES line (pin 40) goes high. On 250469 the
+power-on reset is C43 (220 uF) charging through RP3 into the 74LS14 Schmitt
+inverter U23 (pin 5 in, pin 6 out); U23 drives two open-collector inverters
+of the 7406 U22, whose pin 2 is /RES for the CPU and both CIAs (pull-up RP6).
+With U23 dead, U22's TTL inputs float, which a TTL gate reads as high, so
+U22 keeps /RES low forever: the clocks and the VIC-II run, the CPU does not.
+A classic check on a black screen is whether the reset line is high.
+Simplified here as a fully dead U23.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-left-corrected2.gif (reset circuit: C43, RP3, CR5, U23 pins 5/6, U22 pins 1/2 and 5/6)",
+  "https://ist.uwaterloo.ca/~schepers/MJK/blackscreen.html (black screen flowchart: is the reset line high?)",
+]

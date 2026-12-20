@@ -418,3 +418,82 @@ pins = [
   { number = 17, name = "DQ4",  net = "D7",  src = "sch" },
   { number = 18, name = "VSS",  net = "GND", src = "sch" },
 ]
+
+# Glue logic (Rev B schematic, left sheet, legend "U22 7406, U23 74LS14,
+# U3 74LS08"; parts list sm: U3 74LS08, U18/U21 4066, U22 7406, U23 74LS14).
+# Power-on reset (sch): C43 220 uF charges through RP3 3.3k (CR5 discharges it
+# at power-off) into the Schmitt inverter U23 pin 5; U23 pin 6 drives two
+# open-collector inverters of U22: pin 1 -> pin 2 = /RES of the CPU and CIAs
+# (pull-up RP6), pin 5 -> pin 6 = /EXTRES for the expansion and user port.
+# Positions from the board photo: U3, U22, U21 sit in a row behind the CPU;
+# U18 next to CIA #1; U23's label is hidden on the photo, the 14-pin chip
+# beside C43 near CN10 is taken as U23 (to confirm).
+[[components]]
+designator = "U3"
+part = "74LS08 quad 2-input AND (AEC/RDY, PHI0 gating)"
+kind = "logic"
+pos_mm = [110.9, 18.9]
+size_mm = [10.0, 19.0]
+verified = true
+sources = ["sm", "sch"]
+pins = [
+  { number = 7,  name = "GND", net = "GND", src = "sch" },
+  { number = 14, name = "VCC", net = "+5V", src = "sch" },
+]
+
+[[components]]
+designator = "U22"
+part = "7406 hex inverter, open collector (reset driver, serial bus)"
+kind = "logic"
+pos_mm = [131.1, 18.9]
+size_mm = [10.0, 19.0]
+verified = true
+sources = ["sm", "sch"]
+pins = [
+  { number = 1,  name = "1A",  net = "RESET_N", src = "sch" },
+  { number = 2,  name = "1Y",  net = "RESET",   src = "sch" },
+  { number = 5,  name = "3A",  net = "RESET_N", src = "sch" },
+  { number = 6,  name = "3Y",  net = "EXTRES",  src = "sch" },
+  { number = 7,  name = "GND", net = "GND",     src = "sch" },
+  { number = 14, name = "VCC", net = "+5V",     src = "sch" },
+]
+
+[[components]]
+designator = "U21"
+part = "4066 quad analog switch"
+kind = "logic"
+pos_mm = [152.2, 18.9]
+size_mm = [10.0, 19.0]
+sources = ["sm"]
+pins = [
+  { number = 7,  name = "VSS", net = "GND" },
+  { number = 14, name = "VDD", net = "+5V" },
+]
+
+[[components]]
+designator = "U18"
+part = "4066 quad analog switch (paddle POT X/Y select)"
+kind = "logic"
+pos_mm = [266.4, 60.1]
+size_mm = [9.0, 19.0]
+verified = true
+sources = ["sm", "sch"]
+pins = [
+  { number = 7,  name = "VSS", net = "GND", src = "sch" },
+  { number = 14, name = "VDD", net = "+5V", src = "sch" },
+]
+
+[[components]]
+designator = "U23"
+part = "74LS14 hex Schmitt inverter (power-on reset, TOD 50/60 Hz)"
+kind = "logic"
+pos_mm = [30.9, 40.0]
+size_mm = [10.0, 19.0]
+verified = true
+sources = ["sm", "sch"]
+pins = [
+  { number = 5,  name = "3A",  net = "RESET_RC", src = "sch" },
+  { number = 6,  name = "3Y",  net = "RESET_N",  src = "sch" },
+  { number = 7,  name = "GND", net = "GND",      src = "sch" },
+  { number = 14, name = "VCC", net = "+5V",      src = "sch" },
+]

@@ -228,3 +228,33 @@ match = ["power supply"]
 title = "C64 power supply: pinout and known failures (C64-Wiki)"
 kind = "reference"
 url = "https://www.c64-wiki.com/wiki/Power_Supply"
+
+# Glue logic. Texas Instruments still publishes these families; any
+# equivalent second-source datasheet has the same pinout.
+[[parts]]
+match = ["74LS08"]
+[[parts.links]]
+title = "SN74LS08 quad 2-input AND gate, datasheet (TI)"
+kind = "datasheet"
+url = "https://www.ti.com/lit/ds/symlink/sn74ls08.pdf"
+
+[[parts]]
+match = ["74LS14"]
+[[parts.links]]
+title = "SN74LS14 hex Schmitt-trigger inverter, datasheet (TI)"
+kind = "datasheet"
+url = "https://www.ti.com/lit/ds/symlink/sn74ls14.pdf"
+
+[[parts]]
+match = ["7406"]
+[[parts.links]]
+title = "SN7406 hex inverter, open-collector outputs, datasheet (TI)"
+kind = "datasheet"
+url = "https://www.ti.com/lit/ds/symlink/sn7406.pdf"
+
+[[parts]]
+match = ["4066"]
+[[parts.links]]
+title = "CD4066B quad bilateral switch, datasheet (TI)"
+kind = "datasheet"
+url = "https://www.ti.com/lit/ds/symlink/cd4066b.pdf"
