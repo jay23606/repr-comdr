@@ -101,8 +101,8 @@ Odsouhlaseno Honzou 20. 12. 2026.
 ### Cílový hardware
 
 - **Pouze C64 s krátkou deskou (short board), ASSY 250469** (C64C a pozdní „breadbin“).
-  Číslo desky je potřeba ještě potvrdit (zaznělo „končí na 469“), včetně toho,
-  které revize desky budeme modelovat.
+  Modelujeme poslední revizi krátké desky. Konkrétní revizi a osazení
+  (čipy, hodnoty součástek) je při implementaci potřeba ověřit podle schémat a fotek desky.
 - Disková jednotka 1541 přijde až v další fázi.
 - Cartridge Nordic Power a Retro Replay jsou přesunuté do další fáze. Jejich firmware
   se do repozitáře neukládá (stejně jako ROM Commodore).
