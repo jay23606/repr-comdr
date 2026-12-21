@@ -296,7 +296,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   SubViewport), otáčení levým tahem myši, zoom kolečkem; DIP s nožičkami,
   zářezem a tečkou u pinu 1, potisk dílu.
 - 3D stůl: deska, díly jako kvádry s popisky, TV s emulovaným obrazem, LED.
-  Výběr dílu kliknutím, dvojklik plynule natočí kameru kolmo shora na díl a
+  Tažení levou myší (#94, i WASD) posouvá scénu tak, že uchopený bod zůstává
+  pod kurzorem; pravá myš otáčí. Výběr dílu kliknutím (platí až puštění
+  tlačítka bez tažení), dvojklik plynule natočí kameru kolmo shora na díl a
   přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
 - Pojistka F1 (#91): skleněná, v držácích, drátek uvnitř; prasklá je vidět na
@@ -391,7 +393,13 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    „SID $D41B-$D41C“: hlas 3 při hlasitosti 0, OSC3 se musí hýbat, test bit
    ho drží na 0, ENV3 vyjede na $FF a spadne na 0. Mrtvý SID je tak BAD
    i bez poslechu.
-4. ~~**Osciloskop**~~ (hotovo v1, `sim/scope.rs`): plovoucí obrazovka 10×8
+4. ~~**Osciloskop**~~ (hotovo v1, `sim/scope.rs`; #95: dvě sondy, žlutá a
+   modrá, `game/scripts/probes.gd`). Dokud je osciloskop otevřený, klik na
+   pin (nebo volba v seznamu pinů) přesune vybranou sondu, za každý změněný
+   pin 1 bod; otevření, zavření a návrat na stejný pin jsou zdarma. Sondy
+   visí ve 3D na pinu, i na obrácené desce; vyjmutý díl svou sondu shodí.
+   Dva průběhy sdílejí obrazovku nad sebou, 0 V značí šipka vlevo.
+   Obrazovka je plovoucí, 10×8
    dílků, časová základna 10 ms–100 ns/dílek, V/dílek automaticky, živě 5×
    za sekundu. Průběh je model nad úrovněmi simulace, ne záznam po cyklech:
    9 V AC sinus 50 Hz, výstup můstku pila zvlnění 100 Hz (vyschlý C63 ji

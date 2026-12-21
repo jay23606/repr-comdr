@@ -244,6 +244,48 @@ func _initialize() -> void:
 	scene._unhandled_input(home)
 	check(scene.cam_target == scene.CAM_TARGET_HOME, "Home resets the view")
 
+	# Left button (#94): a drag moves the scene, a click still picks, on release.
+	var left := func(pos: Vector2, down: bool) -> void:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = pos
+		scene._unhandled_input(ev)
+	var move := func(pos: Vector2, mask: int) -> void:
+		var ev := InputEventMouseMotion.new()
+		ev.button_mask = mask
+		ev.position = pos
+		scene._unhandled_input(ev)
+	await physics_frame
+	await physics_frame
+	# The test window is tiny, so its panels cover it: hide them for the mouse.
+	for k in ["panel", "tools_panel"]:
+		scene.ui[k].visible = false
+	scene._update_camera()
+	scene._select("")
+	var at: Vector2 = scene.camera.unproject_position(scene.component_nodes["U6"].global_position)
+	left.call(at, true)
+	check(scene.selected == "", "pressing the left button picks nothing yet")
+	left.call(at, false)
+	check(scene.selected == "U6", "left click selects the part: " + scene.selected)
+	scene._select("")
+	var held: Vector3 = scene._bench_point(at)
+	left.call(at, true)
+	move.call(at + Vector2(2, 0), MOUSE_BUTTON_MASK_LEFT)
+	check(scene.cam_target == scene.CAM_TARGET_HOME, "a shaky click does not move the scene")
+	move.call(at + Vector2(10, 4), MOUSE_BUTTON_MASK_LEFT)
+	check(scene.camera.unproject_position(held).distance_to(at + Vector2(10, 4)) < 0.5,
+		"left drag keeps the grabbed point under the mouse")
+	left.call(at + Vector2(10, 4), false)
+	check(scene.selected == "", "a drag selects nothing")
+	left.call(at, true)
+	var t2: Vector3 = scene.cam_target
+	move.call(at + Vector2(20, 0), 0)
+	check(scene.cam_target == t2 and not scene._left_down, "a release lost over a panel ends the drag")
+	for k in ["panel", "tools_panel"]:
+		scene.ui[k].visible = true
+	scene._unhandled_input(home)
+
 	# Part in hand: remove, inspect, rotate, put back.
 	scene.ui.power.button_pressed = false
 	scene._select("U7")
@@ -462,19 +504,57 @@ func _initialize() -> void:
 	scene._load_case("004_char_rom")
 	scene.ui.power.button_pressed = true
 	scene._select("U6")
-	for i in scene.ui.pin_select.item_count:
-		if scene.ui.pin_select.get_item_text(i).contains("PHI0") or scene.ui.pin_select.get_item_text(i).contains("Φ0"):
-			scene.ui.pin_select.select(i)
+	var spent := func() -> int: return scene.bench.effort().spent
+	var e0: int = spent.call()
 	scene._on_scope()
+	check(scene.ui.scope_panel.visible and scene.scope_ch[0].part == "" and spent.call() == e0,
+		"the scope opens for free and waits for a pin")
+	var phi := -1
+	for p in scene.component_data["U6"].pins:
+		if p.name.contains("PHI0") or p.name.contains("Φ0"):
+			phi = p.number
 	scene.ui.timebase.select(4)
-	scene._capture_scope()
+	# Clicks on pins (#95), as the ray from above hits them.
+	var click_pin := func(d: String, pin: int) -> void:
+		var at_pin: Vector3 = scene.board_root.global_transform * scene._pin_spot(d, pin, Vector3.INF)
+		var hit: Dictionary = scene._hit_ray(at_pin + Vector3(0, 0.2, 0), at_pin - Vector3(0, 0.01, 0))
+		scene._pick_hit(hit)
+		scene._scope_click(hit)
+	await physics_frame
+	await physics_frame
+	click_pin.call("U6", phi)
+	var ch: Dictionary = scene.scope_ch[0]
 	var lo := 99.0
 	var hi := -99.0
-	for col in scene.scope_trace:
+	for col in ch.trace:
 		lo = minf(lo, col.x)
 		hi = maxf(hi, col.y)
-	check(scene.ui.scope_panel.visible and scene.scope_trace.size() == scene.SCOPE_W and hi - lo > 1.0,
-		"scope shows a trace on %s: %.2f..%.2f V" % [scene.ui.scope_info.text, lo, hi])
+	check(ch.part == "U6" and ch.pin == phi and ch.trace.size() == scene.SCOPE_W and hi - lo > 1.0,
+		"clicking a pin shows its trace: %s, %.2f..%.2f V" % [scene.ui.scope_info[0].text, lo, hi])
+	check(spent.call() == e0 + 1, "hooking the probe costs 1 point")
+	click_pin.call("U6", phi)
+	check(spent.call() == e0 + 1, "the same pin again is free")
+	click_pin.call("U7", 1)
+	check(scene.scope_ch[0].part == "U7" and spent.call() == e0 + 2, "the open scope follows to the next pin, 1 point")
+	scene.ui.scope_probe[1].pressed.emit()
+	click_pin.call("U6", phi)
+	check(scene.scope_ch[0].part == "U7" and scene.scope_ch[1].part == "U6", "the blue probe hangs beside the yellow one")
+	check(scene.scope_ch[0].zero < 4.0 and scene.scope_ch[1].zero > 4.0, "two traces share the screen, one above the other")
+	var n0: Node3D = scene.scope_ch[0].node
+	var n1: Node3D = scene.scope_ch[1].node
+	check(n0 != null and n1 != null and n0.is_visible_in_tree(), "both probes are visible on their pins")
+	var tip: Vector3 = n1.get_child(0).global_position
+	check(tip.distance_to(scene.board_root.global_transform * scene.scope_ch[1].spot) < 0.004, "the clip sits on the pin")
+	scene.ui.scope_panel.visible = false
+	check(not n0.is_visible_in_tree(), "closing the scope puts the probes away")
+	scene._on_scope()
+	check(spent.call() == e0 + 3, "opening it again with the same pins is free")
+	scene.ui.power.button_pressed = false
+	scene._select("U7")
+	scene._on_remove()
+	check(scene.scope_ch[0].part == "" and scene.scope_ch[1].part == "U6", "a removed part drops its probe")
+	scene._on_install(false)
+	scene.ui.scope_panel.visible = false
 	scene.ui.power.button_pressed = false
 
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
