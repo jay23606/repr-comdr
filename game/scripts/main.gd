@@ -184,6 +184,9 @@ func _build_board() -> void:
 	var origin := Vector3(-size_mm.x * MM / 2.0, BOARD_TOP, -size_mm.y * MM / 2.0)
 	_box(board_root, Vector3(size_mm.x * MM, 0.0016, size_mm.y * MM),
 		Vector3(0, BOARD_TOP + 0.0008, 0), Color(0.1, 0.35, 0.18))
+	var board_tex := part_textures.board_texture()
+	if board_tex != null:
+		board_root.add_child(PartTextures.top_quad(board_tex, size_mm * MM, BOARD_TOP + 0.0016, 0.0))
 
 	for c in bench.components():
 		var d: String = c.designator
@@ -212,9 +215,14 @@ func _build_board() -> void:
 		mi.set_meta("designator", d)
 		component_nodes[d] = mi
 		var tex := part_textures.texture_for(c)
+		var q: MeshInstance3D = null
 		if tex != null:
-			var q := PartTextures.top_quad(tex, Vector2(sz.x, sz.y) * MM, h / 2.0,
+			q = PartTextures.top_quad(tex, Vector2(sz.x, sz.y) * MM, h / 2.0,
 				part_textures.rotation_for(d, sz))
+		elif board_tex != null and not c.get("off_board", false) and not c.get("unreadable", false):
+			# Its top as the board photo shows it.
+			q = PartTextures.board_quad(board_tex, pos, sz, size_mm, MM, h / 2.0)
+		if q != null:
 			q.visible = not thermal_on
 			mi.add_child(q)
 			photo_nodes[d] = q
@@ -244,7 +252,10 @@ func _build_board() -> void:
 		label.rotation_degrees = Vector3(-90, 0, 0)
 		label.position = Vector3(0, h + 0.0005, 0)
 		label.modulate = Color(0.9, 0.9, 0.9) if d != "F1" else Color(0.1, 0.1, 0.1)
-		if photo_nodes.has(d):
+		if photo_nodes.has(d) and board_tex != null:
+			# The board photo has its own silkscreen; hovering names the part.
+			label.visible = false
+		elif photo_nodes.has(d):
 			# Like silkscreen: next to the part, so the photo stays readable.
 			label.position = Vector3(0, 0.0003, (sz.y / 2.0 + 1.5) * MM) if sz.x >= sz.y \
 				else Vector3((sz.x / 2.0 + 1.5) * MM, 0.0003, 0)
@@ -272,7 +283,14 @@ func _show_place(d: String) -> void:
 	var off: bool = component_data[d].get("off_board", false)
 	component_nodes[d].visible = not out
 	footprint_nodes[d].socket.visible = sock and not off
-	footprint_nodes[d].pads.visible = out and not sock and not off
+	var pads: MeshInstance3D = footprint_nodes[d].pads
+	pads.visible = out and not sock and not off
+	if pads.visible and pads.get_child_count() == 0:
+		# Drawn once, the first time the part comes out.
+		var sz: Vector2 = component_data[d].size_mm
+		pads.add_child(PartTextures.top_quad(
+			PartTextures.footprint_texture(sz, component_data[d].get("leads", 0)),
+			sz * MM, 0.0002, 90.0 if sz.y > sz.x else 0.0))
 
 
 func _box(parent: Node, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
@@ -724,7 +742,8 @@ func _show_in_hand(d: String) -> void:
 	var leads: int = c.get("leads", 0)
 	var biggest := maxf(sz.x, sz.y) * MM
 	if leads > 0:
-		_build_dip_model(hand_root, c, part_textures.texture_for(c))
+		_build_dip_model(hand_root, c, _hand_top(c, maxf(sz.x, sz.y) * MM,
+			minf(sz.x, sz.y) * MM))
 	else:
 		var h := 0.05 if d == "PSU" else minf(sz.x, sz.y) * MM * 0.6
 		var body := _box(hand_root, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
@@ -738,8 +757,25 @@ func _show_in_hand(d: String) -> void:
 
 
 ## A DIP chip: plastic body, two rows of legs bent down, notch at pin 1 end.
+## The photo top for a part in hand (long side along X), or null: its own
+## photo, else its rectangle of the board photo.
+func _hand_top(c: Dictionary, length: float, width: float) -> MeshInstance3D:
+	var y := 0.0035 / 2.0
+	var tex := part_textures.texture_for(c)
+	if tex != null:
+		return PartTextures.top_quad(tex, Vector2(length, width), y, 0.0)
+	var board_tex := part_textures.board_texture()
+	if board_tex == null or c.get("off_board", false) or c.get("unreadable", false):
+		return null
+	var sz: Vector2 = c.size_mm
+	var q := PartTextures.board_quad(board_tex, c.pos_mm, sz, bench.board_size_mm(), MM, y)
+	if sz.y > sz.x:
+		q.rotation_degrees = Vector3(0, 90, 0)
+	return q
+
+
 ## With a photo the top is the photo and the drawn notch, dot and print go.
-func _build_dip_model(parent: Node3D, c: Dictionary, photo: Texture2D = null) -> void:
+func _build_dip_model(parent: Node3D, c: Dictionary, photo: MeshInstance3D = null) -> void:
 	var sz: Vector2 = c.size_mm
 	var length := maxf(sz.x, sz.y) * MM
 	var width := minf(sz.x, sz.y) * MM
@@ -782,7 +818,7 @@ func _build_dip_model(parent: Node3D, c: Dictionary, photo: Texture2D = null) ->
 	if photo != null:
 		notch.visible = false
 		dot.visible = false
-		body.add_child(PartTextures.top_quad(photo, Vector2(length, width), h / 2.0, 0.0))
+		body.add_child(photo)
 		return
 	_marking(body, "%s\n%s" % [c_part(c.designator), c.designator], h / 2.0 + 0.0002, length)
 

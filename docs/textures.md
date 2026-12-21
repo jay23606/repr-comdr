@@ -37,3 +37,22 @@ neprozradil číslo. Termokamera fotky skryje. Po přidání PNG spusť
 `scripts/dev-build.sh` (import Godotu) a commitni i vzniklý `*.png.import`.
 Test v `game/tests/run_tests.gd` hlídá, že každá fotka v seznamu jde načíst
 a má zdroj i licenci.
+
+## Fotka celé desky
+
+Jedna fotka celé desky shora stačí na povrch desky i na vršky všech dílů:
+hra z ní každému dílu vyřízne jeho obdélník (`pos_mm`, `size_mm` z TOML).
+Díl s vlastní fotkou v `parts.cfg` dostane tu vlastní.
+
+```
+tools/board_photo.py assets/photos/250469-revB/c64c_250469.jpg \
+    game/textures/parts/board_250469.jpg \
+    --map 5.2509,28.93,5.0116,60.08 --board 371x126
+```
+
+`--map` převádí milimetry desky na pixely fotky (`px = a·mm + b` pro x a y),
+napasované podle středů velkých čipů. V `parts.cfg` pak sekce `[board]`
+s `file`, `source`, `license`.
+
+Vyjmutý díl odkryje nakreslené prázdné místo: nepájivá maska, pocínované
+plošky a prázdné díry (u DIP dvě řady po 2,54 mm), obrys potiskem.

@@ -500,5 +500,39 @@ func _initialize() -> void:
 			photo_in_hand = photo_in_hand or m.has_meta("photo")
 	check(photo_in_hand, "part in hand shows the photo")
 
+	# Whole-board photo: the PCB and every other part's top come from it.
+	var bimg := Image.create(371, 126, false, Image.FORMAT_RGB8)
+	bimg.fill(Color(0.1, 0.4, 0.2))
+	bimg.save_png("user://test_board.png")
+	cfg.set_value("board", "file", "test_board.png")
+	cfg.set_value("board", "source", "test")
+	cfg.set_value("board", "license", "MIT")
+	cfg.save("user://test_parts.cfg")
+	pt = PartTextures.new("user://test_parts.cfg")
+	check(pt.board_texture() != null, "board photo loads")
+	scene.part_textures = pt
+	scene._build_board()
+	check(scene.photo_nodes.has("U6") and scene.photo_nodes.has("C63"), "parts take their tops from the board photo")
+	check(not scene.photo_nodes.has("PSU"), "off-board PSU gets no board photo")
+	var um: StandardMaterial3D = scene.photo_nodes["U6"].material_override
+	var u6: Dictionary = scene.component_data["U6"]
+	check(is_equal_approx(um.uv1_offset.x, u6.pos_mm.x / 371.0), "U6 shows its own rectangle of the board photo")
+	scene._show_in_hand("U6")
+	await process_frame
+	var board_in_hand := false
+	for n in scene.hand_root.get_children():
+		for m in n.get_children():
+			board_in_hand = board_in_hand or m.has_meta("photo")
+	check(board_in_hand, "part in hand shows its board photo top")
+	scene._show_in_hand("")
+	scene.ui.power.button_pressed = false
+	check(scene.bench.remove("U6") == "", "U6 desoldered")
+	scene._show_place("U6")
+	var fp: MeshInstance3D = scene.footprint_nodes["U6"].pads
+	check(fp.visible and fp.get_child_count() == 1, "empty U6 place shows pads and holes")
+	scene.bench.install("U6", false, false)
+	scene._show_place("U6")
+	check(not fp.visible, "pads hidden again once U6 is back")
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
