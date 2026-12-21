@@ -346,8 +346,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    (studený / vlažný / teplý / horký / nejde udržet). Dál: zvlnění a proudy
    větve 9 V AC, ověřit odběry čipů proti datasheetům.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
-   KERNAL a znaková ROM~~ (hotovo, viz výše), ~~klávesnice~~ (hotovo). Dál: jednoduchý
-   monitor/BASIC v našem KERNALu; časování po cyklech (VIC-II krade cykly);
+   KERNAL a znaková ROM~~ (hotovo, viz výše), ~~klávesnice~~ (hotovo). ~~jednoduchý
+   monitor~~ (hotovo: v F3 režimu `M aaaa` vypíše 8 bajtů, `W aaaa xx` zapíše
+   bajt, jinak „?“; BASIC zatím ne). Dál: časování po cyklech (VIC-II krade cykly);
    ~~závady adresních linek DRAM~~ (hotovo) a zaseknuté piny dalších čipů; ~~zvuk ze SID~~
    (hotovo bez filtru; dál filtr a čtení OSC3/ENV3).
 4. ~~**Osciloskop**~~ (hotovo v1, `sim/scope.rs`): plovoucí obrazovka 10×8

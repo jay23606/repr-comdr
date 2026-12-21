@@ -2302,6 +2302,59 @@ mod tests {
         );
     }
 
+    /// Matrix position (column, row) of a character the monitor needs.
+    fn key_of(c: char) -> (usize, usize) {
+        match c {
+            ' ' => (7, 4),
+            '\n' => (0, 1),
+            '0' => (4, 3),
+            '1' => (7, 0),
+            '2' => (7, 3),
+            '3' => (1, 0),
+            '4' => (1, 3),
+            '5' => (2, 0),
+            '6' => (2, 3),
+            '7' => (3, 0),
+            '8' => (3, 3),
+            '9' => (4, 0),
+            'A' => (1, 2),
+            'B' => (3, 4),
+            'C' => (2, 4),
+            'D' => (2, 2),
+            'E' => (1, 6),
+            'F' => (2, 5),
+            'M' => (4, 4),
+            'W' => (1, 1),
+            'X' => (2, 7),
+            _ => panic!("no key for {c:?}"),
+        }
+    }
+
+    fn type_line(s: &mut Simulation, text: &str) {
+        for c in text.chars() {
+            let (col, row) = key_of(c);
+            tap(s, col, row);
+        }
+    }
+
+    #[test]
+    fn monitor_reads_and_writes_memory() {
+        let mut s = sim(vec![]);
+        type_line(&mut s, "W 0800 A5\n");
+        let t = kernal_text(&s);
+        assert!(t[7].starts_with(":0800 A5"), "{:?}", t);
+        type_line(&mut s, "M 0400\n");
+        let t = kernal_text(&s);
+        // Screen RAM starts with the banner's first characters.
+        assert!(t[9].starts_with(":0400 "), "{:?}", t);
+        type_line(&mut s, "X\n");
+        assert!(
+            kernal_text(&s)[11].starts_with("?"),
+            "{:?}",
+            kernal_text(&s)
+        );
+    }
+
     #[test]
     fn stuck_cia_row_kills_keys() {
         let mut s = sim(vec![Fault::StuckPin {
