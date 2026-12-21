@@ -80,6 +80,7 @@ const Probes = preload("res://scripts/probes.gd")
 const Instruments = preload("res://scripts/instruments.gd")
 const MeterFace = preload("res://scripts/meter_face.gd")
 const C64Keys = preload("res://scripts/c64_keys.gd")
+const SmellMap = preload("res://scripts/smell_map.gd")
 const RomSettings = preload("res://scripts/rom_settings.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
@@ -218,6 +219,8 @@ func _build_board() -> void:
 	stains.clear()
 	cleaning = Cleaning.new(bench.board_size_mm())
 	_show_clean_state()
+	smell_map = null
+	_show_smells()
 	table_parts.clear()  # their nodes went with offboard_root
 	_unhook_all()
 	hovered = ""
@@ -686,6 +689,17 @@ func _build_ui() -> void:
 	ui.menu_result.add_theme_stylebox_override("normal", hsb)
 	ui.hover_label.visible = false
 	layer.add_child(ui.hover_label)
+	ui.smells = RichTextLabel.new()
+	ui.smells.bbcode_enabled = true
+	ui.smells.fit_content = true
+	ui.smells.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ui.smells.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.smells.add_theme_stylebox_override("normal", hsb)
+	ui.smells.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	ui.smells.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ui.smells.position = Vector2(PANEL_W + 40, -48)
+	ui.smells.visible = false
+	layer.add_child(ui.smells)
 	_build_hand_view(layer)
 	ui.settings = RomSettings.new()
 	layer.add_child(ui.settings)
@@ -704,7 +718,7 @@ func _build_ui() -> void:
 # Tools that are not in the game yet are listed greyed out.
 const TOOLS_W := 180
 const TOOL_GROUPS := [
-	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
+	["SENSES", [["Touch", "touch", "measure"], ["nose", "", ""], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CLEANING", [["cleaning", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
@@ -778,6 +792,16 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 					+ "or a leg to pick that pin for the meters.")
 				ui.flip.toggled.connect(_on_flip)
 				box.add_child(ui.flip)
+				continue
+			if t[0] == "nose":
+				var b := Button.new()
+				b.text = "Nose  ·%d" % costs.get("measure", 1)
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				b.tooltip_text = ("Lean over the board: for %d seconds clouds show where it smells\n"
+					+ "and of what. To smell at one part, right click it.") % int(SmellMap.SECONDS)
+				b.pressed.connect(_sniff_board)
+				box.add_child(b)
+				ui.tool_buttons["Nose"] = b
 				continue
 			if t[0] == "settings":
 				var b := Button.new()
@@ -1412,6 +1436,51 @@ const SMELLS := {
 }
 
 
+var smell_map: SmellMap  # what is in the air now, or null
+
+
+## Lean over the board (#82): clouds over it for a few seconds.
+func _sniff_board() -> void:
+	_clear_smells()
+	var found: Dictionary = bench.sniff_board()
+	var sources := []
+	for d in found:
+		sources.append([found[d], _board_mm(component_nodes[d].get_parent().position), (case_id + d).hash()])
+	smell_map = SmellMap.new(sources, bench.board_size_mm())
+	if not sources.is_empty():
+		var layer := smell_map.build(bench.board_size_mm() * MM)
+		layer.position.y = BOARD_TOP + 0.012
+		board_root.add_child(layer)
+	_show_smells()
+	readings.push_front("Nose: %s  (power %s)" % [
+		", ".join(smell_map.kinds.map(func(k: String) -> String: return SmellMap.KINDS[k][2])) if not sources.is_empty()
+		else SMELLS.nothing, "on" if bench.is_powered() else "off"])
+	ui.reading.text = readings[0]
+	readings.resize(mini(readings.size(), 6))
+	ui.history.text = "\n".join(readings.slice(1))
+	_refresh()
+
+
+func _show_smells() -> void:
+	ui.smells.visible = smell_map != null
+	if smell_map == null:
+		return
+	if smell_map.kinds.is_empty():
+		ui.smells.text = "You smell nothing unusual."
+		return
+	var lines: Array[String] = ["[b]You smell[/b]  %d s" % ceili(smell_map.left)]
+	for k in smell_map.kinds:
+		lines.append("[color=#%s]⬤[/color]  %s" % [SmellMap.KINDS[k][0].to_html(false), SmellMap.KINDS[k][2]])
+	ui.smells.text = "\n".join(lines)
+
+
+func _clear_smells() -> void:
+	if smell_map != null and smell_map.node != null:
+		smell_map.node.queue_free()
+	smell_map = null
+	_show_smells()
+
+
 func _smell_text(d: String, s: Dictionary) -> String:
 	var what: String = SMELLS.get(s.get("smell", "nothing"), "nothing unusual")
 	if s.get("smell", "nothing") == "nothing":
@@ -1728,6 +1797,11 @@ func _process(delta: float) -> void:
 				_tv_judge_t = 0.0
 				_show_tv_symptom(bench.screen())
 	_sync_screen_panel()
+	if smell_map != null:
+		if smell_map.tick(delta):
+			_show_smells()
+		else:
+			_clear_smells()
 	if bench and bench.screen() == "no_signal":
 		_noise_t += delta
 		if _noise_t > 0.05:

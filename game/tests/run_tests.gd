@@ -495,6 +495,18 @@ func _initialize() -> void:
 	scene._select("U7")
 	scene._measure("nose")
 	check(scene.ui.reading.text.contains("nothing"), "nose far away: " + scene.ui.reading.text)
+	# The whole board (#82): a cloud near C66, not on it, gone after 10 s.
+	var sniffed: int = scene.bench.effort().spent
+	scene.ui.tool_buttons["Nose"].pressed.emit()
+	var smells: RefCounted = scene.smell_map
+	var c66: Vector2 = scene._board_mm(scene.component_nodes["C66"].get_parent().position)
+	check(smells.kinds == ["electrolyte"] and smells.strength(c66) > 0.4, "a cloud over C66: %.2f" % smells.strength(c66))
+	check(smells.strength(Vector2(20, 20)) < 0.05 or c66.distance_to(Vector2(20, 20)) < 80.0, "none far away")
+	check(scene.bench.effort().spent == sniffed + 1 and scene.ui.smells.visible, "1 point, with a legend")
+	scene._process(5.0)
+	check(scene.smell_map != null, "still in the air after 5 s")
+	scene._process(5.1)
+	check(scene.smell_map == null and not scene.ui.smells.visible, "gone after 10 s")
 
 	# Screen panel (#27): the TV picture straight on.
 	scene._load_case("004_char_rom")

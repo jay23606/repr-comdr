@@ -230,6 +230,11 @@ stavu (zapnuto) nebo k okolí (vypnuto) s časovou konstantou podle pouzdra
 odhady). Dotyk prstem bere teplotu „teď“. Tlačítko „Wait 30 s“ (1 bod) nechá
 uběhnout půl minuty. Čas na stole běží i bez běžícího CPU.
 
+Nos nad celou deskou (#82, `game/scripts/smell_map.gd`): na 10 s se nad deskou
+objeví barevné obláčky podle druhu a síly pachu s legendou vlevo dole. Jsou
+záměrně rozmazané a posunuté kousek vedle zdroje (pokaždé stejně): nos pozná
+místo, ne díl. 1 bod; jeden díl jde očichat z jeho menu.
+
 Čich (#29, `sim/smell.rs`): zkratovaný čip (zákazník ho pouštěl) nebo díl,
 který byl na stole přes 150 °C, páchne spáleninou; zkratovaný či svodový
 elektrolyt rybinou (elektrolyt); díl nad 90 °C horkým plastem, nad 55 °C

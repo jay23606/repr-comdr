@@ -690,6 +690,19 @@ impl RepairBench {
         d
     }
 
+    /// Sniff over the whole board (#82): designator -> smell (see `sniff`)
+    /// for every part that smells. Costs like one sniff.
+    #[func]
+    fn sniff_board(&mut self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(s) = self.sim.as_ref() else { return d };
+        for (designator, smell) in s.smells() {
+            d.set(designator, smell.name());
+        }
+        self.charge("Sniff over the board", effort::COST_MEASURE);
+        d
+    }
+
     /// Look at a part under the magnifier (#39): visible defects, one per
     /// line; empty = looks fine.
     #[func]
