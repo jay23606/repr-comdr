@@ -840,6 +840,14 @@ impl RepairBench {
             .is_some_and(|s| s.is_removed(&designator.to_string()))
     }
 
+    /// The wire in this glass fuse is broken. Free: anyone can see it.
+    #[func]
+    fn is_blown_fuse(&self, designator: GString) -> bool {
+        self.sim
+            .as_ref()
+            .is_some_and(|s| s.is_blown_fuse(&designator.to_string()))
+    }
+
     #[func]
     fn is_socketed(&self, designator: GString) -> bool {
         self.sim

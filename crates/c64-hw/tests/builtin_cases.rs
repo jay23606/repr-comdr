@@ -141,3 +141,25 @@ fn multi_fault_cases_show_every_fault() {
         assert_eq!((s.screen, s.audio), (screen, Audio::Silent), "{id}");
     }
 }
+
+#[test]
+fn a_new_fuse_blows_until_the_short_behind_it_is_gone() {
+    let mut sim = builtin::case("019_fuse_blows_again")
+        .unwrap()
+        .start()
+        .unwrap();
+    assert!(sim.is_blown_fuse("F1"));
+    sim.replace("F1").unwrap();
+    assert!(!sim.is_blown_fuse("F1"));
+    assert_ne!(evaluate(&sim), CaseOutcome::Fixed);
+    sim.set_power(true);
+    assert!(sim.is_blown_fuse("F1"), "C63 still shorted");
+    sim.set_power(false);
+    assert!(sim.measure_ohms_to_gnd("C63", 1).unwrap().unwrap() < 1.0);
+    sim.replace("C63").unwrap();
+    sim.replace("F1").unwrap();
+    sim.set_power(true);
+    assert!(!sim.is_blown_fuse("F1"));
+    sim.set_power(false);
+    assert_eq!(evaluate(&sim), CaseOutcome::Fixed);
+}

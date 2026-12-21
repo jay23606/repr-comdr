@@ -565,6 +565,26 @@ func _initialize() -> void:
 	scene.part_textures = PartTextures.new("res://no_such_parts.cfg", "")
 	scene._build_board()
 
+	# Glass fuse (#91): the broken wire shows, and a new fuse blows again
+	# while C63 behind it is shorted.
+	var seen := func() -> Array:
+		return scene.component_nodes["F1"].get_children().filter(
+			func(n: Node) -> bool: return n.is_in_group("whole")).map(func(n: Node3D) -> bool: return n.visible)
+	scene._load_case("001_dead_pla")
+	check(seen.call() == [true], "good fuse: whole wire")
+	scene._load_case("019_fuse_blows_again")
+	check(seen.call() == [false], "blown fuse: broken wire")
+	scene._select("F1")
+	scene._on_remove()
+	check(scene.table_parts["F1"].body.get_children().any(
+		func(n: Node) -> bool: return n.is_in_group("blown") and n.visible), "blown fuse on the table")
+	scene._on_install(true)
+	check(seen.call() == [true], "new fuse in")
+	scene.ui.power.button_pressed = true
+	check(seen.call() == [false], "it blows at power-on")
+	scene.ui.power.button_pressed = false
+	scene._load_case("001_dead_pla")
+
 	# Connectors and the RF modulator (#89): bodies on the board, contacts to
 	# measure on, and no desoldering.
 	for cn in ["CN1", "CN2", "CN3", "CN4", "CN5", "CN6", "CN7", "CN8", "CN9", "CN10", "M1"]:

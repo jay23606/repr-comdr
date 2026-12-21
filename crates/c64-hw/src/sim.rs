@@ -799,6 +799,17 @@ impl Simulation {
         })
     }
 
+    /// A fuse with a broken wire: seen through the glass, in or out of the
+    /// board.
+    pub fn is_blown_fuse(&self, designator: &str) -> bool {
+        self.board
+            .component(designator)
+            .is_some_and(|c| c.kind == ComponentKind::Fuse)
+            && self.has_fault(designator, |f| {
+                matches!(f, Fault::Open { .. } | Fault::Dead { .. })
+            })
+    }
+
     fn is_open(&self, designator: &str) -> bool {
         self.is_removed(designator)
             || self.has_fault(designator, |f| {

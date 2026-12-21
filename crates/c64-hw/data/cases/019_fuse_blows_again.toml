@@ -1,0 +1,24 @@
+id = "019_fuse_blows_again"
+board = "250469"
+title = "The fuse blows again"
+customer = "No sound. I found a blown fuse inside and put in a new one, but it went with a flash the moment I switched it on. I have no more fuses."
+difficulty = 3
+# F1 is only the victim: C63 behind the bridge has shorted.
+faults = [
+  { kind = "open", component = "F1" },
+  { kind = "short", component = "C63" },
+]
+background = """
+F1 sits in the 9 V AC line in front of the bridge CR2. The filter capacitor
+C63 (1000 uF/16 V) on the bridge output 9V UNREG has shorted, so any new
+fuse blows at power-on. The picture runs from +5 V and stays fine; the SID
+has no 9 V supply. With the power off, C63 + to GND measures close to 0 ohm.
+Replace C63 first, then F1. A typical failure mode of aged electrolytics;
+blown fuses on 250469 are documented, this combination is not one
+documented repair.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif (F1, CR2, C63 on 9V UNREG)",
+  "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #1, #3: fuse)",
+  "https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide (250469 electrolytics incl. C63)",
+]

@@ -299,6 +299,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   Výběr dílu kliknutím, dvojklik plynule natočí kameru kolmo shora na díl a
   přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
+- Pojistka F1 (#91): skleněná, v držácích, drátek uvnitř; prasklá je vidět na
+  pohled zdarma (`is_blown_fuse`). Zakázka 019: zkrat C63 za můstkem spálí
+  každou novou pojistku, nejdřív vyměnit C63.
 - Konektory (#89, `game/scripts/connectors.gd`, druh `connector`): klávesnice
   CN1, user port CN2, kazeta CN3, sériový port CN4, A/V CN5, cartridge port CN6
   se stínicím krytem, napájení CN7, joysticky CN8/CN9, LED CN10 a RF modulátor

@@ -240,9 +240,6 @@ func _build_board() -> void:
 			"PSU":
 				h = 0.05
 				col = Color(0.35, 0.3, 0.25)
-			"F1":
-				h = 0.006
-				col = Color(0.75, 0.75, 0.8)
 		if d.begins_with("VR"):
 			h = 0.012
 		var cap := PartTextures.electrolytic(c, MM) if PartTextures.is_electrolytic(c) else {}
@@ -266,6 +263,8 @@ func _build_board() -> void:
 		if not conn.is_empty():
 			mi = conn.body
 			place.add_child(mi)
+			if conn.has("clips"):
+				place.add_child(conn.clips)
 		elif cap.is_empty():
 			mi = _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
 		else:
@@ -328,7 +327,7 @@ func _build_board() -> void:
 		label.font_size = 48
 		label.rotation_degrees = Vector3(-90, 0, 0)
 		label.position = Vector3(0, h + 0.0005, 0)
-		label.modulate = Color(0.9, 0.9, 0.9) if d != "F1" else Color(0.1, 0.1, 0.1)
+		label.modulate = Color(0.9, 0.9, 0.9)
 		if model:
 			# Silkscreen size, beside the part like on the real board.
 			label.pixel_size = 0.00009
@@ -372,6 +371,8 @@ func _build_board() -> void:
 ## Paint what the bench says is visible at a glance: soot stays on the board
 ## once a part has cooked; electrolyte goes with the leaking capacitor.
 func _update_stains() -> void:
+	if component_nodes.has("F1"):
+		Connectors.show_blown(component_nodes["F1"], bench.is_blown_fuse("F1"))
 	if not board_model.loaded():
 		return
 	var now: Dictionary = bench.glance()
@@ -415,7 +416,7 @@ func _show_place(d: String) -> void:
 	component_nodes[d].visible = not out or off  # an unplugged brick stays there
 	_sync_table(d)
 	footprint_nodes[d].socket.visible = sock and not off
-	footprint_nodes[d].leads.visible = not out
+	footprint_nodes[d].leads.visible = not out or d == "F1"  # the clips stay soldered in
 	var pads: MeshInstance3D = footprint_nodes[d].pads
 	pads.visible = out and not sock and not off
 	if pads.visible and pads.get_child_count() == 0 and not board_model.loaded():
@@ -907,19 +908,21 @@ func _part_model(parent: Node3D, d: String) -> Dictionary:
 		return {"body": chip, "span": span, "rest": DIP_REST}
 	if Connectors.handles(d):
 		var conn := Connectors.build(d, sz, [], MM)
-		conn.body.position.y -= conn.height / 2.0
 		parent.add_child(conn.body)
+		if conn.has("loose_rest"):
+			conn.clips.free()  # they stay on the board
+			conn.body.position = Vector3.ZERO
+			Connectors.show_blown(conn.body, bench.is_blown_fuse(d))
+			return {"body": conn.body, "span": span, "rest": conn.loose_rest}
+		conn.body.position.y -= conn.height / 2.0
 		return {"body": conn.body, "span": maxf(span, conn.height), "rest": conn.height / 2.0}
 	if PartTextures.is_electrolytic(c):
 		var cap := PartTextures.electrolytic(c, MM)
 		parent.add_child(cap.body)
 		return {"body": cap.body, "span": maxf(span, cap.height), "rest": cap.height / 2.0}
 	var h := minf(sz.x, sz.y) * MM * 0.6
-	var fuse := d == "F1"
-	var body := _box(parent, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
-		Color(0.75, 0.75, 0.8) if fuse else Color(0.12, 0.12, 0.12))
-	if not fuse:
-		_marking(body, "%s\n%s" % [c_part(d), d], h / 2.0 + 0.0002, span)
+	var body := _box(parent, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO, Color(0.12, 0.12, 0.12))
+	_marking(body, "%s\n%s" % [c_part(d), d], h / 2.0 + 0.0002, span)
 	return {"body": body, "span": maxf(span, h), "rest": h / 2.0}
 
 
@@ -1257,6 +1260,8 @@ func _update_part_buttons() -> void:
 			verb = "Unplug the power supply"
 		elif sock:
 			verb = "Pull %s from its socket" % d
+		elif d == "F1":
+			verb = "Pull F1 from its clips"
 		ui.remove.text = "%s  ·%d" % [verb, bench.remove_cost(d)]
 		ui.remove.tooltip_text = ("Take the part out to look at it, or to try the board "
 			+ "without it.\nMachine must be off. Putting it back costs again.")
@@ -1468,6 +1473,7 @@ func _ohms_text(ohms: float) -> String:
 
 func _on_power(on: bool) -> void:
 	bench.set_power(on)
+	_update_stains()  # a fuse may have blown
 	ui.power.text = "Power: ON" if on else "Power: OFF"
 	_refresh()
 
