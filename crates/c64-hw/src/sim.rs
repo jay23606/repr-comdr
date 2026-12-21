@@ -21,6 +21,7 @@ use crate::fault::{Fault, PinLevel};
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 use crate::network::{self, Element, Junction, Network};
 
+mod inspect;
 mod load;
 mod smell;
 pub use load::{AMBIENT_C, PartLoad};

@@ -369,10 +369,23 @@ func _initialize() -> void:
 	check(not scene.ui.screen_panel.visible and not scene.ui.screen_toggle.button_pressed, "panel hides")
 	scene.ui.power.button_pressed = false
 
+	# Magnifier (#39): a loupe at the mouse, visible damage on the part.
+	scene._load_case("011_cold_joint")
+	scene._select("U11")
+	scene.ui.magnifier.button_pressed = true
+	check(scene.ui.reading.text.contains("pin 17") and scene.ui.reading.text.contains("crack"),
+		"loupe finds the cracked joint: " + scene.ui.reading.text)
+	scene._move_loupe(Vector2(40, 40))
+	check(scene.ui.loupe.visible and scene.loupe_cam.fov > 0.0,
+		"loupe follows the mouse")
+	scene._magnify("U10")
+	check(scene.ui.reading.text.contains("nothing unusual"), "good part looks fine")
+	scene.ui.magnifier.button_pressed = false
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
-	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose"]:
+	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
-	for t in ["Oscilloscope", "Magnifier", "Test harness"]:
+	for t in ["Oscilloscope", "Test harness"]:
 		check(scene.ui.tool_buttons.has(t) and scene.ui.tool_buttons[t].disabled, "tool listed, not yet: " + t)
 	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
 		"diagnostic cartridge sits in the tools panel")

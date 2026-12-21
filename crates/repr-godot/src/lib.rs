@@ -484,6 +484,22 @@ impl RepairBench {
         d
     }
 
+    /// Look at a part under the magnifier (#39): visible defects, one per
+    /// line; empty = looks fine.
+    #[func]
+    fn inspect(&mut self, designator: GString) -> PackedStringArray {
+        let Some(s) = self.sim.as_ref() else {
+            return PackedStringArray::new();
+        };
+        let lines: PackedStringArray = s
+            .inspect(&designator.to_string())
+            .iter()
+            .map(|l| GString::from(l.as_str()))
+            .collect();
+        self.charge(format!("Magnify {designator}"), effort::COST_MEASURE);
+        lines
+    }
+
     /// Switching the thermal camera on costs like one reading.
     #[func]
     fn use_thermal_camera(&mut self) {
