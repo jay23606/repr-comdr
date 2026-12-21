@@ -384,11 +384,14 @@ impl Simulation {
         let rom = |k: ComponentKind| {
             self.board.components_of(k).next().map(|c| {
                 let (sm, sv) = self.stuck_bits(c, data_bits);
+                let (lm, lv) = self.stuck_bits(c, address_bit);
                 ChipLink {
                     alive: alive(c),
                     mask: 0xFF,
                     stuck_mask: sm as u8,
                     stuck_val: sv as u8,
+                    line_mask: lm as u16,
+                    line_val: lv as u16,
                     ..ChipLink::good(0xFF)
                 }
             })
@@ -432,6 +435,7 @@ impl Simulation {
                     stuck_val: sv as u8,
                     addr_mask: am as u8,
                     addr_val: av as u8,
+                    ..ChipLink::good(mask)
                 }
             })
             .filter(|l| l.mask != 0)
@@ -2566,6 +2570,38 @@ mod tests {
         s.set_power(true);
         s.settle();
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn stuck_char_rom_address_pin_swaps_letters() {
+        let fault = || {
+            vec![Fault::StuckPin {
+                component: "U5".into(),
+                pin: 5, // A3: odd/even character pairs alias
+                level: PinLevel::High,
+            }]
+        };
+        let s = sim(fault());
+        assert_eq!(s.wiring().char_rom.line_mask, 1 << 3);
+        // The machine runs fine, only the shapes come from the wrong place.
+        assert!(kernal_text(&s).iter().any(|l| l.starts_with("READY.")));
+        assert_eq!(s.screen(), Screen::Garbage);
+        let mut s = off(fault());
+        s.replace("U5").unwrap();
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn stuck_kernal_address_pin_crashes_the_boot() {
+        let s = sim(vec![Fault::StuckPin {
+            component: "U4".into(),
+            pin: 10, // A0
+            level: PinLevel::Low,
+        }]);
+        assert_eq!(s.wiring().rom.line_mask, 1);
+        assert_eq!(s.screen(), Screen::Black);
     }
 
     #[test]

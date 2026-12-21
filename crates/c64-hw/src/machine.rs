@@ -75,6 +75,9 @@ pub struct ChipLink {
     /// A stuck pin forces that bit of both the row and the column address.
     pub addr_mask: u8,
     pub addr_val: u8,
+    /// ROM only: address inputs (A0-A15 of the chip) stuck, and their level.
+    pub line_mask: u16,
+    pub line_val: u16,
 }
 
 impl ChipLink {
@@ -86,7 +89,14 @@ impl ChipLink {
             stuck_val: 0,
             addr_mask: 0,
             addr_val: 0,
+            line_mask: 0,
+            line_val: 0,
         }
+    }
+
+    /// The ROM byte this chip really returns for offset `a` in its image.
+    fn rom_offset(&self, a: usize) -> usize {
+        (a & !usize::from(self.line_mask)) | usize::from(self.line_val & self.line_mask)
     }
 
     /// The cell this chip really accesses for CPU/VIC address `addr`.
@@ -617,7 +627,7 @@ impl C64Bus {
         if !chip.alive {
             return (0, 0);
         }
-        let v = image[addr as usize & (image.len() - 1)];
+        let v = image[chip.rom_offset(addr as usize) & (image.len() - 1)];
         (chip.apply_stuck(v), 0xFF)
     }
 
@@ -790,7 +800,7 @@ impl C64Bus {
         if !ultimax && bank & 1 == 0 && va & 0x3000 == 0x1000 {
             let c = self.wiring.char_rom;
             return if c.alive {
-                c.apply_stuck(self.fw.chargen[(va & 0x0FFF) as usize])
+                c.apply_stuck(self.fw.chargen[c.rom_offset(usize::from(va)) & 0x0FFF])
             } else {
                 noise(u32::from(full) | 0x10000)
             };
