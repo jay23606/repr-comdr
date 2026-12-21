@@ -358,7 +358,12 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    svod = ztrátový integrátor). Vadný filtrový kondenzátor dává příznak
    zvuku „filter“ (hraje, ale tence), SID test cartridge má krok FILTER
    (dolní propust s rezonancí přeladěná 30 Hz–1,5 kHz a zpět), zakázka
-   015. Dál čtení OSC3/ENV3 (syntéza běží po snímcích, ne po cyklech).
+   015. ~~Čtení OSC3/ENV3~~ (hotovo: syntéza SID žije na sběrnici a při
+   každém zápisu nebo čtení $D41B/$D41C se dotaktuje na aktuální cyklus;
+   POTX/POTY bez pádel čtou $FF). Diagnostická cartridge má řádek
+   „SID $D41B-$D41C“: hlas 3 při hlasitosti 0, OSC3 se musí hýbat, test bit
+   ho drží na 0, ENV3 vyjede na $FF a spadne na 0. Mrtvý SID je tak BAD
+   i bez poslechu.
 4. ~~**Osciloskop**~~ (hotovo v1, `sim/scope.rs`): plovoucí obrazovka 10×8
    dílků, časová základna 10 ms–100 ns/dílek, V/dílek automaticky, živě 5×
    za sekundu. Průběh je model nad úrovněmi simulace, ne záznam po cyklech:

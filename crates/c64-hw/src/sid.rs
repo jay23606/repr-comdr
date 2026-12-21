@@ -225,29 +225,7 @@ impl Sid {
                     v.env = (v.env - step).max(0.0);
                 }
             }
-            // Waveform, 12 bits; several selected = AND of them.
-            let acc = v.acc;
-            let mut wave: Option<u32> = None;
-            let mut and = |w: u32| wave = Some(wave.map_or(w, |x| x & w));
-            if ctrl & 0x10 != 0 {
-                // Ring modulation: the source voice's MSB inverts the fold.
-                let ring = ctrl & 0x04 != 0 && msb[(i + 2) % 3];
-                let t = if (acc & 0x80_0000 != 0) != ring {
-                    !acc
-                } else {
-                    acc
-                };
-                and((t >> 11) & 0xFFF);
-            }
-            if ctrl & 0x20 != 0 {
-                and(acc >> 12);
-            }
-            if ctrl & 0x40 != 0 {
-                and(if (acc >> 12) >= pw { 0xFFF } else { 0 });
-            }
-            if ctrl & 0x80 != 0 {
-                and(v.noise_out());
-            }
+            let wave = waveform(v, ctrl, pw, msb[(i + 2) % 3]);
             let out = wave.map_or(0.0, |w| (f64::from(w) - 2048.0) / 2048.0 * (v.env / 255.0));
             if route & (1 << i) != 0 {
                 filtered += out;
@@ -314,6 +292,43 @@ impl Sid {
     pub fn envelope(&self, i: usize) -> u8 {
         self.voices[i].env as u8
     }
+
+    /// Register $1B (OSC3): the upper 8 bits of voice 3's waveform,
+    /// before the envelope. No waveform selected reads 0.
+    pub fn osc3(&self) -> u8 {
+        let msb1 = self.voices[1].acc & 0x80_0000 != 0;
+        let w = waveform(&self.voices[2], self.regs[18], self.pulse_width(2), msb1);
+        (w.unwrap_or(0) >> 4) as u8
+    }
+}
+
+/// 12-bit waveform of voice `v` with control register `ctrl`; several
+/// selected = AND of them, none = `None`. `src_msb` is the accumulator MSB
+/// of the ring modulation source voice.
+fn waveform(v: &Voice, ctrl: u8, pw: u32, src_msb: bool) -> Option<u32> {
+    let acc = v.acc;
+    let mut wave: Option<u32> = None;
+    let mut and = |w: u32| wave = Some(wave.map_or(w, |x| x & w));
+    if ctrl & 0x10 != 0 {
+        // Ring modulation: the source voice's MSB inverts the fold.
+        let ring = ctrl & 0x04 != 0 && src_msb;
+        let t = if (acc & 0x80_0000 != 0) != ring {
+            !acc
+        } else {
+            acc
+        };
+        and((t >> 11) & 0xFFF);
+    }
+    if ctrl & 0x20 != 0 {
+        and(acc >> 12);
+    }
+    if ctrl & 0x40 != 0 {
+        and(if (acc >> 12) >= pw { 0xFFF } else { 0 });
+    }
+    if ctrl & 0x80 != 0 {
+        and(v.noise_out());
+    }
+    wave
 }
 
 #[cfg(test)]
