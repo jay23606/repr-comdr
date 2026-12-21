@@ -382,6 +382,11 @@ func _build_ui() -> void:
 	ui.power.text = "Power: OFF"
 	ui.power.toggled.connect(_on_power)
 	machine.add_child(ui.power)
+	ui.wait = Button.new()
+	ui.wait.text = "Wait 30 s  ·1"
+	ui.wait.tooltip_text = "Let half a minute pass: parts warm up (power on) or cool down (off)."
+	ui.wait.pressed.connect(_on_wait)
+	machine.add_child(ui.wait)
 	var sym := GridContainer.new()
 	sym.columns = 2
 	machine.add_child(sym)
@@ -500,7 +505,7 @@ const TOOL_GROUPS := [
 		["Diode", "diode", "measure"], ["A", "amp", "measure"]]],
 	["PROBES", [["Logic probe", "logic", "probe"], ["Oscilloscope", "", ""]]],
 	["SENSES", [["Touch", "touch", "measure"], ["Magnifier", "", ""], ["Nose", "", ""]]],
-	["CAMERAS", [["Thermal camera", "", ""]]],
+	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["Test harness", "", ""]]],
 ]
 
@@ -528,6 +533,17 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	for g in TOOL_GROUPS:
 		var box := _section(v, g[0])
 		for t in g[1]:
+			if t[0] == "thermal":
+				ui.thermal = Button.new()
+				ui.thermal.toggle_mode = true
+				ui.thermal.text = "Thermal camera  ·%d" % costs.get("measure", 1)
+				ui.thermal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ui.thermal.tooltip_text = ("Colours every part by its temperature: blue cold, red hot,\n"
+					+ "white too hot to touch. Parts warm up over seconds to a minute.")
+				ui.thermal.toggled.connect(_on_thermal)
+				box.add_child(ui.thermal)
+				ui.tool_buttons["Thermal camera"] = ui.thermal
+				continue
 			if t[0] == "cart":
 				ui.cart = _cart_button(box, "diag", "Diag cart",
 					"Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
@@ -1213,8 +1229,9 @@ func _update_tv_picture() -> void:
 
 
 func _process(delta: float) -> void:
-	if bench and bench.is_running():
-		# Run the 6510 in real time, at most a few frames per redraw.
+	if bench:
+		# Time runs on the bench (parts warm up and cool down); the 6510 runs
+		# in real time when clocked, at most a few frames per redraw.
 		_emu_t += delta
 		var n := 0
 		while _emu_t >= EMU_FRAME and n < 4:
@@ -1222,7 +1239,11 @@ func _process(delta: float) -> void:
 			_emu_t -= EMU_FRAME
 			n += 1
 		_emu_t = minf(_emu_t, EMU_FRAME)
-		if n > 0:
+		_thermal_t += n * EMU_FRAME
+		if thermal_on and _thermal_t >= 0.25:
+			_thermal_t = 0.0
+			_paint_thermal()
+		if n > 0 and bench.is_running():
 			_push_audio()
 			_update_tv_picture()
 			tv_screen.material_override.albedo_texture = tv_texture
@@ -1328,6 +1349,57 @@ func _part_at(screen_pos: Vector2) -> String:
 	return ""
 
 
+# -------------------------------------------------------------- thermal ----
+# #22: the thermal camera paints the board in false colours.
+var thermal_on := false
+var _thermal_t := 0.0
+var temps := {}
+
+
+func _on_wait() -> void:
+	bench.wait(30.0)
+	ui.log.text = "Half a minute later."
+	if thermal_on:
+		_paint_thermal()
+	_refresh()
+
+
+func _on_thermal(on: bool) -> void:
+	thermal_on = on
+	if on:
+		bench.use_thermal_camera()
+		_paint_thermal()
+	else:
+		temps = {}
+		for d in component_nodes:
+			var m: StandardMaterial3D = component_nodes[d].material_override
+			if m.has_meta("base_color"):
+				m.albedo_color = m.get_meta("base_color")
+	_refresh()
+
+
+func _paint_thermal() -> void:
+	temps = bench.temperatures()
+	for d in component_nodes:
+		var m: StandardMaterial3D = component_nodes[d].material_override
+		if not m.has_meta("base_color"):
+			m.set_meta("base_color", m.albedo_color)
+		m.albedo_color = heat_color(temps.get(d, 25.0))
+
+
+## False colour: 25 °C dark blue ... 45 cyan ... 65 yellow ... 90 red ... 120+ white.
+static func heat_color(celsius: float) -> Color:
+	var stops := [[25.0, Color(0.05, 0.05, 0.35)], [45.0, Color(0.1, 0.7, 0.9)],
+		[65.0, Color(0.95, 0.9, 0.1)], [90.0, Color(0.95, 0.15, 0.05)], [120.0, Color(1, 1, 1)]]
+	if celsius <= stops[0][0]:
+		return stops[0][1]
+	for i in range(1, stops.size()):
+		if celsius <= stops[i][0]:
+			var f: float = (celsius - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])
+			return (stops[i - 1][1] as Color).lerp(stops[i][1], f)
+	return stops[-1][1]
+
+
 # ---------------------------------------------------------------- hover ----
 # #42: the part under the mouse lights up softly and names itself.
 var hovered := ""
@@ -1345,6 +1417,8 @@ func _hover(d: String, pos := Vector2.ZERO) -> void:
 	if d != "":
 		var part := c_part(d)
 		ui.hover_label.text = d if part == "" else "%s  %s" % [d, part]
+		if thermal_on and temps.has(d):
+			ui.hover_label.text += "   %.0f °C" % temps[d]
 		ui.hover_label.position = pos + Vector2(16, 12)
 
 

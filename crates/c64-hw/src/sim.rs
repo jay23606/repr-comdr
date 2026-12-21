@@ -166,6 +166,10 @@ impl CapState {
 }
 
 pub struct Simulation {
+    /// Part body temperatures now, °C (missing = ambient); see `heat_step`.
+    temps: HashMap<String, f32>,
+    /// Cycles run since the last temperature step.
+    heat_cycles: u64,
     board: Board,
     faults: Vec<Fault>,
     powered: bool,
@@ -201,6 +205,8 @@ impl Simulation {
             .map(|c| c.designator.clone())
             .collect();
         Simulation {
+            temps: HashMap::new(),
+            heat_cycles: 0,
             board,
             faults,
             powered: false,
@@ -284,12 +290,18 @@ impl Simulation {
     }
 
     /// Advance the running machine by `cycles` CPU cycles (about 1 MHz).
+    /// Time passes for the parts' temperatures too, with the power on or off.
     pub fn run(&mut self, cycles: u64) {
         for m in [&mut self.machine, &mut self.reference]
             .into_iter()
             .flatten()
         {
             m.run(cycles);
+        }
+        self.heat_cycles += cycles;
+        while self.heat_cycles >= HEAT_STEP_CYCLES {
+            self.heat_cycles -= HEAT_STEP_CYCLES;
+            self.heat_step(HEAT_STEP_CYCLES as f32 / crate::sid::PAL_CLOCK_HZ as f32);
         }
     }
 
@@ -1497,6 +1509,9 @@ const CONTACT_OHMS: f32 = 0.05;
 const SIGNAL_DIODE_VF: f32 = 0.62;
 /// Substrate / input protection diode of a chip pin at 1 mA.
 const CHIP_PIN_VF: f32 = 0.55;
+
+/// Temperatures are stepped every quarter second of machine time.
+const HEAT_STEP_CYCLES: u64 = 246_312;
 
 /// Node name of a leg that lost its pad: on no board net.
 fn cold_node(designator: &str, pin: u8) -> String {

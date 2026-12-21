@@ -273,7 +273,7 @@ impl RepairBench {
         if s.board().component(&d).is_none() {
             return f64::NAN;
         }
-        let t = f64::from(s.part_temperature_c(&d));
+        let t = f64::from(s.part_temperature_now_c(&d));
         self.charge(format!("Touch {designator}"), effort::COST_MEASURE);
         t
     }
@@ -457,6 +457,39 @@ impl RepairBench {
         if let Some(s) = &mut self.sim {
             s.settle();
         }
+    }
+
+    /// Let `seconds` pass on the bench (parts warm up or cool down, the
+    /// machine runs). Costs 1 effort point per started minute.
+    #[func]
+    fn wait(&mut self, seconds: f64) {
+        let Some(s) = &mut self.sim else { return };
+        let frames = (seconds.max(0.0) * 50.0).round() as u64;
+        s.run(frames * CYCLES_PER_FRAME);
+        let minutes = (seconds / 60.0).ceil().max(1.0) as u32;
+        self.charge(format!("Wait {seconds:.0} s"), minutes);
+    }
+
+    /// Switching the thermal camera on costs like one reading.
+    #[func]
+    fn use_thermal_camera(&mut self) {
+        self.charge("Thermal camera", effort::COST_MEASURE);
+    }
+
+    /// Body temperature of every part now, °C: designator -> float. For the
+    /// thermal camera (#22).
+    #[func]
+    fn temperatures(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(s) = &self.sim {
+            for c in &s.board().components {
+                d.set(
+                    c.designator.as_str(),
+                    f64::from(s.part_temperature_now_c(&c.designator)),
+                );
+            }
+        }
+        d
     }
 
     /// Run the machine for one PAL frame (1/50 s of 6510 time).

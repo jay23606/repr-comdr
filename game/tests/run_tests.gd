@@ -81,7 +81,14 @@ func _initialize() -> void:
 	check(b.measure_dc("U6", 6) < 2.5, "shorted CIA pulls +5V down")
 	check(abs(b.measure_current("PSU", 4) - 1.5) < 0.01, "brick at its 1.5 A limit")
 	check(is_nan(b.measure_current("U6", 6)), "no ammeter inside the board")
-	check(b.touch("U1") > 100.0 and b.touch("U2") < 35.0, "shorted CIA is the hot one")
+	check(b.touch("U1") < 30.0, "just switched on: still cold")
+	b.wait(60)
+	check(b.touch("U1") > 100.0 and b.touch("U2") < 35.0, "a minute later the shorted CIA is the hot one")
+	var temps: Dictionary = b.temperatures()
+	check(temps["U1"] > 100.0 and temps["U2"] < 35.0, "thermal camera sees the hot CIA")
+	b.set_power(false)
+	b.wait(120)
+	check(b.touch("U1") < 40.0, "it cools down with the power off")
 	b.load_case("004_char_rom")
 	b.set_power(true)
 	b.boot()
@@ -326,10 +333,25 @@ func _initialize() -> void:
 	scene._hover("")
 	check(not scene.ui.hover_label.visible, "no tag off the board")
 
+	# Thermal camera (#22): false colours, warm-up over time, colours restored.
+	scene._load_case("008_shorted_cia")
+	var base: Color = scene.component_nodes["U1"].material_override.albedo_color
+	scene.ui.power.button_pressed = true
+	scene.ui.thermal.button_pressed = true
+	var cold: Color = scene.component_nodes["U1"].material_override.albedo_color
+	scene._on_wait()
+	scene._on_wait()
+	var hot: Color = scene.component_nodes["U1"].material_override.albedo_color
+	check(hot != cold and hot.r > 0.9, "shorted CIA glows on the camera after a minute: %s" % hot)
+	check(scene.heat_color(25.0).b > scene.heat_color(25.0).r, "ambient is blue")
+	scene.ui.thermal.button_pressed = false
+	check(scene.component_nodes["U1"].material_override.albedo_color == base, "colours restored")
+	scene.ui.power.button_pressed = false
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
-	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch"]:
+	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
-	for t in ["Oscilloscope", "Thermal camera", "Magnifier", "Nose", "Test harness"]:
+	for t in ["Oscilloscope", "Magnifier", "Nose", "Test harness"]:
 		check(scene.ui.tool_buttons.has(t) and scene.ui.tool_buttons[t].disabled, "tool listed, not yet: " + t)
 	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
 		"diagnostic cartridge sits in the tools panel")
