@@ -204,6 +204,9 @@ func _build_board() -> void:
 				col = Color(0.75, 0.75, 0.8)
 		if d.begins_with("VR"):
 			h = 0.012
+		var cap := PartTextures.electrolytic(c, MM) if PartTextures.is_electrolytic(c) else {}
+		if not cap.is_empty():
+			h = cap.height
 		var center := origin + Vector3((pos.x + sz.x / 2.0) * MM, 0.0016 + h / 2.0,
 			(pos.y + sz.y / 2.0) * MM)
 		# One node per part place: the body comes and goes, the place stays
@@ -211,12 +214,20 @@ func _build_board() -> void:
 		var place := Node3D.new()
 		place.position = Vector3(center.x, BOARD_TOP + 0.0016, center.z)
 		board_root.add_child(place)
-		var mi := _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
+		var mi: MeshInstance3D
+		if cap.is_empty():
+			mi = _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
+		else:
+			mi = cap.body
+			mi.position = Vector3(0, h / 2.0, 0)
+			place.add_child(mi)
 		mi.set_meta("designator", d)
 		component_nodes[d] = mi
 		var tex := part_textures.texture_for(c)
 		var q: MeshInstance3D = null
-		if tex != null:
+		if not cap.is_empty():
+			q = cap.top  # drawn can: same with or without photos
+		elif tex != null:
 			q = PartTextures.top_quad(tex, Vector2(sz.x, sz.y) * MM, h / 2.0,
 				part_textures.rotation_for(d, sz))
 		elif board_tex != null and not c.get("off_board", false) and not c.get("unreadable", false):
@@ -224,7 +235,8 @@ func _build_board() -> void:
 			q = PartTextures.board_quad(board_tex, pos, sz, size_mm, MM, h / 2.0)
 		if q != null:
 			q.visible = not thermal_on
-			mi.add_child(q)
+			if q.get_parent() == null:
+				mi.add_child(q)
 			photo_nodes[d] = q
 		# Empty holes after desoldering, or a socket once one is fitted.
 		var pads := _box(place, Vector3(sz.x * MM, 0.0004, sz.y * MM), Vector3(0, 0.0002, 0),
@@ -252,7 +264,7 @@ func _build_board() -> void:
 		label.rotation_degrees = Vector3(-90, 0, 0)
 		label.position = Vector3(0, h + 0.0005, 0)
 		label.modulate = Color(0.9, 0.9, 0.9) if d != "F1" else Color(0.1, 0.1, 0.1)
-		if photo_nodes.has(d) and board_tex != null:
+		if (photo_nodes.has(d) or not cap.is_empty()) and board_tex != null:
 			# The board photo has its own silkscreen; hovering names the part.
 			label.visible = false
 		elif photo_nodes.has(d):
@@ -744,6 +756,10 @@ func _show_in_hand(d: String) -> void:
 	if leads > 0:
 		_build_dip_model(hand_root, c, _hand_top(c, maxf(sz.x, sz.y) * MM,
 			minf(sz.x, sz.y) * MM))
+	elif PartTextures.is_electrolytic(c):
+		var cap := PartTextures.electrolytic(c, MM)
+		hand_root.add_child(cap.body)
+		biggest = maxf(biggest, cap.height)
 	else:
 		var h := 0.05 if d == "PSU" else minf(sz.x, sz.y) * MM * 0.6
 		var body := _box(hand_root, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
@@ -1836,6 +1852,8 @@ func _on_thermal(on: bool) -> void:
 			var m: StandardMaterial3D = component_nodes[d].material_override
 			if m.has_meta("base_color"):
 				m.albedo_color = m.get_meta("base_color")
+			if m.has_meta("base_tex"):
+				m.albedo_texture = m.get_meta("base_tex")
 	_refresh()
 
 
@@ -1845,6 +1863,9 @@ func _paint_thermal() -> void:
 		var m: StandardMaterial3D = component_nodes[d].material_override
 		if not m.has_meta("base_color"):
 			m.set_meta("base_color", m.albedo_color)
+		if m.albedo_texture != null:  # drawn sleeve: false colour only
+			m.set_meta("base_tex", m.albedo_texture)
+			m.albedo_texture = null
 		m.albedo_color = heat_color(temps.get(d, 25.0))
 
 

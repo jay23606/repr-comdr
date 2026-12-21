@@ -460,7 +460,7 @@ func _initialize() -> void:
 	check(scene._over_panel(scene.ui.tools_panel.get_global_rect().get_center()), "tools panel swallows clicks")
 
 	# Part photos (#20): every photo in the shipped index exists and is licensed.
-	var shipped := PartTextures.new()
+	var shipped := PartTextures.new(PartTextures.INDEX, "")
 	for pe in shipped.entries:
 		check(shipped.load_texture(pe) != null, "photo loads: " + pe.file)
 		check(pe.license != "" and pe.source != "", "photo has source and licence: " + pe.id)
@@ -475,7 +475,7 @@ func _initialize() -> void:
 	cfg.set_value("vic", "license", "MIT")
 	cfg.set_value("rotation", "U7", 270.0)
 	cfg.save("user://test_parts.cfg")
-	var pt := PartTextures.new("user://test_parts.cfg")
+	var pt := PartTextures.new("user://test_parts.cfg", "")
 	var u7: Dictionary = scene.component_data["U7"]
 	check(pt.texture_for(u7) != null, "photo found for U7 by part number")
 	check(pt.texture_for({"designator": "U7", "part": "", "unreadable": true}) == null,
@@ -508,11 +508,11 @@ func _initialize() -> void:
 	cfg.set_value("board", "source", "test")
 	cfg.set_value("board", "license", "MIT")
 	cfg.save("user://test_parts.cfg")
-	pt = PartTextures.new("user://test_parts.cfg")
+	pt = PartTextures.new("user://test_parts.cfg", "")
 	check(pt.board_texture() != null, "board photo loads")
 	scene.part_textures = pt
 	scene._build_board()
-	check(scene.photo_nodes.has("U6") and scene.photo_nodes.has("C63"), "parts take their tops from the board photo")
+	check(scene.photo_nodes.has("U6") and scene.photo_nodes.has("R100"), "parts take their tops from the board photo")
 	check(not scene.photo_nodes.has("PSU"), "off-board PSU gets no board photo")
 	var um: StandardMaterial3D = scene.photo_nodes["U6"].material_override
 	var u6: Dictionary = scene.component_data["U6"]
@@ -533,6 +533,26 @@ func _initialize() -> void:
 	scene.bench.install("U6", false, false)
 	scene._show_place("U6")
 	check(not fp.visible, "pads hidden again once U6 is back")
+
+	# Electrolytics are drawn cans (no photo needed): radial stands, axial lies.
+	check(scene.component_nodes["C43"].mesh is CylinderMesh and scene.photo_nodes.has("C43"),
+		"C43 is a can with a vent-cross top")
+	var c63: MeshInstance3D = scene.component_nodes["C63"]
+	check(c63.mesh is CylinderMesh and not scene.photo_nodes.has("C63")
+		and absf(c63.rotation_degrees.x) == 90.0, "axial C63 lies along its footprint")
+	scene._on_thermal(true)
+	check((scene.component_nodes["C43"].material_override as StandardMaterial3D).albedo_texture == null,
+		"thermal camera paints the can in false colour")
+	scene._on_thermal(false)
+	check((scene.component_nodes["C43"].material_override as StandardMaterial3D).albedo_texture != null,
+		"sleeve back after the thermal camera")
+	scene._show_in_hand("C66")
+	await process_frame
+	var can_in_hand := false
+	for n in scene.hand_root.get_children():
+		can_in_hand = can_in_hand or (n is MeshInstance3D and n.mesh is CylinderMesh)
+	check(can_in_hand, "C66 in hand is a can")
+	scene._show_in_hand("")
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

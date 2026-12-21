@@ -56,3 +56,16 @@ s `file`, `source`, `license`.
 
 Vyjmutý díl odkryje nakreslené prázdné místo: nepájivá maska, pocínované
 plošky a prázdné díry (u DIP dvě řady po 2,54 mm), obrys potiskem.
+
+## Fotky bez licence: jen lokálně
+
+Fotky z webu nebo z aukcí (bez licence, která dovoluje šíření) do gitu
+nepatří. Dej je do `game/textures/local/` se stejným `parts.cfg` (tahle
+složka je v `.gitignore`); hra je načte, když tam jsou, a jejich záznamy
+i `[board]` mají přednost. Originály do `assets/photos/local/` (také
+ignorované). Do repa jde až vlastní fotka.
+
+## Elektrolyty
+
+Elektrolytické kondenzátory se nefotí: hra je kreslí sama (válec v modrém
+rukávu s proužkem mínus, nahoře hliník s křížem; axiální C63 leží).
