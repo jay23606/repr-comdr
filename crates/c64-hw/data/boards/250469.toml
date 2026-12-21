@@ -44,6 +44,8 @@ ds6510 = "MOS 6510 microprocessor data sheet, pin configuration (40-pin DIP; the
 ds6526 = "MOS 6526 CIA data sheet (Commodore, 11/81), pin configuration: 2-9 PA0-PA7, 10-17 PB0-PB7, 33-26 DB0-DB7: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6526.zip"
 ds6581 = "MOS 6581 SID data sheet (Commodore), pin configuration (the 8580 is pin compatible): 15-22 D0-D7: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip"
 ds6567 = "Commodore 6567 VIC-II preliminary specification sheet, pin configuration (6569/8565 pin compatible): 7-1 DB0-DB6, 39 DB7, 38-35 DB8-DB11: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6567.zip"
+ds23128 = "Commodore 23128 16K x 8 ROM data sheet, pin configuration: 10-3 A0-A7, 25 A8, 24 A9, 21 A10, 23 A11, 2 A12, 26 A13: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/23128.zip"
+ds2332 = "Commodore 2332 4K x 8 ROM data sheet, pin configuration: 8-1 A0-A7, 23 A8, 22 A9, 19 A10, 18 A11: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/2332.zip"
 ds41464 = "Samsung KM41464A 64K x 4 DRAM data sheet, pin configuration (18-pin DIP): 1 /OE, 2 DQ1, 3 DQ2, 4 /W, 5 /RAS, 9 VCC, 15 DQ3, 16 /CAS, 17 DQ4, 18 VSS"
 rtw = "RetroTechWiki, Commodore 64C Capacitor Replacement Guide (250469 electrolytics: C43 220 uF/16 V, C63 1000 uF/16 V axial, C66 470 uF/35 V; notes the schematic says 330 uF): https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide"
 ds252535 = "Commodore 252535 memory controller (C65/C64C Super PLA) rev B data sheet, pin table (64 VDD; 16, 33, 48 VSS): https://bio.nic.funet.fi/pub/cbm/documents/chipdata/C65_memory_controller_revB-252535.pdf"
@@ -401,6 +403,19 @@ size_mm = [17.5, 40.1]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
+  { number = 2, name = "A12", net = "A12", src = "ds23128" },
+  { number = 3, name = "A7", net = "A7", src = "ds23128" },
+  { number = 4, name = "A6", net = "A6", src = "ds23128" },
+  { number = 5, name = "A5", net = "A5", src = "ds23128" },
+  { number = 6, name = "A4", net = "A4", src = "ds23128" },
+  { number = 7, name = "A3", net = "A3", src = "ds23128" },
+  { number = 8, name = "A2", net = "A2", src = "ds23128" },
+  { number = 9, name = "A1", net = "A1", src = "ds23128" },
+  { number = 10, name = "A0", net = "A0", src = "ds23128" },
+  { number = 21, name = "A10", net = "A10", src = "ds23128" },
+  { number = 23, name = "A11", net = "A11", src = "ds23128" },
+  { number = 24, name = "A9", net = "A9", src = "ds23128" },
+  { number = 25, name = "A8", net = "A8", src = "ds23128" },
   { number = 11, name = "D0", net = "D0" },
   { number = 12, name = "D1", net = "D1" },
   { number = 13, name = "D2", net = "D2" },
@@ -424,6 +439,18 @@ size_mm = [18.0, 34.5]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
+  { number = 1, name = "A7", net = "A7", src = "ds2332" },
+  { number = 2, name = "A6", net = "A6", src = "ds2332" },
+  { number = 3, name = "A5", net = "A5", src = "ds2332" },
+  { number = 4, name = "A4", net = "A4", src = "ds2332" },
+  { number = 5, name = "A3", net = "A3", src = "ds2332" },
+  { number = 6, name = "A2", net = "A2", src = "ds2332" },
+  { number = 7, name = "A1", net = "A1", src = "ds2332" },
+  { number = 8, name = "A0", net = "A0", src = "ds2332" },
+  { number = 18, name = "A11", net = "A11", src = "ds2332" },
+  { number = 19, name = "A10", net = "A10", src = "ds2332" },
+  { number = 22, name = "A9", net = "A9", src = "ds2332" },
+  { number = 23, name = "A8", net = "A8", src = "ds2332" },
   { number = 9,  name = "D0", net = "D0" },
   { number = 10, name = "D1", net = "D1" },
   { number = 11, name = "D2", net = "D2" },

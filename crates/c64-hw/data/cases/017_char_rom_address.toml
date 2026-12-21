@@ -1,0 +1,24 @@
+id = "017_char_rom_address"
+board = "250469"
+title = "SEAEY/"
+customer = "It switches on and I can type, but the letters are wrong. Where it should say READY. it says SEAEY/ and half of what I type comes out as the next letter of the alphabet."
+difficulty = 3
+# U5 address input A3 (pin 5) stuck high inside the chip. The character ROM
+# holds 8 bytes per character (A0-A2 = row), so A3 is bit 0 of the screen
+# code: every even character is drawn with the shape of the next odd one.
+faults = [ { kind = "stuck_pin", component = "U5", pin = 5, level = "high" } ]
+background = """
+The VIC-II draws text by looking up each character's 8 x 8 shape in the
+character ROM (U5, a 2332). The screen code times 8 plus the row number is
+the ROM address, so A0-A2 pick the row and A3 upwards pick the character.
+A dead address input makes the ROM return the shape of a different
+character: with A3 stuck high every even code shows its odd neighbour (R
+becomes S, D becomes E, the full stop becomes a slash). The computer itself
+works: memory holds the right codes, only the picture lies. A stuck low or
+high address bit in the character ROM is a known failure; this specific pin
+is made up for the game.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/2332.zip (2332 pin configuration: pin 5 = A3)",
+  "board 250469 data: U5 = 901225-01 character ROM (2332) (rr, moc, rrr sources there)",
+]
