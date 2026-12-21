@@ -22,3 +22,17 @@ sources = [
   "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #1, #3: fuse)",
   "https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide (250469 electrolytics incl. C63)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "C63"
+done = ["Ohms C63", "C63", "Magnify C63"]
+say = "A fuse that blows again is not the fault, it is the victim. Don't put in another one yet. Switch off and look for the short behind it: measure ohms to ground on C63 pin 1."
+
+[[hints]]
+to = "C63"
+say = "Almost zero ohms on C63, and its top is bulging. The capacitor is shorted. Replace C63 before you touch the fuse."
+
+[[hints]]
+to = "F1"
+say = "The short is gone, so now the new fuse will hold. Replace F1."

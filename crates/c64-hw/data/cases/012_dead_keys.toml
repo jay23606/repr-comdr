@@ -19,3 +19,18 @@ sources = [
   "https://www.c64-wiki.com/wiki/Keyboard (keyboard matrix: CIA 1 port A rows, port B columns)",
   "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6526.zip (6526 pin 13 = PB3)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U1"
+done = ["Plug test harness"]
+say = "Eight keys dead at once is not eight bad keys, it is one line of the matrix. Plug in the test harness and the diagnostic cartridge and read the KEYBOARD PORT line."
+
+[[hints]]
+to = "U1"
+done = ["U1 pin 13"]
+say = "Bit 3 is bad. The keyboard hangs on the CIA U1, and bit 3 of port B is pin 13. That is the one input that never sees a key."
+
+[[hints]]
+to = "U1"
+say = "The harness connects the port to itself, so the keyboard is innocent. The input inside U1 is broken, replace U1."

@@ -27,6 +27,9 @@ pub const COST_REFLOW: u32 = 2;
 pub const COST_BRIDGE: u32 = 4;
 /// Handing back a machine that is not fixed: the customer brings it back.
 pub const COST_RETURN_UNFIXED: u32 = 15;
+/// Calling Petr for advice (#80): as much as replacing four chips. The chip
+/// is a 28-pin one, the middle size on the board: 4 x 17 points.
+pub const COST_HINT: u32 = 4 * chip_cost(28);
 /// Diagnosis allowance in the default budget (power-up, measurements).
 pub const DIAGNOSIS_ALLOWANCE: u32 = 20;
 
@@ -46,11 +49,16 @@ fn pin_count(kind: ComponentKind) -> Option<u32> {
     }
 }
 
+/// Replacing a soldered DIP chip with this many pins.
+const fn chip_cost(pins: u32) -> u32 {
+    10 + pins.div_ceil(4)
+}
+
 /// Points to replace a part: desolder, clean the holes, solder the new part,
 /// inspect. Soldered DIP chips cost 10 points plus a quarter point per pin.
 pub fn replace_cost(c: &ComponentDef) -> u32 {
     if let Some(pins) = pin_count(c.kind) {
-        return 10 + pins.div_ceil(4);
+        return chip_cost(pins);
     }
     match c.kind {
         // External brick: unplug, plug in a known good one.

@@ -18,3 +18,18 @@ sources = [
   "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-left-corrected2.gif (reset circuit: C43, RP3, CR5, U23 pins 5/6, U22 pins 1/2 and 5/6)",
   "https://ist.uwaterloo.ca/~schepers/MJK/blackscreen.html (black screen flowchart: is the reset line high?)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U23"
+done = ["U6 pin 40"]
+say = "Before you suspect the CPU, ask whether it is allowed to run. Measure its reset line, U6 pin 40. A second after power-up it must be high."
+
+[[hints]]
+to = "U23"
+done = ["U22 pin 2", "U22 pin 1", "U23 pin 6"]
+say = "Reset is held low. It comes from U22, and U22 gets it from U23. Go backwards with the logic probe: U22 pin 1, then U23 pin 6 and pin 5."
+
+[[hints]]
+to = "U23"
+say = "U23 has a high on pin 5 and drives nothing on pin 6. The inverter is dead, replace U23."

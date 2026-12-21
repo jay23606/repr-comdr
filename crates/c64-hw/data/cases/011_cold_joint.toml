@@ -18,3 +18,18 @@ Checking for cold joints and broken traces is a standard step in documented
 sources = [
   "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (board #2: checked for cold solder joints; board #1: broken trace bridged)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U11"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "Black after a fall. Plug in the diagnostic cartridge and count the flashes, it tells you which data bit is lost."
+
+[[hints]]
+to = "U11"
+done = ["Ohms U11 pin 17", "Ohms U6 pin 30", "Magnify U11"]
+say = "Bit 7 lives in U11. But the machine was dropped, and it came back when somebody pressed on it. Chips don't do that, solder joints do. Look at the legs of U11 with the magnifier."
+
+[[hints]]
+to = "U11"
+say = "Leg 17 of U11 has a cracked joint, no connection to U6 pin 30. Don't replace the chip, just resolder that pin."

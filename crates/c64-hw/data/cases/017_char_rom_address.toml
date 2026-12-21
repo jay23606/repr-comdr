@@ -22,3 +22,18 @@ sources = [
   "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/2332.zip (2332 pin configuration: pin 5 = A3)",
   "board 250469 data: U5 = 901225-01 character ROM (2332) (rr, moc, rrr sources there)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U5"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "READY became SEAEY: R turned into S, D into E. Each time the next letter. The computer thinks correctly, only the picture is wrong, and the diagnostic cartridge will confirm that."
+
+[[hints]]
+to = "U5"
+done = ["U5"]
+say = "The shapes of the letters are in the character ROM, U5. One address line decides between a letter and its neighbour: A3, that is U5 pin 5. The probe shows that the signal arrives there."
+
+[[hints]]
+to = "U5"
+say = "The address comes to U5 and U5 ignores it, so the fault is inside the chip. Replace U5."

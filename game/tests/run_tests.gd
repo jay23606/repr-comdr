@@ -557,6 +557,24 @@ func _initialize() -> void:
 	scene.ui.scope_panel.visible = false
 	scene.ui.power.button_pressed = false
 
+	# Call Petr (#80): the next step, paid once, then he follows the repair.
+	scene._load_case("002_blown_fuse")
+	check(not scene.ui.petr_says.visible, "Petr is silent until called")
+	scene.ui.petr.pressed.emit()
+	check(scene.ui.petr_says.visible and scene.ui.petr_says.text.contains("U9 pin 28"), scene.ui.petr_says.text)
+	check(spent.call() == 68, "his advice costs four chip swaps: %d" % spent.call())
+	scene.bench.measure_dc("U9", 28)
+	scene.bench.measure_ac("F1", 2)
+	scene.ui.petr.pressed.emit()
+	check(scene.ui.petr_says.text.contains("replace F1"), "he skips what the player has done")
+	var paid: int = spent.call()
+	scene.ui.petr.pressed.emit()
+	check(spent.call() == paid and scene.ui.petr_says.text.contains("As I said"), "repeating is free")
+	scene._select("F1")
+	scene._on_replace()
+	scene.ui.petr.pressed.emit()
+	check(scene.ui.petr_says.text.contains("it is fixed"), "he sees that it is fixed")
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness", "Oscilloscope"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)

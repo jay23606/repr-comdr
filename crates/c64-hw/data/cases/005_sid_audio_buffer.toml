@@ -16,3 +16,18 @@ sources = [
   "https://homecomputerguy.de/en/2021/12/17/c64c-against-nuclear-power-with-a-to-quiet-sound-chip/ (250469: quiet, noisy sound, Q3 2SC1815 replaced)",
   "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif (Q3 as SID audio buffer, R9, R12, C77)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "Q3"
+done = ["U9 pin 27"]
+say = "Start at the sound chip. Does U9 have its 9 V on pin 28? And does anything come out on pin 27? Hook the scope there."
+
+[[hints]]
+to = "Q3"
+done = ["Q3"]
+say = "The SID plays, so the sound gets lost on the way out. Follow it: there is one transistor behind it, Q3. Scope its base, pin 3, and then its emitter, pin 1."
+
+[[hints]]
+to = "Q3"
+say = "Signal on the base of Q3, nothing on the emitter, 9 V on the collector: the transistor is gone. Replace Q3."

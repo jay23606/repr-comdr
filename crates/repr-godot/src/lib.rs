@@ -4,6 +4,7 @@
 use c64_hw::case::{self, Case};
 use c64_hw::docs::{DocIndex, DocLink};
 use c64_hw::effort::{self, Ledger};
+use c64_hw::hints::{self, Advice};
 use c64_hw::machine::{CYCLES_PER_FRAME, Cartridge};
 use c64_hw::{Audio, CaseOutcome, Install, LogicLevel, Screen, Simulation, builtin};
 use godot::prelude::*;
@@ -20,6 +21,8 @@ pub struct RepairBench {
     case: Option<Case>,
     sim: Option<Simulation>,
     effort: Option<Ledger>,
+    /// Hints Petr has already given in this case (indices).
+    hints_given: Vec<usize>,
     #[init(val = DocIndex::builtin())]
     docs: DocIndex,
     base: Base<RefCounted>,
@@ -96,6 +99,7 @@ impl RepairBench {
         };
         self.sim = Some(sim);
         self.effort = Some(Ledger::for_case(&case));
+        self.hints_given.clear();
         self.case = Some(case);
         true
     }
@@ -867,7 +871,33 @@ impl RepairBench {
         d.set("socket_swap", i64::from(effort::COST_SOCKET_SWAP));
         d.set("reflow", i64::from(effort::COST_REFLOW));
         d.set("bridge", i64::from(effort::COST_BRIDGE));
+        d.set("hint", i64::from(effort::COST_HINT));
         d
+    }
+
+    /// Call Petr (#80): his advice for the next step of the repair. New
+    /// advice is charged; repeating the last one or saying that everything
+    /// is fixed is free.
+    #[func]
+    fn call_petr(&mut self) -> GString {
+        let (Some(case), Some(sim), Some(ledger)) = (&self.case, &self.sim, &self.effort) else {
+            return GString::new();
+        };
+        let advice = hints::advise(case, sim.faults(), ledger.log(), &self.hints_given);
+        let say = match advice {
+            Advice::New(i) => {
+                let say = case.hints[i].say.clone();
+                self.hints_given.push(i);
+                self.charge("Call Petr", effort::COST_HINT);
+                say
+            }
+            Advice::Again(i) => format!("As I said: {}", case.hints[i].say),
+            Advice::Fixed => "I would say it is fixed. Switch it on, have a look and give it \
+                back to the customer."
+                .into(),
+            Advice::NoIdea => "Now you have surprised me, I have no idea either.".into(),
+        };
+        GString::from(say.as_str())
     }
 
     /// Give the machine back to the customer: evaluates, books the effort and
