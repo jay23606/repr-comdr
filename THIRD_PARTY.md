@@ -7,7 +7,7 @@ when it is added. See [docs/LICENSING.md](docs/LICENSING.md) for the policy.
 
 | Component | Location in repo | Source (URL) | Author | License | Verified on | Notes |
 |---|---|---|---|---|---|---|
-| godot-rust: `godot`, `godot-core`, `godot-ffi`, `godot-macros`, `godot-codegen`, `godot-bindings`, `godot-cell`, `gdextension-api` | Cargo dependency | https://github.com/godot-rust/gdext | godot-rust contributors | MPL-2.0 | 2026-12-20 | unmodified dependency only |
+| godot-rust: `godot`, `godot-core`, `godot-ffi`, `godot-macros`, `godot-codegen`, `godot-bindings`, `godot-cell`, `gdextension-api` | Cargo dependency | https://github.com/godot-rust/gdext | godot-rust contributors | MPL-2.0 | 2026-12-20 | unmodified dependency; only the web package is built from a copy of `godot-core` with one alignment changed, the change is `patch_godot_core` in `scripts/package.sh` |
 | `serde`, `serde_core`, `serde_derive`, `serde_spanned` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 | 2026-12-20 | transitive |
 | `toml`, `toml_datetime`, `toml_parser`, `toml_writer` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 | 2026-12-20 | transitive |
 | `glam`, `libc`, `proc-macro2`, `quote`, `syn`, `heck`, `nanoserde`, `unicode-ident` | Cargo dependency | https://crates.io | various | MIT OR Apache-2.0 (unicode-ident also Unicode-3.0) | 2026-12-20 | transitive |
@@ -25,6 +25,7 @@ Licenses of Cargo dependencies are enforced in CI by `cargo-deny` (see `deny.tom
 | Diagnostic cartridge ROM (`crates/c64-hw/rom/diag.s`) and its 5x7 font (`rom/font.s`) | `crates/c64-hw/rom/` | own work | repr-comdr | MIT | 2026-12-20 | written from scratch; no Commodore or Dead Test code |
 | Open KERNAL (`rom/kernal.s`) and character ROM fonts (`rom/font_lower.s`, `rom/font_gfx.s`) | `crates/c64-hw/rom/` | own work | repr-comdr | MIT | 2026-12-20 | written from scratch; replaces the Commodore KERNAL and character ROM, no Commodore code, text or glyphs |
 | Board data 250469 (outline, part positions, pads, drills, net names; copper tracks, zone fills, vias in `copper.json`) derived from the KiCad replica | `game/board/250469/` (+ positions/sizes in `crates/c64-hw/data/boards/250469.toml`) | https://github.com/bwack/C64C-250469-KiCAD-Replica | bwack | CERN-OHL-1.2 | 2026-12-21 | extracted by `tools/kicad_board.py` (MIT), moved to the game's board frame; notice in `game/board/250469/LICENSE.md`. Honza approved the separate OHL folder on 2026-12-21 |
+| Symbol font (20 glyphs: arrows, stars, marks) | `game/fonts/symbols.ttf` | DejaVu Sans from https://pypi.org/project/matplotlib/ 3.11.2 (https://dejavu-fonts.github.io/) | Bitstream, DejaVu contributors, Tavmjong Bah | Bitstream Vera licence + public domain changes (`game/fonts/LICENSE_DEJAVU.txt`) | 2026-12-22 | subset made with fontTools, renamed as the licence asks |
 | VIC-II colour palette (16 RGB values) | `crates/c64-hw/src/machine.rs` (`PALETTE`) | https://www.pepto.de/projects/colorvic/ | Philip "Pepto" Timmermann (measurements) | facts (measured values), no text copied | 2026-12-20 | numbers only |
 
 ## External references (not included in the repo)

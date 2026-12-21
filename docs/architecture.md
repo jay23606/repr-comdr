@@ -504,8 +504,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
    Hotovo napojení: `part_textures.gd`, seznam `game/textures/parts/parts.cfg`,
    ořez `tools/part_photo.py`, postup v `docs/textures.md`. Chybí samotné fotky.
-6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export
-   Godotu s GDExtension do webu (godot-rust `experimental-wasm`) ověřit zvlášť.
+6. ~~**Web:** export pro prohlížeč~~ hotovo, viz [packaging.md](packaging.md#web)
+   a [hosting.md](hosting.md).
 
 ## Vývoj lokálně
 

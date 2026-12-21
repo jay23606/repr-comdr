@@ -1,0 +1,125 @@
+# Hosting webové verze na hondani.com/repr-cmdr
+
+Webová verze je složka statických souborů. Na serveru nepotřebuje PHP, Node ani
+databázi, stačí běžný webhosting. Hra pak běží na `https://hondani.com/repr-cmdr/`.
+
+## 1. Sestavit balíček
+
+```
+scripts/package.sh web              # build/dist/repr-comdr-<verze>-web.zip
+```
+
+Příprava počítače (Rust nightly, emsdk 3.1.74) je v [packaging.md](packaging.md).
+Balíček má asi 12 MB, po rozbalení asi 42 MB.
+
+## 2. Nahrát na server
+
+1. Rozbal zip. Uvnitř je jedna složka `repr-comdr-<verze>-web`.
+2. V kořeni webu (`public_html`, `www` nebo `/var/www/hondani.com`) založ složku
+   **`repr-cmdr`**. Pozor na název: adresa je `cmdr`, projekt `comdr`.
+3. Nahraj do ní **obsah** rozbalené složky, ne složku samotnou. `index.html` musí
+   ležet přímo v `repr-cmdr/`. FTP klient musí přenášet binárně.
+
+S přístupem přes SSH (uživatele a cestu uprav podle svého hostingu):
+
+```
+unzip build/dist/repr-comdr-*-web.zip -d /tmp/web
+rsync -av --delete /tmp/web/repr-comdr-*-web/ UZIVATEL@hondani.com:/var/www/hondani.com/repr-cmdr/
+```
+
+`--delete` smaže v cílové složce vše, co není v balíčku. Zkontroluj proto cestu,
+nebo to nejdřív pusť s `-n` (jen vypíše, co by udělal).
+
+Soubory nepřejmenovávej, `index.html` je hledá pod jejich jmény. `LICENSE` a
+`THIRD_PARTY.md` nech na serveru, licence použitých částí to vyžadují.
+
+## 3. Nastavit server
+
+| Co | Proč |
+|----|------|
+| HTTPS | Bez něj prohlížeč některé funkce vypne a hra se nemusí spustit. |
+| `.wasm` jako `application/wasm` | Jinak se hra načítá pomaleji a v konzoli je varování. |
+| Komprese `.wasm`, `.js`, `.pck` | Stahuje se asi 12 MB místo 42 MB. |
+| `Cache-Control: no-cache` | Jména souborů se mezi verzemi nemění. Prohlížeč se zeptá, zda je soubor nový, a nezměněný znovu nestahuje. |
+
+Hlavičky COOP/COEP potřeba **nejsou**, hra je sestavená bez vláken.
+
+### Apache (většina webhostingů)
+
+Soubor `.htaccess` do složky `repr-cmdr/`:
+
+```apache
+AddType application/wasm .wasm
+AddType application/octet-stream .pck
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE application/wasm application/octet-stream
+  AddOutputFilterByType DEFLATE text/html text/javascript application/javascript
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header set Cache-Control "no-cache"
+</IfModule>
+```
+
+`rsync --delete` by `.htaccess` při další aktualizaci smazal, přidej proto
+`--exclude .htaccess`.
+
+### nginx
+
+Do bloku `server { … }` pro hondani.com:
+
+```nginx
+location = /repr-cmdr { return 301 /repr-cmdr/; }
+
+location /repr-cmdr/ {
+    root /var/www/hondani.com;      # soubory jsou v /var/www/hondani.com/repr-cmdr/
+    index index.html;
+    types {
+        text/html                html;
+        text/javascript          js;
+        application/wasm         wasm;
+        application/octet-stream pck;
+        image/png                png;
+        text/plain               txt md;
+    }
+    gzip on;
+    gzip_types text/javascript application/wasm application/octet-stream;
+    add_header Cache-Control "no-cache";
+}
+```
+
+Pak `sudo nginx -t && sudo systemctl reload nginx`.
+
+## 4. Zkontrolovat
+
+```
+curl -sI https://hondani.com/repr-cmdr/                   # 200
+curl -sI https://hondani.com/repr-cmdr/index.wasm         # Content-Type: application/wasm
+curl -s -o /dev/null -w '%{size_download}\n' -H 'Accept-Encoding: gzip' \
+  https://hondani.com/repr-cmdr/index.side.wasm           # s kompresí výrazně méně než 36 MB
+```
+
+Potom hru otevři v prohlížeči: má naběhnout stůl s deskou, jít zapnout stroj a po
+prvním kliknutí hrát zvuk (dřív ho prohlížeč nepustí).
+
+| Příznak | Příčina |
+|---------|---------|
+| 404 na `index.js` nebo `index.wasm` | Nahraná je celá složka místo obsahu, nebo adresa bez lomítka na konci. |
+| Načítání se zastaví, v konzoli je chyba WebAssembly | Soubor se nenahrál celý. Porovnej velikosti a nahraj znovu. |
+| Po aktualizaci běží stará verze | Chybí `no-cache`. Pomůže Ctrl+Shift+R, za CDN i vymazání její cache. |
+| Hláška o WebGL 2 | Starý prohlížeč nebo vypnutá grafická akcelerace. |
+
+## 5. Aktualizace
+
+Sestav nový balíček a nahraj ho přes starý. Kterou verzi server nabízí, ukáže
+`https://hondani.com/repr-cmdr/VERSION.txt`.
+
+## ROM a data hráčů
+
+- Balíček neobsahuje ROM ani jiný software Commodore. **Nenahrávej je na server**,
+  tím bys je veřejně šířil.
+- Hráč si v *Settings* vybere vlastní soubory. Zůstanou v úložišti jeho prohlížeče
+  (IndexedDB) a na server se neposílají.
+- Úložiště patří celé doméně. Jiné stránky na `hondani.com` se k němu technicky
+  dostanou a smazání dat webu ho vymaže.

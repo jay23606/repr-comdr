@@ -128,7 +128,56 @@ func _read(slot: String, path: String) -> void:
 	_names[slot].add_theme_color_override("font_color", Color.WHITE if path != "" else DIM)
 
 
+## In a browser the page has to ask for the file. It arrives as base64 and is
+## kept in the browser's own storage (user://), nothing is uploaded.
+const WEB_PICKER := """
+(() => {
+	const input = document.createElement('input');
+	input.type = 'file';
+	input.onchange = () => {
+		const file = input.files[0];
+		if (!file) return;
+		const reader = new FileReader();
+		reader.onload = () => window.reprComdrFile(file.name, file.size, reader.result.split(',')[1] || '');
+		reader.readAsDataURL(file);
+	};
+	input.click();
+})()
+"""
+var _web_callback: JavaScriptObject  # must outlive the picker
+
+
+func _choose_in_browser() -> void:
+	if _web_callback == null:
+		_web_callback = JavaScriptBridge.create_callback(func(args: Array) -> void:
+			web_file(args[0], int(args[1]), args[2]))
+		JavaScriptBridge.get_interface("window").reprComdrFile = _web_callback
+	JavaScriptBridge.eval(WEB_PICKER, true)
+
+
+## A file from the browser for the slot being chosen.
+func web_file(file_name: String, size: int, base64: String) -> void:
+	if size > MAX_FILE:
+		_result.text = "%s is too big." % file_name
+		_result.add_theme_color_override("font_color", BAD)
+		return
+	var folder := "user://roms/" + _picking
+	DirAccess.make_dir_recursive_absolute(folder)
+	for old in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(old))
+	var path := folder.path_join(file_name.get_file().validate_filename())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_buffer(Marshalls.base64_to_raw(base64))
+		f.close()
+	set_path(_picking, path)
+
+
 func _choose(slot: String) -> void:
+	_picking = slot
+	if OS.has_feature("web"):
+		_choose_in_browser()
+		return
 	if _dialog == null:
 		_dialog = FileDialog.new()
 		_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -136,7 +185,6 @@ func _choose(slot: String) -> void:
 		_dialog.use_native_dialog = true
 		_dialog.file_selected.connect(func(path: String) -> void: set_path(_picking, path))
 		add_child(_dialog)
-	_picking = slot
 	_dialog.title = "Choose the image: " + slot
 	for s in SLOTS:
 		if paths[s[0]] != "":

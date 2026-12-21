@@ -177,15 +177,41 @@ build_macos() {
   fi
 }
 
+# godot-core 0.5.6 does not compile for 32 bit: it lays its view of a Variant
+# out with 8 byte alignment, while godot-ffi gives Opaque types 4 there. The
+# size and the offsets are the same, so only the alignment is relaxed, in a
+# copy used for this build alone. Drop this once a fixed release is out.
+patch_godot_core() {
+  local src dst="$ROOT/target/web-patch/godot-core" file
+  src="$(cargo metadata --format-version 1 --locked |
+    sed -n 's/.*"manifest_path":"\([^"]*godot-core-[0-9.]*\)\/Cargo.toml".*/\1/p')"
+  [[ -d "$src" ]] || die "godot-core sources not found"
+  rm -rf "$dst"; mkdir -p "${dst%/*}"; cp -R "$src" "$dst"; chmod -R u+w "$dst"
+  file="$dst/src/builtin/variant/rust_variant.rs"
+  sed -i -e 's/^#\[repr(C, align(8))\]$/#[repr(C, align(4))]/' \
+    -e 's/align_of::<RustVariant>() == 8/align_of::<RustVariant>() == 4/' "$file"
+  [[ $(grep -c 'align(4)\|RustVariant>() == 4)' "$file") == 2 ]] ||
+    die "godot-core changed: check patch_godot_core in scripts/package.sh"
+}
+
 build_web() {
   # Experimental in godot-rust: nightly Rust, Emscripten, single-threaded build
   # (the Web preset has thread support off, so no special server headers needed).
   need emcc "Install emsdk 3.1.74 and source emsdk_env.sh (docs/packaging.md)."
   rustup toolchain install nightly --profile minimal -c rust-src -t wasm32-unknown-emscripten >/dev/null
+  patch_godot_core
+  cp Cargo.lock target/web-patch/Cargo.lock    # the patch changes it: put it back
+  local ok=0
+  # Panics abort: unwinding would need Wasm exceptions, which Godot's web
+  # template does not provide, and godot-rust cannot catch them there anyway.
+  CARGO_PROFILE_RELEASE_PANIC=abort CARGO_PROFILE_DEV_PANIC=abort \
   GODOT4_BIN="$GODOT_BIN" RUSTFLAGS="-C link-args=-sSIDE_MODULE=2 -C llvm-args=-enable-emscripten-cxx-exceptions=0 \
 -Z default-visibility=hidden -Z link-native-libraries=no" \
     cargo +nightly build -p repr-godot "${CARGO_FLAGS[@]}" --no-default-features --features web \
-      -Zbuild-std --target wasm32-unknown-emscripten
+      --config "patch.crates-io.godot-core.path='$ROOT/target/web-patch/godot-core'" \
+      -Zbuild-std=std,panic_abort --target wasm32-unknown-emscripten && ok=1
+  cp target/web-patch/Cargo.lock Cargo.lock
+  (( ok )) || die "the web library does not build"
 }
 
 # --------------------------------------------------------------- Export ----

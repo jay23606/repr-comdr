@@ -1042,6 +1042,11 @@ func _initialize() -> void:
 	scene.ui.own_cart.button_pressed = true
 	check(scene.bench.cart_kind() == "own", "own cartridge plugged in")
 	scene.ui.own_cart.button_pressed = false
+	st._picking = "kernal"
+	st.web_file("my kernal.bin", fake_kernal.size(), Marshalls.raw_to_base64(fake_kernal))
+	check(st.data.kernal == fake_kernal and st.paths.kernal == "user://roms/kernal/my kernal.bin",
+		"a file from the browser: " + st.paths.kernal)
+	DirAccess.remove_absolute(st.paths.kernal)
 	for slot in ["basic", "kernal", "cart"]:
 		st.set_path(slot, "")
 	check(not scene.bench.has_basic(), "cleared: our own KERNAL again")

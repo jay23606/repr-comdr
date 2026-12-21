@@ -94,6 +94,9 @@ const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
 
 func _ready() -> void:
+	# Arrows and marks that Godot's own font lacks; browsers have no system fonts to fall back on.
+	var symbols: Array[Font] = [load("res://fonts/symbols.ttf")]
+	ThemeDB.fallback_font.fallbacks = symbols
 	bench = RepairBench.new()
 	_build_environment()
 	_build_ui()
@@ -123,6 +126,8 @@ func _build_audio() -> void:
 	gen.buffer_length = 0.25
 	audio_player = AudioStreamPlayer.new()
 	audio_player.stream = gen
+	# The web's default plays ready-made samples only; this sound is generated.
+	audio_player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	audio_player.volume_db = -6.0
 	add_child(audio_player)
 	audio_player.play()
