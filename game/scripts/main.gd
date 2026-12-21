@@ -70,6 +70,7 @@ var hovered_pin := -1
 var hovered_pad := ""
 const BoardWear = preload("res://scripts/board_wear.gd")
 const Connectors = preload("res://scripts/connectors.gd")
+const Probes = preload("res://scripts/probes.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
 var _glance_t := 0.0
@@ -169,6 +170,8 @@ func _build_environment() -> void:
 	add_child(board_root)
 	offboard_root = Node3D.new()
 	add_child(offboard_root)
+	probe_root = Node3D.new()
+	add_child(probe_root)
 
 
 func _build_tv() -> void:
@@ -202,6 +205,7 @@ func _build_board() -> void:
 	component_data.clear()
 	stains.clear()
 	table_parts.clear()  # their nodes went with offboard_root
+	_unhook_all()
 	hovered = ""
 
 	var size_mm: Vector2 = bench.board_size_mm()
@@ -404,6 +408,7 @@ func _place_board() -> void:
 func _on_flip(on: bool) -> void:
 	board_flipped = on
 	_place_board()
+	_place_probes()
 
 
 ## Show the part, its empty holes, or its socket, as the bench says.
@@ -598,6 +603,8 @@ func _build_ui() -> void:
 	var meas := _section(v, "INSTRUMENTS")
 	ui.pin_select = OptionButton.new()
 	ui.pin_select.fit_to_longest_item = false
+	ui.pin_select.item_selected.connect(func(i: int) -> void:
+		_pin_chosen(ui.pin_select.get_item_id(i)))
 	meas.add_child(ui.pin_select)
 	ui.reflow = Button.new()
 	ui.reflow.text = "Resolder this pin  ·%d" % costs.get("reflow", 2)
@@ -653,8 +660,8 @@ func _build_ui() -> void:
 	# 6. Board documentation
 	ui.board_docs = _section(v, "BOARD DOCUMENTATION")
 
-	var help := _label(layer, ("Right drag: orbit   Middle drag / Shift+right drag / WASD: pan   "
-		+ "Wheel: zoom   Home: reset view   Left click: select part"))
+	var help := _label(layer, ("Left click: select part   Left drag / WASD: move the view   "
+		+ "Right drag: orbit   Wheel: zoom   Home: reset view"))
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_top = -28
@@ -723,7 +730,9 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				var b := Button.new()
 				b.text = "Oscilloscope  ·%d" % costs.get("probe", 1)
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.tooltip_text = "Hook the scope probe on the selected pin (black lead on GND)."
+				b.tooltip_text = ("Two probes, yellow and blue (black lead on GND). While the scope is\n"
+					+ "open, click a pin to hook the chosen probe on it.\n"
+					+ "%d point for every pin you move a probe to.") % costs.get("probe", 1)
 				b.pressed.connect(_on_scope)
 				box.add_child(b)
 				ui.tool_buttons["Oscilloscope"] = b
@@ -1206,6 +1215,7 @@ func _load_case(id: String, hidden := false) -> void:
 func _select(d: String) -> void:
 	var old := selected
 	selected = d
+	pin_chosen = false
 	_glow(old)
 	ui.pin_select.clear()
 	if d == "":
@@ -1330,6 +1340,8 @@ func _on_install(new_part: bool) -> void:
 
 
 func _after_part_change(d: String) -> void:
+	if bench.is_removed(d):
+		_unhook_part(d)
 	_show_place(d)
 	_update_stains()
 	_update_part_buttons()
@@ -1760,12 +1772,16 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# The left panel lets wheel events through when it has nothing to scroll;
 	# nothing over it may move the camera or pick parts behind it.
-	if event is InputEventMouse and _over_panel(event.position):
+	if event is InputEventMouse and not _left_down and _over_panel(event.position):
 		_hover("")
 		if ui.has("loupe"):
 			ui.loupe.visible = false
 		return
 	if event is InputEventMouseMotion:
+		if _left_down and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_left_down = false  # let go over a panel, which kept the event
+		if _left_down:
+			_drag_to(event.position)
 		var over := _hit_at(event.position) if event.button_mask == 0 else {}
 		hovered_pin = over.get("pin", -1)
 		hovered_pad = over.get("pad", "")
@@ -1779,6 +1795,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam_yaw -= event.relative.x * 0.005
 			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, CAM_PITCH_TOP, -0.2)
 			_update_camera()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_left_down = true
+			_left_double = event.double_click
+			_left_from = event.position
+			_dragging = false
+		elif _left_down:
+			_left_down = false
+			if not _dragging:
+				_click(_left_from, _left_double)
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
@@ -1787,15 +1813,56 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN:
 				cam_dist = minf(CAM_DIST_MAX, cam_dist * 1.1)
 				_update_camera()
-			MOUSE_BUTTON_LEFT:
-				var d := _pick(event.position)
-				if event.double_click and d != "" and d != hand_part:
-					focus_on(d)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
 		_show_screen_panel(not ui.screen_panel.visible)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		cam_target = CAM_TARGET_HOME
 		_update_camera()
+
+
+# Left button in the 3D view (#94): a click picks, on release; moving further
+# than DRAG_START with the button down slides the scene instead.
+const DRAG_START := 6.0  # canvas units a shaky click may move
+const DRAG_REACH := 3.0  # metres: grabbing the table further off gets wild
+var _left_down := false
+var _left_double := false
+var _left_from := Vector2.ZERO
+var _dragging := false
+var _drag_last := Vector2.ZERO
+
+
+func _click(pos: Vector2, double: bool) -> void:
+	var hit := _hit_at(pos)
+	var d := _pick_hit(hit)
+	if ui.scope_panel.visible and hit.get("pad", "") != "":
+		_scope_click(hit)
+	if double and d != "" and d != hand_part:
+		focus_on(d)
+
+
+## Drag the scene so that the point grabbed stays under the cursor.
+func _drag_to(pos: Vector2) -> void:
+	if not _dragging:
+		if pos.distance_to(_left_from) < DRAG_START:
+			return
+		_dragging = true
+		_drag_last = _left_from
+		if _focus_tween:
+			_focus_tween.kill()
+	var from: Variant = _bench_point(_drag_last)
+	var to: Variant = _bench_point(pos)
+	if from != null and to != null:
+		_move_target(from - to)
+	else:
+		_pan((_drag_last - pos) * cam_dist * 0.0015)
+	_drag_last = pos
+
+
+## Where the mouse points on the plane of the board; null near the horizon.
+func _bench_point(pos: Vector2) -> Variant:
+	var from := camera.project_ray_origin(pos)
+	var p: Variant = Plane(Vector3.UP, BOARD_TOP).intersects_ray(from, camera.project_ray_normal(pos))
+	return p if p != null and from.distance_to(p) < DRAG_REACH else null
 
 
 func _over_panel(pos: Vector2) -> bool:
@@ -1815,7 +1882,11 @@ func _pan(d: Vector2) -> void:
 	if fwd.length() < 0.01:
 		fwd = -camera.global_basis.y  # looking straight down
 		fwd.y = 0
-	cam_target += right.normalized() * d.x - fwd.normalized() * d.y
+	_move_target(right.normalized() * d.x - fwd.normalized() * d.y)
+
+
+func _move_target(by: Vector3) -> void:
+	cam_target += by
 	cam_target.x = clampf(cam_target.x, -0.6, 0.6)
 	cam_target.z = clampf(cam_target.z, -0.6, 0.4)
 	_update_camera()
@@ -1874,7 +1945,7 @@ func _hit_ray(from: Vector3, to: Vector3) -> Dictionary:
 	if hit and hit.collider.has_meta("designator"):
 		var c: Object = hit.collider
 		return {"d": c.get_meta("designator"), "pin": c.get_meta("pin", -1), "pad": c.get_meta("pad", ""),
-			"table": c.get_meta("table", false)}
+			"table": c.get_meta("table", false), "pos": hit.position}
 	return {}
 
 
@@ -1883,21 +1954,35 @@ func _select_pin(pin: int) -> void:
 	for i in ui.pin_select.item_count:
 		if ui.pin_select.get_item_id(i) == pin:
 			ui.pin_select.select(i)
+			pin_chosen = pin >= 0
 			return
 
 
+## The player chose a pin in the list: an open scope follows.
+func _pin_chosen(pin: int) -> void:
+	pin_chosen = pin >= 0
+	if pin_chosen and ui.scope_panel.visible:
+		_scope_hook(selected, pin)
+
+
 # ---------------------------------------------------------- oscilloscope ----
-# Roadmap step 4: a floating scope screen, 10 x 8 divisions, live trace of
-# the pin the probe hangs on.
+# Roadmap step 4: a floating scope screen, 10 x 8 divisions, live traces
+# of the two pins the probes hang on (#95). While it is open, clicking a pin
+# moves the active probe there.
 const SCOPE_W := 400
 const SCOPE_H := 320
 const TIMEBASES := [["10 ms", 10e-3], ["1 ms", 1e-3], ["100 µs", 100e-6], ["10 µs", 10e-6],
 	["1 µs", 1e-6], ["100 ns", 100e-9]]
-const VOLTS_DIV := [0.5, 1.0, 2.0, 5.0]
-var scope_part := ""
-var scope_pin := 0
-var scope_trace := PackedVector2Array()
-var scope_vdiv := 2.0
+const VOLTS_DIV := [0.5, 1.0, 2.0, 5.0, 10.0]
+const CH_COLORS := [Color(1.0, 0.85, 0.15), Color(0.3, 0.6, 1.0)]
+const PROBE_COLORS := [Color(0.95, 0.72, 0.02), Color(0.05, 0.22, 0.85)]  # under the bench lamp
+const CH_NAMES := ["Yellow", "Blue"]
+## Channels: part "" = probe not hooked; spot = where it hangs, in the frame
+## of board_root; node = the probe in the scene.
+var scope_ch: Array[Dictionary] = [_new_channel(), _new_channel()]
+var scope_active := 0
+var probe_root: Node3D
+var pin_chosen := false  # the pin in the list is the player's choice, not just the first one
 var _scope_t := 0.0
 
 
@@ -1908,7 +1993,7 @@ func _build_scope_panel(layer: CanvasLayer) -> void:
 	sb.set_corner_radius_all(4)
 	sb.set_content_margin_all(6)
 	panel.add_theme_stylebox_override("panel", sb)
-	panel.position = Vector2(PANEL_W + 40, 420)
+	panel.position = Vector2(PANEL_W + 40, 10)  # over the TV's side, the board stays free
 	panel.visible = false
 	layer.add_child(panel)
 	var box := VBoxContainer.new()
@@ -1937,39 +2022,178 @@ func _build_scope_panel(layer: CanvasLayer) -> void:
 	screen.custom_minimum_size = Vector2(SCOPE_W, SCOPE_H)
 	screen.draw.connect(_draw_scope.bind(screen))
 	box.add_child(screen)
-	ui.scope_info = _label(box, "")
+	# One row per probe: the button says which one the next click moves.
+	var group := ButtonGroup.new()
+	ui.scope_probe = []
+	ui.scope_info = []
+	for i in 2:
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		var b := Button.new()
+		b.toggle_mode = true
+		b.button_group = group
+		b.button_pressed = i == scope_active
+		b.text = CH_NAMES[i]
+		b.custom_minimum_size.x = 76
+		b.tooltip_text = "Click a pin to hook the %s probe on it." % CH_NAMES[i].to_lower()
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(state, CH_COLORS[i])
+		b.pressed.connect(func() -> void: scope_active = i)
+		row.add_child(b)
+		ui.scope_probe.append(b)
+		ui.scope_info.append(_label(row, ""))
+	ui.scope_hint = _label(box, "", 12)
+	panel.visibility_changed.connect(func() -> void: probe_root.visible = panel.visible)
+	probe_root.visible = false
 	ui.scope_panel = panel
 	ui.scope_screen = screen
 
 
+static func _new_channel() -> Dictionary:
+	return {"part": "", "pin": 0, "trace": PackedVector2Array(), "vdiv": 2.0,
+		"zero": 4.0, "spot": Vector3.ZERO, "node": null}
+
+
+## Open the scope; a pin the player had already chosen gets the active probe.
 func _on_scope() -> void:
-	if selected == "" or ui.pin_select.item_count == 0:
-		ui.reading.text = "Select a part and a pin first."
-		return
-	scope_part = selected
-	scope_pin = ui.pin_select.get_item_id(ui.pin_select.selected)
-	bench.use_scope(scope_part, scope_pin)
 	ui.scope_panel.visible = true
+	ui.scope_hint.text = "Click a pin to hook the chosen probe on it."
+	if pin_chosen and selected != "":
+		_scope_hook(selected, ui.pin_select.get_item_id(ui.pin_select.selected))
 	_capture_scope()
-	_refresh()
+
+
+## A click on a leg, pad or joint while the scope is open.
+func _scope_click(hit: Dictionary) -> void:
+	if hit.get("pin", -1) < 0:
+		ui.scope_hint.text = "%s pin %s is not simulated yet." % [hit.d, hit.pad]
+		return
+	_scope_hook(hit.d, hit.pin, hit.pos)
+
+
+## Hang the active probe on a pin. Only a move to another pin costs effort.
+## near = the point clicked: a pin with more pads takes the closest one.
+func _scope_hook(d: String, pin: int, near := Vector3.INF) -> void:
+	if d == "" or pin < 0:
+		return
+	if bench.is_removed(d):
+		ui.scope_hint.text = "%s is out of the board: nothing to measure." % d
+		return
+	var ch := scope_ch[scope_active]
+	if ch.part != d or ch.pin != pin:
+		bench.use_scope(d, pin)
+		ch.part = d
+		ch.pin = pin
+		_refresh()
+	elif near == Vector3.INF:
+		return
+	ch.spot = _pin_spot(d, pin, near)
+	ui.scope_hint.text = "Click a pin to hook the chosen probe on it."
+	_place_probes()
+	_capture_scope()
+
+
+func _unhook_part(d: String) -> void:
+	for i in 2:
+		if scope_ch[i].part == d:
+			if scope_ch[i].node != null:
+				scope_ch[i].node.queue_free()
+			scope_ch[i] = _new_channel()
+	_capture_scope()
+
+
+func _unhook_all() -> void:
+	for ch in scope_ch:
+		if ch.part != "":
+			_unhook_part(ch.part)
+
+
+## Where a probe grabs this pin, in the frame of board_root: the pad (the one
+## closest to `near` if there are more), else the middle of the part. In world
+## space for parts off the board.
+func _pin_spot(d: String, pin: int, near: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var to_board := board_root.global_transform.affine_inverse()
+	var half: Vector2 = bench.board_size_mm() * 0.5
+	for p in board_model.footprints.get(d, {}).get("pads", []):
+		if BoardModel.pin_for(component_data[d], p.n) != pin:
+			continue
+		var at := Vector3((p.x - half.x) * MM, BOARD_TOP + BoardModel.THICK / 2.0, (p.y - half.y) * MM)
+		if best == Vector3.INF:
+			best = at
+		if near == Vector3.INF:
+			break
+		if at.distance_to(to_board * near) < best.distance_to(to_board * near):
+			best = at
+	if best != Vector3.INF:
+		return best
+	# The PSU's plug and the few parts the replica does not have.
+	var mi: MeshInstance3D = component_nodes[d]
+	var top := mi.global_transform * Vector3(0, mi.mesh.get_aabb().end.y, 0)
+	return top if component_data[d].get("off_board", false) else to_board * top
+
+
+## Draw both probes where they hang now (the board may have been turned over).
+func _place_probes() -> void:
+	for i in 2:
+		var ch := scope_ch[i]
+		if ch.node != null:
+			ch.node.queue_free()
+			ch.node = null
+		if ch.part == "":
+			continue
+		var off_board: bool = component_data[ch.part].get("off_board", false)
+		var spot: Vector3 = ch.spot if off_board else board_root.global_transform * ch.spot
+		if not off_board and board_model.footprints.has(ch.part):
+			# On the leg above the board, or on the joint when turned over.
+			spot.y += BoardModel.THICK / 2.0 + (0.0008 if board_flipped else 0.0022)
+		# Lean away from the body of the part, the two probes apart.
+		var out: Vector3 = spot - component_nodes[ch.part].global_position
+		var sz: Vector2 = component_data[ch.part].size_mm * MM
+		var lean := Vector3(signf(out.x) * 0.5, 1, 0) if absf(out.x) * sz.y > absf(out.z) * sz.x \
+			else Vector3(0, 1, signf(out.z) * 0.5)
+		lean.x += -0.25 if i == 0 else 0.25
+		ch.node = Probes.build(PROBE_COLORS[i], spot, lean.normalized(),
+			Vector3(-0.42 + 0.03 * i, -0.05, -0.47))
+		probe_root.add_child(ch.node)
 
 
 func _capture_scope() -> void:
-	if scope_part == "":
+	if not ui.has("scope_panel"):
 		return
 	var window: float = TIMEBASES[ui.timebase.selected][1] * 10.0
-	scope_trace = bench.scope(scope_part, scope_pin, window, SCOPE_W)
-	var peak := 0.0
-	for c in scope_trace:
-		peak = maxf(peak, maxf(absf(c.x), absf(c.y)))
-	scope_vdiv = VOLTS_DIV[-1]
-	for v in VOLTS_DIV:
-		if peak <= v * 3.8:  # fits above and below the centre line
-			scope_vdiv = v
-			break
-	ui.scope_info.text = "%s pin %s   %s V/div   %s/div   0 V = centre" % [
-		scope_part, _pin_label(scope_part, scope_pin), str(scope_vdiv), TIMEBASES[ui.timebase.selected][0]]
+	for i in 2:
+		var ch := scope_ch[i]
+		if ch.part == "":
+			ui.scope_info[i].text = "not hooked"
+			continue
+		ch.trace = bench.scope(ch.part, ch.pin, window, SCOPE_W)
+		_autoset(ch, i)
+		ui.scope_info[i].text = "%s pin %s  %s   %s V/div" % [ch.part, _pin_label(ch.part, ch.pin),
+			_pin_name(ch.part, ch.pin), str(ch.vdiv)]
 	ui.scope_screen.queue_redraw()
+
+
+## Pick V/div and the place of 0 V (in divisions from the top) so that the
+## trace fits: one probe has the whole screen with 0 V in the middle, two
+## share it, yellow above blue, so that equal signals do not hide each other.
+func _autoset(ch: Dictionary, i: int) -> void:
+	var low := 0.0
+	var high := 0.0
+	for c in ch.trace:
+		low = minf(low, c.x)
+		high = maxf(high, c.y)
+	var room := 3.8  # divisions for the larger peak
+	ch.zero = 4.0
+	if scope_ch[1 - i].part != "":
+		var swings := low < -0.3  # below GND as well: 0 V in the middle of its half
+		room = 1.8 if swings else 3.2
+		ch.zero = (2.0 if swings else 3.6) + 4.0 * i
+	ch.vdiv = VOLTS_DIV[-1]
+	for v in VOLTS_DIV:
+		if maxf(high, -low) <= v * room:
+			ch.vdiv = v
+			break
 
 
 func _draw_scope(c: Control) -> void:
@@ -1981,17 +2205,25 @@ func _draw_scope(c: Control) -> void:
 	for i in range(9):
 		var y := c.size.y * i / 8.0
 		c.draw_line(Vector2(0, y), Vector2(c.size.x, y), grid if i != 4 else Color(0.25, 0.5, 0.35))
-	var px_per_v := c.size.y / 8.0 / scope_vdiv
-	var mid := c.size.y / 2.0
-	var trace := Color(0.4, 1.0, 0.5)
+	# The active probe's trace on top.
+	for i in [1 - scope_active, scope_active]:
+		if scope_ch[i].part != "":
+			_draw_trace(c, scope_ch[i], CH_COLORS[i])
+
+
+func _draw_trace(c: Control, ch: Dictionary, color: Color) -> void:
+	var px_per_v: float = c.size.y / 8.0 / ch.vdiv
+	var mid: float = c.size.y / 8.0 * ch.zero  # 0 V, marked at the left edge
+	c.draw_colored_polygon([Vector2(0, mid - 5), Vector2(8, mid), Vector2(0, mid + 5)], color)
 	var prev := Vector2.INF
-	for i in scope_trace.size():
-		var x := (i + 0.5) * c.size.x / scope_trace.size()
-		var y_lo := clampf(mid - scope_trace[i].x * px_per_v, 0, c.size.y)
-		var y_hi := clampf(mid - scope_trace[i].y * px_per_v, 0, c.size.y)
-		c.draw_line(Vector2(x, y_lo), Vector2(x, y_hi + 0.01), trace, 1.5)
+	var n: int = ch.trace.size()
+	for i in n:
+		var x := (i + 0.5) * c.size.x / n
+		var y_lo := clampf(mid - ch.trace[i].x * px_per_v, 0, c.size.y)
+		var y_hi := clampf(mid - ch.trace[i].y * px_per_v, 0, c.size.y)
+		c.draw_line(Vector2(x, y_lo), Vector2(x, y_hi + 0.01), color, 1.5)
 		if prev != Vector2.INF:
-			c.draw_line(prev, Vector2(x, y_lo), trace, 1.0)
+			c.draw_line(prev, Vector2(x, y_lo), color, 1.0)
 		prev = Vector2(x, y_hi)
 
 
