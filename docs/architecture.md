@@ -348,7 +348,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše), ~~klávesnice~~ (hotovo). ~~jednoduchý
    monitor~~ (hotovo: v F3 režimu `M aaaa` vypíše 8 bajtů, `W aaaa xx` zapíše
-   bajt, jinak „?“; BASIC zatím ne). Dál: časování po cyklech (VIC-II krade cykly);
+   bajt, jinak „?“; BASIC zatím ne), ~~rolování~~ (hotovo: pod posledním řádkem
+   se vstupní oblast, řádky 6–24, posune o řádek nahoru; úvodní text zůstává). Dál: časování po cyklech (VIC-II krade cykly);
    ~~závady adresních linek DRAM~~ (hotovo) a zaseknuté piny dalších čipů; ~~zvuk ze SID~~
    (hotovo), ~~filtr SID, ring modulace a hard sync~~ (hotovo: stavově
    proměnný filtr se dvěma integrátory, jejichž zisk určují kondenzátory

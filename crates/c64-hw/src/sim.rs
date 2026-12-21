@@ -2460,6 +2460,28 @@ mod tests {
     }
 
     #[test]
+    fn input_area_scrolls_below_the_banner() {
+        let mut s = sim(vec![]);
+        let banner: Vec<String> = kernal_text(&s)[..6].to_vec();
+        type_line(&mut s, "W 0800 A5\n");
+        for _ in 0..10 {
+            type_line(&mut s, "X\n");
+        }
+        let t = kernal_text(&s);
+        assert_eq!(&t[..6], &banner[..], "{t:?}");
+        assert!(
+            !t.iter().any(|l| l.starts_with("W 0800")),
+            "scrolled away: {t:?}"
+        );
+        assert!(t[23].starts_with("?") && t[22].starts_with("X"), "{t:?}");
+        // The monitor still finds the command line after a scroll.
+        type_line(&mut s, "M 0800\n");
+        let t = kernal_text(&s);
+        assert!(t[23].starts_with(":0800 A5"), "{t:?}");
+        assert!(t[22].starts_with("M 0800"), "{t:?}");
+    }
+
+    #[test]
     fn stuck_cia_row_kills_keys() {
         let mut s = sim(vec![Fault::StuckPin {
             component: "U1".into(),
