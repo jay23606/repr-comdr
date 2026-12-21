@@ -773,5 +773,44 @@ func _initialize() -> void:
 	scene._load_case("001_dead_pla")
 	check(scene.stains.is_empty(), "a new job starts without the old stains")
 
+	# Cleaning (#97).
+	var cl: RefCounted = scene.cleaning
+	var spot := Vector2(200, 60)
+	cl.stroke("air", 0, spot, spot + Vector2(10, 0))
+	check(cl.left_at(0, spot).r < 0.6 and cl.left_at(0, spot).g == 1.0, "air blows dust off, grime stays")
+	check(not cl.stroke("brush", 0, spot, spot) and cl.left_at(0, spot).g == 1.0, "a dry brush does nothing")
+	cl.stroke("alcohol", 0, spot, spot)
+	check(cl.stroke("brush", 0, spot, spot) and cl.left_at(0, spot).g < 1.0, "the brush works on wet board")
+	for i in 20:
+		cl.stroke("brush", 0, spot, spot)
+	check(cl.left_at(0, spot).g > 0.1, "the brush leaves a film")
+	for i in 20:
+		cl.stroke("swab", 0, spot, spot)
+	check(cl.left_at(0, spot).g < 0.02, "the swab takes it off")
+	check(cl.left_at(1, spot) == Color.WHITE, "the other side is as dirty as before")
+	cl.dry(29.0)
+	check(cl.is_wet(0, spot), "wet after 29 s")
+	cl.dry(1.5)
+	check(not cl.is_wet(0, spot) and cl.wet_left == 0.0, "dry after 30 s")
+	# With the mouse: the tool wipes instead of panning, for 1 point.
+	for k in ["panel", "tools_panel"]:
+		scene.ui[k].visible = false
+	scene._unhandled_input(home)
+	await physics_frame
+	await physics_frame
+	var clean_from: int = spent.call()
+	var cam_at: Vector3 = scene.cam_target
+	scene.ui.tool_buttons["Isopropyl alcohol"].button_pressed = true
+	at = scene.camera.unproject_position(Vector3(0, scene.BOARD_TOP + 0.0016, 0))
+	left.call(at, true)
+	move.call(at + Vector2(3, 0), MOUSE_BUTTON_MASK_LEFT)
+	left.call(at + Vector2(3, 0), false)
+	check(scene.cleaning.is_wet(0, Vector2(195, 68)), "the spray wets the board under the mouse")
+	check(scene.cam_target == cam_at and spent.call() == clean_from + 1, "no panning, 1 point per tool picked up")
+	scene.ui.tool_buttons["Isopropyl alcohol"].button_pressed = false
+	check(scene.clean_tool == "", "the tool is put down")
+	for k in ["panel", "tools_panel"]:
+		scene.ui[k].visible = true
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

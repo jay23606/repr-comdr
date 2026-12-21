@@ -69,6 +69,7 @@ var board_lift := 0.0  # tallest part: how far the turned board rests above the 
 var hovered_pin := -1
 var hovered_pad := ""
 const BoardWear = preload("res://scripts/board_wear.gd")
+const Cleaning = preload("res://scripts/cleaning.gd")
 const Connectors = preload("res://scripts/connectors.gd")
 const Probes = preload("res://scripts/probes.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
@@ -204,6 +205,8 @@ func _build_board() -> void:
 	footprint_nodes.clear()
 	component_data.clear()
 	stains.clear()
+	cleaning = Cleaning.new(bench.board_size_mm())
+	_show_clean_state()
 	table_parts.clear()  # their nodes went with offboard_root
 	_unhook_all()
 	hovered = ""
@@ -225,7 +228,8 @@ func _build_board() -> void:
 		board_root.add_child(BoardWear.dirt_node(
 			board_model.face_mesh(o0, MM, BOARD_TOP + 0.0016 + BoardWear.LIFT),
 			board_model.face_mesh(o0, MM, BOARD_TOP - BoardWear.LIFT),
-			case_id, size_mm.x / size_mm.y))
+			case_id, size_mm.x / size_mm.y, cleaning))
+		part_dust = BoardWear.part_material(case_id, size_mm.x / size_mm.y, cleaning)
 	else:
 		_box(board_root, Vector3(size_mm.x * MM, 0.0016, size_mm.y * MM),
 			Vector3(0, BOARD_TOP + 0.0008, 0), Color(0.1, 0.35, 0.18))
@@ -277,6 +281,8 @@ func _build_board() -> void:
 			place.add_child(mi)
 		mi.set_meta("designator", d)
 		component_nodes[d] = mi
+		if model and not off_board and d != "F1":  # the fuse is clear glass
+			_dust(mi)
 		var tex := part_textures.texture_for(c)
 		var q: MeshInstance3D = null
 		if not cap.is_empty():
@@ -293,6 +299,8 @@ func _build_board() -> void:
 			q.visible = not thermal_on
 			if q.get_parent() == null:
 				mi.add_child(q)
+			if model and not off_board:
+				_dust(q)
 			photo_nodes[d] = q
 		# Empty holes after desoldering, or a socket once one is fitted. With
 		# the board model the real pads and holes are always there; "pads"
@@ -372,6 +380,14 @@ func _build_board() -> void:
 	_update_stains()
 
 
+## The coat of dust on a part's body and everything built onto it.
+func _dust(node: Node) -> void:
+	if node is MeshInstance3D:
+		node.material_overlay = part_dust
+	for c in node.get_children():
+		_dust(c)
+
+
 ## Paint what the bench says is visible at a glance: soot stays on the board
 ## once a part has cooked; electrolyte goes with the leaking capacitor.
 func _update_stains() -> void:
@@ -389,7 +405,8 @@ func _update_stains() -> void:
 			continue
 		var place: Node3D = component_nodes[d].get_parent()
 		var st := BoardWear.stain_node(now[d], place.position, component_data[d].size_mm * MM,
-			(case_id + d).hash())
+			(case_id + d).hash(), cleaning)
+		cleaning.new_stain(_board_mm(place.position), maxf(component_data[d].size_mm.x, component_data[d].size_mm.y))
 		board_root.add_child(st)
 		stains[d] = st
 
@@ -403,6 +420,8 @@ func _place_board() -> void:
 		board_root.position = Vector3(0, 2.0 * pivot + board_lift, 0)
 	else:
 		board_root.transform = Transform3D.IDENTITY
+	if part_dust != null:
+		part_dust.set_shader_parameter("to_board", board_root.transform.affine_inverse())
 
 
 func _on_flip(on: bool) -> void:
@@ -708,6 +727,7 @@ const TOOL_GROUPS := [
 	["PROBES", [["Logic probe", "logic", "probe"], ["scope", "", ""]]],
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
+	["CLEANING", [["cleaning", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
 	["VIEW", [["screen_panel", "", ""], ["type", "", ""], ["flip", "", ""]]],
 ]
@@ -757,6 +777,9 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				ui.harness.toggled.connect(_on_harness)
 				box.add_child(ui.harness)
 				ui.tool_buttons["Test harness"] = ui.harness
+				continue
+			if t[0] == "cleaning":
+				_build_cleaning_buttons(box)
 				continue
 			if t[0] == "magnifier":
 				ui.magnifier = Button.new()
@@ -1718,6 +1741,11 @@ func _process(delta: float) -> void:
 			n += 1
 		_emu_t = minf(_emu_t, EMU_FRAME)
 		_thermal_t += n * EMU_FRAME
+		if cleaning != null:
+			if cleaning.wet_left > 0.0:
+				cleaning.dry(n * EMU_FRAME)
+				_show_clean_state()
+			cleaning.upload()
 		_scope_t += n * EMU_FRAME
 		if _scope_t >= 0.2 and ui.scope_panel.visible:
 			_scope_t = 0.0
@@ -1790,14 +1818,20 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# The left panel lets wheel events through when it has nothing to scroll;
 	# nothing over it may move the camera or pick parts behind it.
-	if event is InputEventMouse and not _left_down and _over_panel(event.position):
+	if event is InputEventMouse and not _left_down and not _wiping and _over_panel(event.position):
 		_hover("")
+		if clean_node != null:
+			clean_node.visible = false
 		if ui.has("loupe"):
 			ui.loupe.visible = false
 		return
 	if event is InputEventMouseMotion:
 		if _left_down and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			_left_down = false  # let go over a panel, which kept the event
+		if _wiping and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_stop_wiping()
+		if clean_tool != "":
+			_clean_move(event.position)
 		if _left_down:
 			_drag_to(event.position)
 		var over := _hit_at(event.position) if event.button_mask == 0 else {}
@@ -1815,10 +1849,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_camera()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			if clean_tool != "" and _clean_press(event.position):
+				return
 			_left_down = true
 			_left_double = event.double_click
 			_left_from = event.position
 			_dragging = false
+		elif _wiping:
+			_stop_wiping()
 		elif _left_down:
 			_left_down = false
 			if not _dragging:
@@ -2380,6 +2418,8 @@ var temps := {}
 
 func _on_wait() -> void:
 	bench.wait(30.0)
+	cleaning.dry(30.0)
+	_show_clean_state()
 	ui.log.text = "Half a minute later."
 	if thermal_on:
 		_paint_thermal()
@@ -2388,6 +2428,8 @@ func _on_wait() -> void:
 
 func _on_thermal(on: bool) -> void:
 	thermal_on = on
+	if part_dust != null:  # dust would tint the false colours
+		part_dust.set_shader_parameter("level", 0.0 if on else BoardWear.level_for(case_id))
 	for d in photo_nodes:
 		photo_nodes[d].visible = not on
 	if on:
@@ -2429,6 +2471,139 @@ static func heat_color(celsius: float) -> Color:
 			var f: float = (celsius - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0])
 			return (stops[i - 1][1] as Color).lerp(stops[i][1], f)
 	return stops[-1][1]
+
+
+# ------------------------------------------------------------- cleaning ----
+# #97: with a cleaning tool in hand the left button wipes the board instead of
+# moving the view (on the bare table it still does). The masks and what each
+# tool does are in cleaning.gd.
+var cleaning: Cleaning
+var part_dust: ShaderMaterial
+var clean_tool := ""  # key of Cleaning.TOOLS, "" = hands free
+var clean_node: Node3D  # the tool in the scene
+var _clean_paid := false  # charged with the first stroke after picking it up
+var _wiping := false
+var _wipe_at := Vector2.ZERO  # board mm
+var _clean_hint := ""
+
+
+func _build_cleaning_buttons(box: Node) -> void:
+	var group := ButtonGroup.new()
+	group.allow_unpress = true
+	var tips := {
+		"air": "Blows the loose dust off the board and the parts. Grease and soot stay.",
+		"alcohol": "Spray it on: for %d seconds the brush and the swabs can work there.\nMachine off." % Cleaning.WET_S,
+		"brush": "Scrubs grime, soot and dried electrolyte off. Only on a spot wet with alcohol.\nLeaves a thin film. Machine off.",
+		"swab": "Small and thorough, takes the last film off. Only on a spot wet with alcohol.\nMachine off.",
+	}
+	for key in Cleaning.TOOLS:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.button_group = group
+		b.text = "%s  ·%d" % [Cleaning.TOOLS[key].name, costs.get("measure", 1)]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.tooltip_text = tips[key] + "\nHold the left button and move over the board."
+		b.toggled.connect(func(on: bool) -> void:
+			if on or clean_tool == key:
+				_take_clean_tool(key if on else ""))
+		box.add_child(b)
+		ui.tool_buttons[Cleaning.TOOLS[key].name] = b
+	ui.clean_state = _wrap(_label(box, "", 12))
+	ui.clean_state.custom_minimum_size.x = 0  # the narrow panel sets the width
+	ui.clean_state.visible = false
+
+
+func _take_clean_tool(key: String) -> void:
+	clean_tool = key
+	_clean_paid = false
+	_clean_hint = ""
+	_wiping = false
+	if clean_node != null:
+		clean_node.queue_free()
+		clean_node = null
+	if key != "":
+		clean_node = Cleaning.model(key)
+		clean_node.visible = false
+		add_child(clean_node)
+	_show_clean_state()
+
+
+## The hint and the countdown under the cleaning tools.
+func _show_clean_state() -> void:
+	var lines: Array[String] = []
+	if _clean_hint != "":
+		lines.append(_clean_hint)
+	if cleaning != null and cleaning.wet_left > 0.0:
+		lines.append("Alcohol dries in %d s" % ceili(cleaning.wet_left))
+	ui.clean_state.text = "\n".join(lines)
+	ui.clean_state.visible = not lines.is_empty()
+
+
+## A point in the frame of board_root as board mm.
+func _board_mm(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z) / MM + bench.board_size_mm() * 0.5
+
+
+## Where the mouse touches the board or a part on it (world), or null.
+func _board_hit(pos: Vector2) -> Variant:
+	var hit := _hit_at(pos)
+	var p: Variant = null
+	if hit.get("d", "") != "":
+		if hit.table or component_data[hit.d].get("off_board", false):
+			return null
+		p = hit.pos
+	else:
+		var y := BOARD_TOP + BoardModel.THICK + (board_lift if board_flipped else 0.0)
+		p = Plane(Vector3.UP, y).intersects_ray(camera.project_ray_origin(pos), camera.project_ray_normal(pos))
+	if p == null:
+		return null
+	var mm := _board_mm(board_root.global_transform.affine_inverse() * p)
+	return p if Rect2(Vector2.ZERO, bench.board_size_mm()).has_point(mm) else null
+
+
+## Left button down with a tool in hand; false = not over the board.
+func _clean_press(pos: Vector2) -> bool:
+	var p: Variant = _board_hit(pos)
+	if p == null:
+		return false
+	if clean_tool != "air" and bench.is_powered():
+		_clean_hint = "Switch the power off first."
+		_show_clean_state()
+		return true
+	if not _clean_paid:
+		_clean_paid = true
+		bench.use_cleaning_tool(Cleaning.TOOLS[clean_tool].name)
+		_refresh()
+	_wiping = true
+	_wipe_at = _board_mm(board_root.global_transform.affine_inverse() * p)
+	if clean_node.has_node("Mist"):
+		clean_node.get_node("Mist").emitting = true
+	_clean_move(pos)
+	return true
+
+
+## The tool follows the mouse; with the button down it works.
+func _clean_move(pos: Vector2) -> void:
+	var p: Variant = _board_hit(pos)
+	clean_node.visible = p != null
+	if p == null:
+		return
+	clean_node.position = p
+	# Smaller in a close view, where a life-size can would hide the work.
+	clean_node.scale = Vector3.ONE * clampf(cam_dist / 0.5, 0.35, 1.0)
+	if not _wiping:
+		return
+	var at := _board_mm(board_root.global_transform.affine_inverse() * p)
+	var worked := cleaning.stroke(clean_tool, 1 if board_flipped else 0, _wipe_at, at)
+	_wipe_at = at
+	_clean_hint = "" if worked else "It is dry here: spray alcohol first."
+	_show_clean_state()
+
+
+func _stop_wiping() -> void:
+	_wiping = false
+	if clean_node != null and clean_node.has_node("Mist"):
+		clean_node.get_node("Mist").emitting = false
 
 
 # ---------------------------------------------------------------- hover ----
