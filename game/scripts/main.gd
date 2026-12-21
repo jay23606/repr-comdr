@@ -1350,7 +1350,9 @@ func _refresh() -> void:
 		ui.sym_audio.text = "SILENT (no sound at all)"
 	elif audio == "filter":
 		ui.sym_audio.text = "THIN (SID filter not working)"
-	_symptom_color(ui.sym_audio, audio == "ok", audio in ["silent", "filter"])
+	elif audio == "garbled":
+		ui.sym_audio.text = "WRONG (notes off key, odd sounds)"
+	_symptom_color(ui.sym_audio, audio == "ok", audio in ["silent", "filter", "garbled"])
 	var kbd: String = bench.keyboard()
 	ui.sym_kbd.text = {"ok": "ok", "dead_keys": "SOME KEYS DEAD", "off": "—"}.get(kbd, kbd)
 	_symptom_color(ui.sym_kbd, kbd == "ok", kbd == "dead_keys")
