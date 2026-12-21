@@ -423,8 +423,8 @@ pub struct C64Bus {
     keys: [u8; 8],
     vic: [u8; 64],
     sid: [u8; 32],
-    /// SID writes (cycle, register, value) not yet rendered to sound.
-    sid_log: Vec<(u64, u8, u8)>,
+    /// The SID's sound generator, clocked along with the bus.
+    sound: SidSound,
     cia1: Cia,
     cia2: Cia,
     port_ddr: u8,
@@ -478,6 +478,7 @@ impl C64Bus {
         let ram = (0..0x10000)
             .map(|a| if a & 0x40 == 0 { 0x00 } else { 0xFF })
             .collect();
+        let sound = SidSound::new(wiring.sid_filter);
         C64Bus {
             wiring,
             fw: Firmware::open(),
@@ -487,7 +488,7 @@ impl C64Bus {
             keys: [0; 8],
             vic: [0; 64],
             sid: [0; 32],
-            sid_log: Vec::new(),
+            sound,
             cia1: Cia::default(),
             cia2: Cia::default(),
             port_ddr: 0,
@@ -638,8 +639,21 @@ impl C64Bus {
             }
             0xD400..=0xD7FF => {
                 self.select(Some(Sig::Io));
-                match (w.sid, addr & 0x1F) {
-                    (true, 0x19..=0x1C) => (0, 0xFF),
+                if !w.sid {
+                    return (0, 0);
+                }
+                match addr & 0x1F {
+                    // POTX/POTY: no paddles on the control ports, the pots
+                    // read as infinite resistance.
+                    0x19 | 0x1A => (0xFF, 0xFF),
+                    0x1B => {
+                        self.sound.catch_up(self.now);
+                        (self.sound.synth.osc3(), 0xFF)
+                    }
+                    0x1C => {
+                        self.sound.catch_up(self.now);
+                        (self.sound.synth.envelope(2), 0xFF)
+                    }
                     _ => (0, 0), // write-only registers: open bus
                 }
             }
@@ -716,7 +730,8 @@ impl C64Bus {
                 self.select(Some(Sig::Io));
                 if self.wiring.sid {
                     self.sid[(addr & 0x1F) as usize] = val;
-                    self.sid_log.push((self.now, (addr & 0x1F) as u8, val));
+                    self.sound.catch_up(self.now);
+                    self.sound.synth.write((addr & 0x1F) as u8, val);
                 }
             }
             0xD800..=0xDBFF => {
@@ -850,6 +865,11 @@ pub struct Machine {
     /// [`PROBE_WINDOW_FRAMES`].
     history: std::collections::VecDeque<Activity>,
     frame_start: u64,
+}
+
+/// The SID's sound generator and the samples it has rendered. Lives on the
+/// bus so a read of OSC3/ENV3 sees the chip at the cycle of the read.
+struct SidSound {
     synth: Sid,
     /// Cycle the synth has been clocked up to.
     synth_cycle: u64,
@@ -859,6 +879,43 @@ pub struct Machine {
     audio: std::collections::VecDeque<f32>,
     /// The last [`RECENT_AUDIO`] samples, kept for the oscilloscope.
     recent: std::collections::VecDeque<f32>,
+}
+
+impl SidSound {
+    fn new(caps: [crate::sid::FilterCap; 2]) -> Self {
+        let mut synth = Sid::new();
+        synth.set_filter_caps(caps);
+        SidSound {
+            synth,
+            synth_cycle: 0,
+            next_sample: 0.0,
+            audio: std::collections::VecDeque::new(),
+            recent: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// Clock the synth up to cycle `to`, rendering the samples due before it.
+    fn catch_up(&mut self, to: u64) {
+        let step = crate::sid::PAL_CLOCK_HZ / f64::from(AUDIO_RATE);
+        while self.next_sample < to as f64 {
+            let at = self.next_sample as u64;
+            let sample = self.synth.clock((at - self.synth_cycle) as u32);
+            self.synth_cycle = at;
+            self.audio.push_back(sample);
+            if self.recent.len() == RECENT_AUDIO {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(sample);
+            self.next_sample += step;
+        }
+        if to > self.synth_cycle {
+            // Between samples: advance the chip, the sample is not kept.
+            self.synth.clock((to - self.synth_cycle) as u32);
+            self.synth_cycle = to;
+        }
+        let excess = self.audio.len().saturating_sub(AUDIO_BUFFER);
+        self.audio.drain(..excess);
+    }
 }
 
 /// Samples the oscilloscope can look back on (100 ms).
@@ -871,19 +928,12 @@ const AUDIO_BUFFER: usize = AUDIO_RATE as usize / 2;
 
 impl Machine {
     pub fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
-        let mut synth = Sid::new();
-        synth.set_filter_caps(wiring.sid_filter);
         let mut cpu = CPU::new(C64Bus::new(wiring, cart), Nmos6502);
         cpu.reset();
         Machine {
             cpu,
             history: std::collections::VecDeque::new(),
             frame_start: 0,
-            synth,
-            synth_cycle: 0,
-            next_sample: 0.0,
-            audio: std::collections::VecDeque::new(),
-            recent: std::collections::VecDeque::new(),
         }
     }
 
@@ -921,42 +971,18 @@ impl Machine {
     /// Only the SID itself: whether it reaches the A/V socket is the
     /// simulation's call.
     pub fn take_audio(&mut self) -> Vec<f32> {
-        self.audio.drain(..).collect()
+        self.cpu.memory.sound.audio.drain(..).collect()
     }
 
     /// The last 100 ms of SID output, oldest first, without taking it.
     pub fn recent_audio(&self) -> Vec<f32> {
-        self.recent.iter().copied().collect()
+        self.cpu.memory.sound.recent.iter().copied().collect()
     }
 
     /// Render the SID up to the start of the current frame.
     fn render_audio(&mut self) {
-        let step = crate::sid::PAL_CLOCK_HZ / f64::from(AUDIO_RATE);
-        let mut log = std::mem::take(&mut self.cpu.memory.sid_log)
-            .into_iter()
-            .peekable();
-        while self.next_sample < self.frame_start as f64 {
-            let at = self.next_sample as u64;
-            while let Some(&(c, reg, val)) = log.peek() {
-                if c > at {
-                    break;
-                }
-                self.synth.write(reg, val);
-                log.next();
-            }
-            let sample = self.synth.clock((at - self.synth_cycle) as u32);
-            self.synth_cycle = at;
-            self.audio.push_back(sample);
-            if self.recent.len() == RECENT_AUDIO {
-                self.recent.pop_front();
-            }
-            self.recent.push_back(sample);
-            self.next_sample += step;
-        }
-        // Writes after the last sample of this frame wait for the next one.
-        self.cpu.memory.sid_log = log.collect();
-        let excess = self.audio.len().saturating_sub(AUDIO_BUFFER);
-        self.audio.drain(..excess);
+        let start = self.frame_start;
+        self.cpu.memory.sound.catch_up(start);
     }
 
     fn end_frame(&mut self) {
@@ -1252,6 +1278,38 @@ mod tests {
     }
 
     #[test]
+    fn diagnostic_cart_reads_back_osc3_and_env3() {
+        let mut dead = diag(Wiring {
+            sid: false,
+            ..Wiring::healthy()
+        });
+        dead.run_frames(150);
+        assert!(row(&dead, 10).ends_with("BAD"), "{:#?}", dead.screen_text());
+        assert_eq!(dead.border_color(), 2, "a fault turns the border red");
+    }
+
+    #[test]
+    fn osc3_and_env3_follow_voice_3_between_frames() {
+        let mut m = Machine::new(Wiring::healthy(), None);
+        let bus = &mut m.cpu.memory;
+        bus.now = 1000;
+        bus.io_write(0xD40E, 0xFF);
+        bus.io_write(0xD40F, 0xFF);
+        bus.io_write(0xD413, 0x00); // attack 2 ms
+        bus.io_write(0xD414, 0xF0);
+        bus.io_write(0xD412, 0x21); // sawtooth, gate on
+        let a = bus.io_read(0xD41B).0;
+        bus.now += 4;
+        let b = bus.io_read(0xD41B).0;
+        assert_ne!(a, b, "OSC3 moves within one frame");
+        bus.now += 3000;
+        assert_eq!(bus.io_read(0xD41C).0, 0xFF, "ENV3 after the attack");
+        bus.io_write(0xD412, 0x28); // test bit
+        assert_eq!(bus.io_read(0xD41B).0, 0, "test bit holds OSC3 at 0");
+        assert_eq!(bus.io_read(0xD419).0, 0xFF, "POTX without paddles");
+    }
+
+    #[test]
     fn diagnostic_rom_assembles_with_vectors_and_font() {
         let c = Cartridge::diagnostic();
         assert_eq!(c.romh.len(), 0x2000);
@@ -1276,7 +1334,7 @@ mod tests {
         m.run_frames(150);
         let text = m.screen_text();
         assert!(row(&m, 0).contains("DIAGNOSTIC CARTRIDGE"), "{text:#?}");
-        for r in 3..=9 {
+        for r in 3..=10 {
             assert!(row(&m, r).ends_with("OK"), "row {r}: {text:#?}");
         }
         assert!(row(&m, 11).starts_with(" PASS 00"), "{text:#?}");

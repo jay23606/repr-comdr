@@ -21,7 +21,11 @@
 ;     PA0-7 <-> PB0-7, user port CIA 2 PB0-3 <-> PB4-7; our own design, not
 ;     Commodore's) the ports are tested both ways; without it the rows say
 ;     NO HARNESS.
-;  5. At the end of every pass a sound test: one tone on each SID voice
+;  5. SID readback, silent (volume 0): voice 3 at the top frequency must
+;     move OSC3 ($D41B), the test bit must hold it at 0, and ENV3 ($D41C)
+;     must climb to $FF on a fast attack and fall to 0 on release. A dead
+;     or unseated SID fails it without anybody listening.
+;  6. At the end of every pass a sound test: one tone on each SID voice
 ;     (triangle, sawtooth, pulse), about a quarter of a second each.
 ;
 ; Build: cargo run -p c64-hw --bin diagcart -- diag.crt   (or .bin)
@@ -70,6 +74,7 @@ ramtotal = $16          ; RAM bad bits, sticky over passes
 kbbad    = $17          ; keyboard port loopback bad bits (harness)
 upbad    = $18          ; user port loopback bad bits (harness)
 harn     = $19          ; 1 = test harness detected, 0 = none, $FF = not tested yet
+sidbad   = $1A          ; SID readback bad bits, sticky over passes
 
 STATUS_COL = 27
 
@@ -221,6 +226,7 @@ stage3:
         lda #0
         sta cia1bad
         sta cia2bad
+        sta sidbad
         jsr draw
 
 main_loop:
@@ -256,6 +262,9 @@ main_loop:
         ora cia2bad
         sta cia2bad
 
+        jsr sid_test
+        ora sidbad
+        sta sidbad
         jsr harness_test
         jsr sound_test
 
@@ -386,6 +395,64 @@ hstatus:
 nh_text:
         .scr "NO HARNESS"
         .byte $FF
+
+; --------------------------------------------------------------------------
+; SID readback of voice 3 at volume 0. Out: A = bad bits: bit 0 OSC3 does
+; not move, bit 1 OSC3 not 0 with the test bit, bit 2 ENV3 does not reach
+; $FF after the attack, bit 3 ENV3 does not fall to 0 after the release.
+sid_test:
+        lda #0
+        sta SIDVOL
+        sta tmp
+        lda #$FF                ; top frequency: OSC3 moves every cycle
+        sta SID+14
+        sta SID+15
+        lda #$00                ; attack 2 ms, decay 6 ms
+        sta SID+19
+        lda #$F0                ; sustain 15, release 6 ms
+        sta SID+20
+        lda #$21                ; sawtooth, gate on
+        sta SID+18
+        lda $D41B
+        cmp $D41B
+        bne @moves
+        lda #1
+        sta tmp
+@moves: ldx #3                  ; ~4 ms: attack done
+        jsr shortwait
+        lda $D41C
+        cmp #$FF
+        beq @att
+        lda tmp
+        ora #4
+        sta tmp
+@att:   lda #$28                ; sawtooth + test bit, gate off
+        sta SID+18
+        lda $D41B
+        beq @held
+        lda tmp
+        ora #2
+        sta tmp
+@held:  ldx #40                 ; ~50 ms: release done
+        jsr shortwait
+        lda $D41C
+        beq @rel
+        lda tmp
+        ora #8
+        sta tmp
+@rel:   lda #$00                ; voice 3 quiet again
+        sta SID+18
+        lda tmp
+        rts
+
+; X x 1280 cycles. Clobbers X, Y.
+shortwait:
+        ldy #0
+@w:     dey
+        bne @w
+        dex
+        bne shortwait
+        rts
 
 ; --------------------------------------------------------------------------
 ; Sound test: C, E, G on voices 1, 2, 3 with triangle, sawtooth, pulse.
@@ -641,6 +708,9 @@ draw:
         ldx #9
         lda cia2bad
         jsr status_nobits
+        ldx #10
+        lda sidbad
+        jsr status_nobits
 
         ldx #11                 ; pass counter
         ldy #6
@@ -664,6 +734,7 @@ draw:
         ora colbad
         ora cia1bad
         ora cia2bad
+        ora sidbad
         beq @good
         lda #RED
         .byte $2C               ; BIT abs: skips the next lda
@@ -849,6 +920,9 @@ texts:
         .scr "CIA 2      $DD00"
         .byte $FF
         .byte 10, 1, LGREY
+        .scr "SID        $D41B-$D41C"
+        .byte $FF
+        .byte 12, 1, LGREY
         .scr "SOUND      $D400  LISTEN: C E G"
         .byte $FF
         .byte 19, 1, LGREY

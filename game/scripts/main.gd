@@ -648,8 +648,8 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 			if t[0] == "cart":
 				ui.cart = _cart_button(box, "diag", "Diag cart",
 					"Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
-					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM, CIAs\n"
-					+ "and plays a sound test.")
+					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM, CIAs,\n"
+					+ "reads back the SID (OSC3/ENV3) and plays a sound test.")
 				ui.sid_cart = _cart_button(box, "sid", "SID test cart",
 					"Our own SID test program: a scale on every voice and waveform,\n"
 					+ "then a volume sweep. Needs working RAM: run the diag cart first.")
