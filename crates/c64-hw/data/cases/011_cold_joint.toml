@@ -1,0 +1,20 @@
+id = "011_cold_joint"
+board = "250469"
+title = "Dropped during the move"
+customer = "The box fell off the shelf when we moved. Since then the screen stays black. Sometimes it worked again when I pressed on the case, now never."
+difficulty = 4
+# Not a bad chip: the joint of U11 pin 17 (DQ4 -> D7) cracked. The diagnostic
+# cartridge points at bit 7 like a dead 41464; the ohmmeter from the leg to
+# the CPU's D7 (U6 pin 30) shows the open. Resoldering fixes it cheaply.
+faults = [ { kind = "cold_joint", component = "U11", pin = 17 } ]
+background = """
+A cracked solder joint instead of a failed chip: U11 pin 17 has lost its
+pad, so data bit 7 never reaches that DRAM (black screen, like case 003).
+Replacing U11 also cures it, but the cheap fix is to find the open joint
+(continuity from the leg to another D7 pin, e.g. U6 pin 30) and resolder it.
+Checking for cold joints and broken traces is a standard step in documented
+250469 repairs; this particular joint is made up for the game.
+"""
+sources = [
+  "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (board #2: checked for cold solder joints; board #1: broken trace bridged)",
+]

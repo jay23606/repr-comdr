@@ -406,13 +406,16 @@ impl Simulation {
             return (0, 0);
         }
         for f in &self.faults {
-            let Fault::StuckPin {
-                component,
-                pin,
-                level,
-            } = f
-            else {
-                continue;
+            let (component, pin, level) = match f {
+                Fault::StuckPin {
+                    component,
+                    pin,
+                    level,
+                } => (component, pin, level),
+                // A data leg off its pad: the bit is never driven or seen;
+                // NMOS inputs and the bus read it as 1.
+                Fault::ColdJoint { component, pin } => (component, pin, &PinLevel::High),
+                _ => continue,
             };
             if *component != c.designator {
                 continue;
@@ -516,9 +519,11 @@ impl Simulation {
     }
 
     fn has_stuck_pin(&self, kind: ComponentKind) -> bool {
-        self.board
-            .components_of(kind)
-            .any(|c| self.has_fault(&c.designator, |f| matches!(f, Fault::StuckPin { .. })))
+        self.board.components_of(kind).any(|c| {
+            self.has_fault(&c.designator, |f| {
+                matches!(f, Fault::StuckPin { .. } | Fault::ColdJoint { .. })
+            })
+        })
     }
 
     fn is_open(&self, designator: &str) -> bool {
@@ -851,7 +856,8 @@ impl Simulation {
     fn chip_powered(&self, c: &ComponentDef, v: &HashMap<String, f32>) -> bool {
         c.pins.iter().all(|p| match self.board.net(&p.net) {
             Some(n) if n.kind == NetKind::Dc => {
-                v.get(&n.name).copied().unwrap_or(0.0) >= n.nominal * SUPPLY_TOLERANCE
+                !self.has_cold_joint(&c.designator, p.number)
+                    && v.get(&n.name).copied().unwrap_or(0.0) >= n.nominal * SUPPLY_TOLERANCE
             }
             _ => true,
         }) && v.get("+5V").copied().unwrap_or(0.0) >= 5.0 * SUPPLY_TOLERANCE
@@ -896,6 +902,11 @@ impl Simulation {
                         PinLevel::Low => LogicLevel::Low,
                         PinLevel::High => LogicLevel::High,
                     });
+                }
+            }
+            if let Fault::ColdJoint { pin: n, .. } = f {
+                if *n == pin.number {
+                    return Some(LogicLevel::Floating);
                 }
             }
         }
@@ -1058,6 +1069,9 @@ impl Simulation {
         if !self.powered || self.rail("+5V") < 4.5 {
             return LogicLevel::Low;
         }
+        if is_cold_node(net) {
+            return LogicLevel::Floating;
+        }
         if let Some(l) = self.machine.as_ref().and_then(|m| m.probe(net)) {
             return l;
         }
@@ -1133,7 +1147,9 @@ impl Simulation {
         }
     }
 
-    fn resolve_pin(&self, designator: &str, pin: u8) -> Result<&str, MeasureError> {
+    /// Where a probe on a pin lands: the pin's net, or for a leg with a cold
+    /// joint its own isolated node (see [`cold_node`]).
+    fn resolve_pin(&self, designator: &str, pin: u8) -> Result<String, MeasureError> {
         let c = self
             .board
             .component(designator)
@@ -1144,12 +1160,45 @@ impl Simulation {
         let p = c
             .pin(pin)
             .ok_or_else(|| MeasureError::NoSuchPin(designator.to_string(), pin))?;
-        Ok(&p.net)
+        if self.has_cold_joint(designator, pin) {
+            return Ok(cold_node(designator, pin));
+        }
+        Ok(p.net.clone())
+    }
+
+    /// Pin `pin` of `designator` has lost contact with its pad.
+    pub fn has_cold_joint(&self, designator: &str, pin: u8) -> bool {
+        self.faults.iter().any(|f| {
+            matches!(f, Fault::ColdJoint { component, pin: p } if component == designator && *p == pin)
+        })
+    }
+
+    /// Resolder one joint: fixes a cold joint there (and nothing else).
+    pub fn reflow(&mut self, designator: &str, pin: u8) -> Result<bool, String> {
+        let Some(c) = self.board.component(designator) else {
+            return Err(format!("no component {designator}"));
+        };
+        if c.pin(pin).is_none() {
+            return Err(format!("{designator} has no pin {pin}"));
+        }
+        if self.powered {
+            return Err("switch the machine off before soldering".into());
+        }
+        if self.is_removed(designator) {
+            return Err(format!("{designator} is out of the board"));
+        }
+        let was = self.has_cold_joint(designator, pin);
+        self.faults.retain(|f| {
+            !matches!(f, Fault::ColdJoint { component, pin: p } if component == designator && *p == pin)
+        });
+        self.events
+            .push(format!("{designator} pin {pin} resoldered"));
+        Ok(was)
     }
 
     /// Multimeter on DC volts, black probe on GND.
     pub fn measure_dc(&self, designator: &str, pin: u8) -> Result<f32, MeasureError> {
-        let net = self.resolve_pin(designator, pin)?;
+        let net = &self.resolve_pin(designator, pin)?;
         let v5 = self.rail("+5V");
         if let Some(v) = self.rc_volts(net) {
             return Ok(v);
@@ -1175,7 +1224,7 @@ impl Simulation {
 
     /// Multimeter on AC volts.
     pub fn measure_ac(&self, designator: &str, pin: u8) -> Result<f32, MeasureError> {
-        let net = self.resolve_pin(designator, pin)?;
+        let net = &self.resolve_pin(designator, pin)?;
         Ok(match self.board.net(net).map(|n| n.kind) {
             Some(NetKind::Ac) => self.rail(net),
             _ => 0.0,
@@ -1184,7 +1233,7 @@ impl Simulation {
 
     /// Logic probe on a pin.
     pub fn probe_logic(&self, designator: &str, pin: u8) -> Result<LogicLevel, MeasureError> {
-        let net = self.resolve_pin(designator, pin)?;
+        let net = &self.resolve_pin(designator, pin)?;
         Ok(match self.board.net(net).map(|n| n.kind) {
             Some(NetKind::Gnd) => LogicLevel::Low,
             Some(NetKind::Ac) => LogicLevel::Floating,
@@ -1347,9 +1396,14 @@ impl Simulation {
                             .net(&p.net)
                             .is_none_or(|n| n.kind == NetKind::Logic);
                         if signal {
+                            let cathode = if self.has_cold_joint(&c.designator, p.number) {
+                                cold_node(&c.designator, p.number)
+                            } else {
+                                p.net.clone()
+                            };
                             out.push(Junction {
                                 anode: gnd.clone(),
-                                cathode: p.net.clone(),
+                                cathode,
                                 vf: CHIP_PIN_VF,
                                 part: c.designator.clone(),
                             });
@@ -1369,8 +1423,8 @@ impl Simulation {
         red: (&str, u8),
         black: (&str, u8),
     ) -> Result<Option<f32>, MeasureError> {
-        let a = self.resolve_pin(red.0, red.1)?.to_string();
-        let b = self.resolve_pin(black.0, black.1)?.to_string();
+        let a = self.resolve_pin(red.0, red.1)?;
+        let b = self.resolve_pin(black.0, black.1)?;
         self.diode_between(&a, &b)
     }
 
@@ -1381,7 +1435,7 @@ impl Simulation {
         designator: &str,
         pin: u8,
     ) -> Result<(Option<f32>, Option<f32>), MeasureError> {
-        let net = self.resolve_pin(designator, pin)?.to_string();
+        let net = self.resolve_pin(designator, pin)?;
         let Some(gnd) = self.board.nets.iter().find(|n| n.kind == NetKind::Gnd) else {
             return Ok((None, None));
         };
@@ -1410,8 +1464,8 @@ impl Simulation {
         red: (&str, u8),
         black: (&str, u8),
     ) -> Result<Option<f32>, MeasureError> {
-        let a = self.resolve_pin(red.0, red.1)?.to_string();
-        let b = self.resolve_pin(black.0, black.1)?.to_string();
+        let a = self.resolve_pin(red.0, red.1)?;
+        let b = self.resolve_pin(black.0, black.1)?;
         if self.powered {
             return Err(MeasureError::Powered);
         }
@@ -1424,7 +1478,7 @@ impl Simulation {
         designator: &str,
         pin: u8,
     ) -> Result<Option<f32>, MeasureError> {
-        let net = self.resolve_pin(designator, pin)?.to_string();
+        let net = self.resolve_pin(designator, pin)?;
         if self.powered {
             return Err(MeasureError::Powered);
         }
@@ -1443,6 +1497,15 @@ const CONTACT_OHMS: f32 = 0.05;
 const SIGNAL_DIODE_VF: f32 = 0.62;
 /// Substrate / input protection diode of a chip pin at 1 mA.
 const CHIP_PIN_VF: f32 = 0.55;
+
+/// Node name of a leg that lost its pad: on no board net.
+fn cold_node(designator: &str, pin: u8) -> String {
+    format!("{designator}~{pin}")
+}
+
+fn is_cold_node(net: &str) -> bool {
+    net.contains('~')
+}
 
 /// Integrated circuits (as opposed to discrete parts).
 fn is_chip(kind: ComponentKind) -> bool {
@@ -1667,6 +1730,46 @@ mod tests {
             }]),
             0
         );
+    }
+
+    #[test]
+    fn cold_joint_on_a_dram_data_leg_is_found_and_resoldered() {
+        let cold = || {
+            vec![Fault::ColdJoint {
+                component: "U11".into(),
+                pin: 17,
+            }]
+        };
+        let s = sim(cold());
+        assert_ne!(s.screen(), Screen::Ready, "D7 never reaches the DRAM");
+        assert_eq!(s.probe_logic("U11", 17).unwrap(), LogicLevel::Floating);
+        // Power off: leg 17 to the CPU's D7 is open, a healthy board ~0 ohm.
+        let mut s = off(cold());
+        assert_eq!(s.measure_ohms(("U11", 17), ("U6", 30)).unwrap(), None);
+        assert!(
+            off(vec![])
+                .measure_ohms(("U11", 17), ("U6", 30))
+                .unwrap()
+                .unwrap()
+                < 1.0
+        );
+        // The chip's own input junction is still on the leg.
+        assert!(s.measure_diode_to_gnd("U11", 17).unwrap().1.is_some());
+        assert_eq!(s.reflow("U11", 16), Ok(false), "wrong joint");
+        assert_eq!(s.reflow("U11", 17), Ok(true));
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.screen(), Screen::Ready);
+        assert!(s.faults().is_empty());
+    }
+
+    #[test]
+    fn cold_joint_on_a_supply_leg_unpowers_the_chip() {
+        let s = sim(vec![Fault::ColdJoint {
+            component: "U5".into(),
+            pin: 24,
+        }]);
+        assert_eq!(s.screen(), Screen::Garbage);
     }
 
     fn approx(a: f32, b: f32) -> bool {

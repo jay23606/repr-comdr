@@ -302,6 +302,18 @@ func _initialize() -> void:
 		and not scene.bench.docs("U7").is_empty(),
 		"no part number, no datasheet: " + scene.ui.selected.text)
 
+	# Signal-level fault (#21): a cracked joint is resoldered, not replaced.
+	scene._load_case("011_cold_joint")
+	scene._select("U11")
+	for i in scene.ui.pin_select.item_count:
+		if scene.ui.pin_select.get_item_id(i) == 17:
+			scene.ui.pin_select.select(i)
+	scene._on_reflow()
+	check(scene.ui.log.text.contains("resoldered"), "resolder: " + scene.ui.log.text)
+	scene._on_evaluate()
+	check(scene.ui.log.text.contains("Case closed"),
+		"cold joint fixed by resoldering: " + scene.ui.log.text)
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)

@@ -518,6 +518,26 @@ impl RepairBench {
         }
     }
 
+    /// Resolder one joint (machine off). "" or the reason. Charged whether
+    /// the joint was bad or not: the work is the same.
+    #[func]
+    fn reflow(&mut self, designator: GString, pin: i64) -> GString {
+        let d = designator.to_string();
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        let Ok(pin) = u8::try_from(pin) else {
+            return GString::from("no such pin");
+        };
+        match s.reflow(&d, pin) {
+            Ok(_) => {
+                self.charge(format!("Resolder {d} pin {pin}"), effort::COST_REFLOW);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
     /// Effort points it costs to replace this part (0 if unknown): take it
     /// out (unless it is out already) and fit a known good one.
     #[func]
@@ -641,6 +661,7 @@ impl RepairBench {
         d.set("return_unfixed", i64::from(effort::COST_RETURN_UNFIXED));
         d.set("cartridge", i64::from(effort::COST_CARTRIDGE));
         d.set("socket_swap", i64::from(effort::COST_SOCKET_SWAP));
+        d.set("reflow", i64::from(effort::COST_REFLOW));
         d
     }
 
