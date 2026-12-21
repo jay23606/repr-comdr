@@ -340,7 +340,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    zvětší), ostatní napájení rovně, hodiny PHI0/PHI2/DOTCLK/COLORCLK
    obdélník se skutečnou frekvencí, aktivní sběrnice náhodné bity po cyklu
    CPU, plovoucí vstup ~1,4 V se šumem. Rychlejší signál než sloupec =
-   obálka. Dál: skutečné průběhy z cyklové emulace, zvuk SID na AUD_OUT.
+   obálka. Na AUDIO (SID pin 27), Q3_BASE a AUD_OUT je skutečný výstup SID
+   za posledních 100 ms na stejnosměrném posunu. Dál: logické průběhy z
+   cyklové emulace.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
 6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export
    Godotu s GDExtension do webu (godot-rust `experimental-wasm`) ověřit zvlášť.

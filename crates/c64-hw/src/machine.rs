@@ -824,7 +824,12 @@ pub struct Machine {
     next_sample: f64,
     /// Rendered sound, at most [`AUDIO_BUFFER`] samples, oldest first.
     audio: std::collections::VecDeque<f32>,
+    /// The last [`RECENT_AUDIO`] samples, kept for the oscilloscope.
+    recent: std::collections::VecDeque<f32>,
 }
+
+/// Samples the oscilloscope can look back on (100 ms).
+const RECENT_AUDIO: usize = AUDIO_RATE as usize / 10;
 
 /// Sample rate of [`Machine::take_audio`].
 pub const AUDIO_RATE: u32 = 44_100;
@@ -843,6 +848,7 @@ impl Machine {
             synth_cycle: 0,
             next_sample: 0.0,
             audio: std::collections::VecDeque::new(),
+            recent: std::collections::VecDeque::new(),
         }
     }
 
@@ -883,6 +889,11 @@ impl Machine {
         self.audio.drain(..).collect()
     }
 
+    /// The last 100 ms of SID output, oldest first, without taking it.
+    pub fn recent_audio(&self) -> Vec<f32> {
+        self.recent.iter().copied().collect()
+    }
+
     /// Render the SID up to the start of the current frame.
     fn render_audio(&mut self) {
         let step = crate::sid::PAL_CLOCK_HZ / f64::from(AUDIO_RATE);
@@ -901,6 +912,10 @@ impl Machine {
             let sample = self.synth.clock((at - self.synth_cycle) as u32);
             self.synth_cycle = at;
             self.audio.push_back(sample);
+            if self.recent.len() == RECENT_AUDIO {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(sample);
             self.next_sample += step;
         }
         // Writes after the last sample of this frame wait for the next one.

@@ -86,6 +86,25 @@ impl Simulation {
                     v + pp * (0.5 - phase)
                 })
             }
+            _ if matches!(net, "AUDIO" | "Q3_BASE" | "AUD_OUT")
+                && self.net_level(net) == LogicLevel::Pulsing =>
+            {
+                // The SID's real output of the last 100 ms on its DC bias.
+                let bias = self.measure_dc(designator, pin)?;
+                let rec = self
+                    .machine
+                    .as_ref()
+                    .map(Machine::recent_audio)
+                    .unwrap_or_default();
+                if rec.is_empty() {
+                    Box::new(move |_| bias)
+                } else {
+                    Box::new(move |t| {
+                        let i = (t * f64::from(crate::machine::AUDIO_RATE)) as usize % rec.len();
+                        bias + 2.0 * rec[i]
+                    })
+                }
+            }
             _ => {
                 let high = self.logic_high();
                 match self.net_level(net) {
@@ -229,6 +248,17 @@ mod tests {
             remaining: 0.2,
         }]);
         assert!(dried > good * 2.0, "{good} -> {dried}");
+    }
+
+    #[test]
+    fn sid_output_shows_the_sound_test() {
+        let mut s = Simulation::new(builtin::board("250469").unwrap(), vec![]);
+        s.insert_cartridge(crate::machine::Cartridge::diagnostic())
+            .unwrap();
+        s.set_power(true);
+        s.run(250 * crate::machine::CYCLES_PER_FRAME);
+        let (lo, hi) = span(&s.scope("U9", 27, 10e-3, 200).unwrap());
+        assert!(hi - lo > 0.3, "{lo}..{hi}");
     }
 
     #[test]
