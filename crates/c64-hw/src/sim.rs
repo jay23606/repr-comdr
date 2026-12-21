@@ -23,8 +23,10 @@ use crate::network::{self, Element, Junction, Network};
 
 mod inspect;
 mod load;
+mod scope;
 mod smell;
 pub use load::{AMBIENT_C, PartLoad};
+pub use scope::ScopeColumn;
 pub use smell::{SMELL_REACH_MM, Smell};
 
 /// What a logic probe shows.

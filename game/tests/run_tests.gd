@@ -399,11 +399,28 @@ func _initialize() -> void:
 		"diag cart: keyboard port bad bit 3: %s" % [rows[19] if rows.size() > 19 else rows])
 	scene.ui.power.button_pressed = false
 
+	# Oscilloscope (roadmap 4): a clock on the healthy board is a square wave.
+	scene._load_case("004_char_rom")
+	scene.ui.power.button_pressed = true
+	scene._select("U6")
+	for i in scene.ui.pin_select.item_count:
+		if scene.ui.pin_select.get_item_text(i).contains("PHI0") or scene.ui.pin_select.get_item_text(i).contains("Φ0"):
+			scene.ui.pin_select.select(i)
+	scene._on_scope()
+	scene.ui.timebase.select(4)
+	scene._capture_scope()
+	var lo := 99.0
+	var hi := -99.0
+	for col in scene.scope_trace:
+		lo = minf(lo, col.x)
+		hi = maxf(hi, col.y)
+	check(scene.ui.scope_panel.visible and scene.scope_trace.size() == scene.SCOPE_W and hi - lo > 1.0,
+		"scope shows a trace on %s: %.2f..%.2f V" % [scene.ui.scope_info.text, lo, hi])
+	scene.ui.power.button_pressed = false
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
-	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness"]:
+	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness", "Oscilloscope"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
-	for t in ["Oscilloscope"]:
-		check(scene.ui.tool_buttons.has(t) and scene.ui.tool_buttons[t].disabled, "tool listed, not yet: " + t)
 	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
 		"diagnostic cartridge sits in the tools panel")
 	check(scene._over_panel(scene.ui.tools_panel.get_global_rect().get_center()), "tools panel swallows clicks")

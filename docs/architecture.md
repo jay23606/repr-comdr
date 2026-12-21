@@ -333,7 +333,14 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    monitor/BASIC v našem KERNALu; časování po cyklech (VIC-II krade cykly);
    závady adresních linek DRAM a zaseknuté piny dalších čipů; ~~zvuk ze SID~~
    (hotovo bez filtru; dál filtr a čtení OSC3/ENV3).
-4. **Osciloskop** nad průběhy signálů z cyklové emulace.
+4. ~~**Osciloskop**~~ (hotovo v1, `sim/scope.rs`): plovoucí obrazovka 10×8
+   dílků, časová základna 10 ms–100 ns/dílek, V/dílek automaticky, živě 5×
+   za sekundu. Průběh je model nad úrovněmi simulace, ne záznam po cyklech:
+   9 V AC sinus 50 Hz, výstup můstku pila zvlnění 100 Hz (vyschlý C63 ji
+   zvětší), ostatní napájení rovně, hodiny PHI0/PHI2/DOTCLK/COLORCLK
+   obdélník se skutečnou frekvencí, aktivní sběrnice náhodné bity po cyklu
+   CPU, plovoucí vstup ~1,4 V se šumem. Rychlejší signál než sloupec =
+   obálka. Dál: skutečné průběhy z cyklové emulace, zvuk SID na AUD_OUT.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
 6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export
    Godotu s GDExtension do webu (godot-rust `experimental-wasm`) ověřit zvlášť.
