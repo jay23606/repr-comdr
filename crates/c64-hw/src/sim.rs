@@ -70,6 +70,9 @@ pub enum Audio {
     /// Sound plays, but the SID filter is off: filtered music sounds thin,
     /// harsh or loses its sweeps (bad filter capacitor C70/C71).
     FilterFault,
+    /// Sound plays, but wrong: notes off key, wrong waveforms or volume
+    /// (a SID data leg off the bus corrupts every register write).
+    Garbled,
 }
 
 /// Everything the customer can observe without opening the case.
@@ -1320,7 +1323,9 @@ impl Simulation {
 
     pub fn audio(&self) -> Audio {
         if self.powered && self.audio_out_level() == LogicLevel::Pulsing {
-            if self.sid_filter_ok() {
+            if self.wiring().io_data_open[1] != 0 {
+                Audio::Garbled
+            } else if self.sid_filter_ok() {
                 Audio::Ok
             } else {
                 Audio::FilterFault
@@ -2665,6 +2670,34 @@ mod tests {
         );
         assert!(diag_row(&d, 9).ends_with("BAD"), "{}", diag_row(&d, 9));
         assert!(diag_row(&d, 8).ends_with("OK"));
+    }
+
+    #[test]
+    fn cold_sid_data_leg_garbles_the_sound() {
+        let cold = || {
+            vec![Fault::ColdJoint {
+                component: "U9".into(),
+                pin: 18, // D3: the TEST bit of every voice control write
+            }]
+        };
+        let s = sim(cold());
+        assert_eq!(s.screen(), Screen::Ready);
+        assert_eq!(s.audio(), Audio::Garbled);
+        // The cartridge's C-E-G test really sounds different.
+        let samples = |faults: Vec<Fault>| {
+            let mut s = off(faults);
+            s.insert_cartridge(Cartridge::diagnostic()).unwrap();
+            s.set_power(true);
+            let mut out = Vec::new();
+            for _ in 0..10 {
+                s.run(20 * crate::machine::CYCLES_PER_FRAME);
+                out.extend(s.take_audio());
+            }
+            out
+        };
+        assert_ne!(samples(cold()), samples(vec![]));
+        let d = with_diag(cold(), 150);
+        assert!(diag_row(&d, 10).ends_with("BAD"), "{}", diag_row(&d, 10));
     }
 
     #[test]

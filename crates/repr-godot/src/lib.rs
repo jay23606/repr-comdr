@@ -274,6 +274,7 @@ impl RepairBench {
     }
 
     /// "off" | "silent" | "ok" | "filter" (plays, but the SID filter is off)
+    /// | "garbled" (plays, but wrong notes)
     #[func]
     fn audio(&self) -> GString {
         let s = match self.sim.as_ref().map(|s| (s.is_powered(), s.audio())) {
@@ -281,6 +282,7 @@ impl RepairBench {
             Some((true, Audio::Silent)) => "silent",
             Some((true, Audio::Ok)) => "ok",
             Some((true, Audio::FilterFault)) => "filter",
+            Some((true, Audio::Garbled)) => "garbled",
         };
         GString::from(s)
     }
