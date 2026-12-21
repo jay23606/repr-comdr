@@ -17,8 +17,13 @@
 ;     selects a column, port B reads it); new keys are echoed at the cursor,
 ;     RETURN starts a new line, DEL deletes. A dead CIA 1 port line kills a
 ;     column of keys, like on the real machine.
+;  5. A tiny monitor on RETURN (our own, not the C64 BASIC):
+;       M aaaa      show 8 bytes from hex address aaaa
+;       W aaaa xx   write byte xx to aaaa, then show it like M
+;     anything else non-empty answers "?". With it a technician can poke
+;     RAM, VIC-II, SID and CIA registers by hand (W D020 02 = red border).
 ;
-; Not there yet: BASIC, interrupts, shift, cartridge autostart.
+; Not there yet: BASIC, interrupts, shift, scrolling, cartridge autostart.
 
 VIC      = $D000
 BORDER   = $D020
@@ -46,6 +51,8 @@ cdst     = $14          ; 2 bytes
 cur      = $16          ; 2 bytes, cursor address in screen RAM
 lastkey  = $18          ; matrix index of the key held at the last scan, $FF none
 blink    = $19          ; frames to the next cursor blink
+line     = $1A          ; 2 bytes, start of the line RETURN was pressed on
+val      = $1C          ; parsed hex byte
 
 CURSOR   = SCREEN + 6*40
 
@@ -158,9 +165,18 @@ typed:  cmp #$FF
         clc
         adc cur
         sta cur
-        bcc @wrap
+        bcc @nc
         inc cur+1
-        jmp @wrap
+@nc:    sec                     ; the line just ended starts 40 before
+        lda cur
+        sbc #40
+        sta line
+        lda cur+1
+        sbc #0
+        sta line+1
+        jsr wrapcur
+        jsr monitor
+        jmp clrline
 @del:   lda cur
         cmp #<CURSOR
         bne @back
@@ -173,7 +189,12 @@ typed:  cmp #$FF
 @nb:    dec cur
         lda #' '
         sta (cur),y
-@wrap:  lda cur+1               ; past the last line: back to the first input line
+@wrap:  jmp wrapcur
+@out:   rts
+
+; Past the last line: back to the first input line.
+wrapcur:
+        lda cur+1
         cmp #>[SCREEN + 1000]
         bcc @out
         lda cur
@@ -184,6 +205,167 @@ typed:  cmp #$FF
         lda #>CURSOR
         sta cur+1
 @out:   rts
+
+; Blank the line at the cursor (no scrolling: old text is overwritten).
+clrline:
+        ldy #39
+        lda #' '
+@c:     sta (cur),y
+        dey
+        bpl @c
+        rts
+
+; Next line: cursor 40 further, wrapped, blanked.
+newline:
+        lda cur
+        clc
+        adc #40
+        sta cur
+        bcc @nc
+        inc cur+1
+@nc:    jsr wrapcur
+        jmp clrline
+
+; ---------------------------------------------------------------------------
+; Monitor: the command on the line at (line). Output goes on the line at the
+; cursor, which then moves one line on.
+monitor:
+        ldy #0
+        jsr skipsp
+        cpy #40
+        beq @none               ; empty line
+        lda (line),y
+        iny
+        cmp #$0D                ; M
+        beq @mem
+        cmp #$17                ; W
+        bne @bad
+        jsr addr
+        bcs @bad
+        jsr hexbyte
+        bcs @bad
+        sty tmp
+        ldy #0
+        lda val
+        sta (num),y
+        jmp @show
+@mem:   jsr addr
+        bcs @bad
+@show:  jsr outset
+        lda #':'
+        jsr putc
+        lda num+1
+        jsr puthex
+        lda num
+        jsr puthex
+        ldx #0
+@byte:  lda #' '
+        jsr putc
+        txa
+        tay
+        lda (num),y
+        jsr puthex
+        inx
+        cpx #8
+        bne @byte
+        jmp newline
+@bad:   jsr outset
+        lda #'?'
+        jsr putc
+        jmp newline
+@none:  rts
+
+; Output position = the cursor, light blue.
+outset: lda cur
+        sta dst
+        sta cdst
+        lda cur+1
+        sta dst+1
+        clc
+        adc #>[COLRAM - SCREEN]
+        sta cdst+1
+        lda #LBLUE
+        sta color
+        jsr clrline
+        rts
+
+; Skip spaces from (line),y; y = 40 at the end of the line.
+skipsp: cpy #40
+        beq @e
+        lda (line),y
+        cmp #' '
+        bne @e
+        iny
+        bne skipsp
+@e:     rts
+
+; Hex address (4 digits) at (line),y -> num. Carry set on error.
+addr:   jsr hexbyte
+        bcs @e
+        lda val
+        sta num+1
+        jsr hexdig2
+        bcs @e
+        lda val
+        sta num
+@e:     rts
+
+; Two hex digits after optional spaces -> val; hexdig2 takes them without
+; skipping. Carry set on error.
+hexbyte:
+        jsr skipsp
+hexdig2:
+        jsr hexdig
+        bcs @e
+        asl a
+        asl a
+        asl a
+        asl a
+        sta val
+        jsr hexdig
+        bcs @e
+        ora val
+        sta val
+@e:     rts
+
+; One hex digit (screen code) at (line),y -> A = 0..15, y + 1. Carry set
+; when it is not one.
+hexdig: cpy #40
+        bcs @bad
+        lda (line),y
+        iny
+        cmp #$01                ; A..F = screen codes 1..6
+        bcc @bad
+        cmp #$07
+        bcc @af
+        cmp #'0'
+        bcc @bad
+        cmp #$3A               ; past '9'
+        bcs @bad
+        and #$0F
+        clc
+        rts
+@af:    adc #9                  ; carry clear: 1..6 -> 10..15
+        clc
+        rts
+@bad:   sec
+        rts
+
+; A as two hex digits (screen codes).
+puthex: pha
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        jsr @dig
+        pla
+        and #$0F
+@dig:   cmp #10
+        bcc @num
+        sbc #9                  ; carry set: 10..15 -> 1..6 = A..F
+        jmp putc
+@num:   ora #'0'
+        jmp putc
 
 ; Matrix index (column*8 + row) -> screen code. Column = port A bit,
 ; row = port B bit (C64 keyboard matrix).
