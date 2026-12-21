@@ -49,6 +49,8 @@ pub mod builtin {
         include_str!("../data/cases/006_stuck_reset.toml"),
         include_str!("../data/cases/007_shorted_sid_supply_cap.toml"),
         include_str!("../data/cases/008_shorted_cia.toml"),
+        include_str!("../data/cases/009_nephew_repair.toml"),
+        include_str!("../data/cases/010_flood_damage.toml"),
     ];
 
     pub fn board(id: &str) -> Option<Board> {

@@ -21,6 +21,11 @@ pub struct Case {
     pub effort_budget: Option<u32>,
     /// 1 ..= [`DIFFICULTY_NAMES`].len(); see [`difficulty_name`].
     pub difficulty: u8,
+    /// Parts whose printed marking is worn, scratched or sanded off: the
+    /// player sees only the designator and must identify the part from the
+    /// schematic and its place on the board (harder levels, #21).
+    #[serde(default)]
+    pub unreadable: Vec<String>,
 }
 
 /// Named difficulty levels, index 0 = level 1.

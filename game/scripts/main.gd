@@ -816,14 +816,17 @@ func _select(d: String) -> void:
 	m.emission_enabled = true
 	m.emission = Color(0.9, 0.6, 0.1)
 	m.emission_energy_multiplier = 0.6
-	ui.selected.text = "%s  %s" % [d, c.part]
-	if c.verified:
+	ui.selected.text = "%s  %s" % [d, c.part if not c.unreadable else "(marking unreadable)"]
+	if c.unreadable:
+		ui.verified.text = "? Marking worn off: identify it from the schematic and its place."
+		ui.verified.add_theme_color_override("font_color", Color("e8c070"))
+	elif c.verified:
 		ui.verified.text = "✔ verified, %d sources" % c.sources.size()
 		ui.verified.add_theme_color_override("font_color", Color("9fe870"))
 	else:
 		ui.verified.text = "⚠ not verified yet"
 		ui.verified.add_theme_color_override("font_color", Color("e8c070"))
-	ui.verified.tooltip_text = "\n".join(c.sources)
+	ui.verified.tooltip_text = "" if c.unreadable else "\n".join(c.sources)
 	ui.verified.mouse_filter = Control.MOUSE_FILTER_STOP
 	_fill_links(ui.docs_box, bench.docs(d))
 	_update_part_buttons()
@@ -869,7 +872,7 @@ func _update_part_buttons() -> void:
 	var cost: int = bench.install_cost(d, fit)
 	ui.refit.text = "Put this %s back  ·%d" % [d, cost]
 	ui.refit.tooltip_text = "Refit the same part (a faulty one stays faulty)."
-	ui.fit_new.text = "Fit a known good %s  ·%d" % [c_part(d), cost]
+	ui.fit_new.text = "Fit a known good %s  ·%d" % [c_part(d) if c_part(d) != "" else "replacement", cost]
 	ui.fit_new.tooltip_text = "A tested part from the spares drawer in its place."
 
 

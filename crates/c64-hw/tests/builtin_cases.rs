@@ -96,3 +96,47 @@ fn random_job_pool_falls_back_to_nearest_level() {
     }
     assert!(ids_for_difficulty(&[], 3).is_empty());
 }
+
+#[test]
+fn unreadable_markings_name_real_parts() {
+    let b = builtin::board("250469").unwrap();
+    for case in builtin::cases() {
+        for d in &case.unreadable {
+            assert!(
+                b.component(d).is_some(),
+                "{}: unreadable {d} not on the board",
+                case.id
+            );
+        }
+    }
+}
+
+#[test]
+fn hardest_levels_have_several_faults_at_once() {
+    for case in builtin::cases().iter().filter(|c| c.difficulty == 5) {
+        assert!(
+            case.faults.len() >= 2,
+            "{}: a Wizard job needs several faults",
+            case.id
+        );
+    }
+    assert!(
+        builtin::cases().iter().any(|c| c.difficulty == 5),
+        "no Wizard job"
+    );
+}
+
+#[test]
+fn multi_fault_cases_show_every_fault() {
+    use c64_hw::sim::{Audio, Screen};
+    for (id, screen) in [
+        ("009_nephew_repair", Screen::Garbage),
+        ("010_flood_damage", Screen::Black),
+    ] {
+        let mut sim = builtin::case(id).unwrap().start().unwrap();
+        sim.set_power(true);
+        sim.settle();
+        let s = sim.symptoms();
+        assert_eq!((s.screen, s.audio), (screen, Audio::Silent), "{id}");
+    }
+}
