@@ -71,6 +71,10 @@ pub struct ChipLink {
     /// Bits whose output is stuck, and the level they are stuck at.
     pub stuck_mask: u8,
     pub stuck_val: u8,
+    /// DRAM only: multiplexed address pins (A0-A7) stuck, and their level.
+    /// A stuck pin forces that bit of both the row and the column address.
+    pub addr_mask: u8,
+    pub addr_val: u8,
 }
 
 impl ChipLink {
@@ -80,7 +84,16 @@ impl ChipLink {
             mask,
             stuck_mask: 0,
             stuck_val: 0,
+            addr_mask: 0,
+            addr_val: 0,
         }
+    }
+
+    /// The cell this chip really accesses for CPU/VIC address `addr`.
+    fn cell(&self, addr: u16) -> usize {
+        let m = u16::from(self.addr_mask) * 0x101;
+        let v = u16::from(self.addr_val) * 0x101;
+        ((addr & !m) | (v & m)) as usize
     }
 
     fn apply_stuck(&self, v: u8) -> u8 {
@@ -507,22 +520,20 @@ impl C64Bus {
             if !chip.alive {
                 continue;
             }
-            v |= chip.apply_stuck(self.ram[addr as usize]) & chip.mask;
+            v |= chip.apply_stuck(self.ram[chip.cell(addr)]) & chip.mask;
             driven |= chip.mask;
         }
         (v, driven)
     }
 
     fn dram_write(&mut self, addr: u16, val: u8) {
-        let old = self.ram[addr as usize];
-        let mut new = old;
         for chip in &self.wiring.dram {
             if chip.alive {
                 let stored = chip.apply_stuck(val);
-                new = (new & !chip.mask) | (stored & chip.mask);
+                let cell = &mut self.ram[chip.cell(addr)];
+                *cell = (*cell & !chip.mask) | (stored & chip.mask);
             }
         }
-        self.ram[addr as usize] = new;
     }
 
     fn select(&mut self, active: Option<Sig>) {
@@ -759,7 +770,7 @@ impl C64Bus {
         let mut v = 0u8;
         for chip in &self.wiring.dram {
             let bits = if chip.alive {
-                chip.apply_stuck(self.ram[full as usize])
+                chip.apply_stuck(self.ram[chip.cell(full)])
             } else {
                 noise(u32::from(full))
             };

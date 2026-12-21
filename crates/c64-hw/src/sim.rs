@@ -385,6 +385,7 @@ impl Simulation {
                     mask: 0xFF,
                     stuck_mask: sm as u8,
                     stuck_val: sv as u8,
+                    ..ChipLink::good(0xFF)
                 }
             })
         };
@@ -415,11 +416,18 @@ impl Simulation {
                     .filter_map(bits)
                     .fold(0u8, |m, b| m | (1 << b));
                 let (sm, sv) = self.stuck_bits(c, |n| data_bit(n).filter(|b| *b < 8));
+                let (am, av) = self.stuck_bits(c, |n| {
+                    n.strip_prefix("MA")
+                        .and_then(|b| b.parse::<u8>().ok())
+                        .filter(|b| *b < 8)
+                });
                 ChipLink {
                     alive: alive(c),
                     mask,
                     stuck_mask: sm as u8,
                     stuck_val: sv as u8,
+                    addr_mask: am as u8,
+                    addr_val: av as u8,
                 }
             })
             .filter(|l| l.mask != 0)
@@ -438,6 +446,7 @@ impl Simulation {
                 mask: 0x0F,
                 stuck_mask: sm as u8,
                 stuck_val: sv as u8,
+                ..ChipLink::good(0x0F)
             };
         }
         if let Some(r) = rom(ComponentKind::RomKernal) {
@@ -2302,6 +2311,25 @@ mod tests {
         tap(&mut s, 1, 3); // 4: dead
         tap(&mut s, 3, 5); // H: works
         assert!(kernal_text(&s)[6].starts_with("H"), "{:?}", kernal_text(&s));
+    }
+
+    #[test]
+    fn stuck_dram_address_pin_aliases_ram() {
+        let s = sim(vec![Fault::StuckPin {
+            component: "U10".into(),
+            pin: 10, // A7
+            level: PinLevel::Low,
+        }]);
+        let w = s.wiring();
+        assert_eq!((w.dram[0].addr_mask, w.dram[0].addr_val), (0x80, 0x00));
+        // Cells with A7 set alias onto those without: the RAM test stops
+        // early and the screen shows doubled text.
+        assert!(
+            kernal_text(&s)
+                .iter()
+                .any(|l| l.contains("30721 BYTES FREE"))
+        );
+        assert_eq!(s.screen(), Screen::Garbage);
     }
 
     fn kernal_text(s: &Simulation) -> Vec<String> {
