@@ -321,6 +321,17 @@ func _initialize() -> void:
 	check(scene.ui.log.text.contains("Case closed"),
 		"cold joint fixed by resoldering: " + scene.ui.log.text)
 
+	# Broken trace (#21): a new chip does not help, a wire bridge does.
+	scene._load_case("013_broken_trace")
+	scene._select("U5")
+	for i in scene.ui.pin_select.item_count:
+		if scene.ui.pin_select.get_item_id(i) == 24:
+			scene.ui.pin_select.select(i)
+	scene._on_bridge()
+	check(scene.ui.log.text.contains("Wire bridge"), "bridge: " + scene.ui.log.text)
+	scene._on_evaluate()
+	check(scene.ui.log.text.contains("Case closed"), "broken trace fixed by a wire: " + scene.ui.log.text)
+
 	# Hover highlight (#42): soft glow and a name tag, selection stays amber.
 	scene._select("U7")
 	scene._hover("U9", Vector2(300, 300))

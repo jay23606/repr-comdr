@@ -466,7 +466,9 @@ impl Simulation {
                 } => (component, pin, level),
                 // A data leg off its pad: the bit is never driven or seen;
                 // NMOS inputs and the bus read it as 1.
-                Fault::ColdJoint { component, pin } => (component, pin, &PinLevel::High),
+                Fault::ColdJoint { component, pin } | Fault::OpenTrace { component, pin } => {
+                    (component, pin, &PinLevel::High)
+                }
                 _ => continue,
             };
             if *component != c.designator {
@@ -491,7 +493,8 @@ impl Simulation {
         if self.powered {
             return Err("switch the machine off before desoldering".into());
         }
-        self.faults.retain(|f| f.component() != designator);
+        self.faults
+            .retain(|f| f.component() != designator || f.in_board());
         self.removed.remove(designator);
         self.events
             .push(format!("{designator} replaced with a known good part"));
@@ -573,7 +576,10 @@ impl Simulation {
     fn has_stuck_pin(&self, kind: ComponentKind) -> bool {
         self.board.components_of(kind).any(|c| {
             self.has_fault(&c.designator, |f| {
-                matches!(f, Fault::StuckPin { .. } | Fault::ColdJoint { .. })
+                matches!(
+                    f,
+                    Fault::StuckPin { .. } | Fault::ColdJoint { .. } | Fault::OpenTrace { .. }
+                )
             })
         })
     }
@@ -956,7 +962,7 @@ impl Simulation {
                     });
                 }
             }
-            if let Fault::ColdJoint { pin: n, .. } = f {
+            if let Fault::ColdJoint { pin: n, .. } | Fault::OpenTrace { pin: n, .. } = f {
                 if *n == pin.number {
                     return Some(LogicLevel::Floating);
                 }
@@ -1229,11 +1235,32 @@ impl Simulation {
         Ok(p.net.clone())
     }
 
-    /// Pin `pin` of `designator` has lost contact with its pad.
+    /// Pin `pin` of `designator` is cut off its net (cold joint or broken
+    /// trace).
     pub fn has_cold_joint(&self, designator: &str, pin: u8) -> bool {
-        self.faults.iter().any(|f| {
-            matches!(f, Fault::ColdJoint { component, pin: p } if component == designator && *p == pin)
-        })
+        self.faults.iter().any(|f| f.cuts(designator, pin))
+    }
+
+    /// Solder a wire from a pin to its net, past any break in the trace or
+    /// joint: fixes an open trace or a cold joint there.
+    pub fn bridge(&mut self, designator: &str, pin: u8) -> Result<bool, String> {
+        let Some(c) = self.board.component(designator) else {
+            return Err(format!("no component {designator}"));
+        };
+        if c.pin(pin).is_none() {
+            return Err(format!("{designator} has no pin {pin}"));
+        }
+        if self.powered {
+            return Err("switch the machine off before soldering".into());
+        }
+        if self.is_removed(designator) {
+            return Err(format!("{designator} is out of the board"));
+        }
+        let was = self.has_cold_joint(designator, pin);
+        self.faults.retain(|f| !f.cuts(designator, pin));
+        self.events
+            .push(format!("wire bridge on {designator} pin {pin}"));
+        Ok(was)
     }
 
     /// Resolder one joint: fixes a cold joint there (and nothing else).
@@ -1250,10 +1277,12 @@ impl Simulation {
         if self.is_removed(designator) {
             return Err(format!("{designator} is out of the board"));
         }
-        let was = self.has_cold_joint(designator, pin);
-        self.faults.retain(|f| {
-            !matches!(f, Fault::ColdJoint { component, pin: p } if component == designator && *p == pin)
-        });
+        let was = self
+            .faults
+            .iter()
+            .any(|f| matches!(f, Fault::ColdJoint { .. }) && f.cuts(designator, pin));
+        self.faults
+            .retain(|f| !(matches!(f, Fault::ColdJoint { .. }) && f.cuts(designator, pin)));
         self.events
             .push(format!("{designator} pin {pin} resoldered"));
         Ok(was)
@@ -1840,6 +1869,29 @@ mod tests {
         s.settle();
         assert_eq!(s.screen(), Screen::Ready);
         assert!(s.faults().is_empty());
+    }
+
+    #[test]
+    fn open_trace_survives_a_new_part_and_needs_a_wire() {
+        let mut s = off(vec![Fault::OpenTrace {
+            component: "U5".into(),
+            pin: 24,
+        }]);
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.screen(), Screen::Garbage);
+        assert!(
+            (s.measure_dc("U5", 24).unwrap() - 1.42).abs() < 0.1,
+            "pin floats"
+        );
+        s.set_power(false);
+        s.replace("U5").unwrap();
+        assert_eq!(s.reflow("U5", 24), Ok(false));
+        assert_eq!(s.faults().len(), 1, "a new chip does not mend copper");
+        assert_eq!(s.bridge("U5", 24), Ok(true));
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.screen(), Screen::Ready);
     }
 
     #[test]

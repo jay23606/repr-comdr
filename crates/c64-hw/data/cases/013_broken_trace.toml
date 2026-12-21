@@ -1,0 +1,21 @@
+id = "013_broken_trace"
+board = "250469"
+title = "The letters are wrong again"
+customer = "Another shop replaced the character ROM last month. It worked for a week; now the letters are scrambled again. I spilled some coffee on it before the first repair."
+difficulty = 4
+# The copper trace feeding +5 V to the character ROM U5 (pin 24) has
+# corroded through. A new U5 does not help.
+faults = [ { kind = "open_trace", component = "U5", pin = 24 } ]
+unreadable = []
+background = """
+Garbage characters point at the character ROM, and the customer says it has
+already been replaced once. Measuring finds the reason: U5 pin 24 (VCC)
+floats at about 1.4 V while +5 V is fine everywhere else, and the ohmmeter
+shows no path from pin 24 to another +5 V point. Under the magnifier the
+trace next to the pad is cracked (corrosion from the spilled coffee). A wire
+bridge from pin 24 to +5 V fixes it. Broken traces are bridged with wire in
+documented 250469 repairs; this trace is made up for the game.
+"""
+sources = [
+  "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (board #1: broken trace bridged with wrapping wire)",
+]

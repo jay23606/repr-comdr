@@ -688,6 +688,26 @@ impl RepairBench {
         }
     }
 
+    /// Solder a wire from a pin to its net (machine off): mends a broken
+    /// trace or joint there. "" or the reason.
+    #[func]
+    fn bridge(&mut self, designator: GString, pin: i64) -> GString {
+        let d = designator.to_string();
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        let Ok(pin) = u8::try_from(pin) else {
+            return GString::from("no such pin");
+        };
+        match s.bridge(&d, pin) {
+            Ok(_) => {
+                self.charge(format!("Wire bridge {d} pin {pin}"), effort::COST_BRIDGE);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
     /// Effort points it costs to replace this part (0 if unknown): take it
     /// out (unless it is out already) and fit a known good one.
     #[func]
@@ -812,6 +832,7 @@ impl RepairBench {
         d.set("cartridge", i64::from(effort::COST_CARTRIDGE));
         d.set("socket_swap", i64::from(effort::COST_SOCKET_SWAP));
         d.set("reflow", i64::from(effort::COST_REFLOW));
+        d.set("bridge", i64::from(effort::COST_BRIDGE));
         d
     }
 
