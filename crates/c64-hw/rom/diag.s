@@ -17,7 +17,11 @@
 ;     whole screen flashes: N flashes = lowest bad data bit + 1, then a pause.
 ;  3. With a working stack: test screen RAM and colour RAM once, then loop
 ;     testing RAM $0200-$03FF/$0800-$0FFF and both CIAs, redrawing results.
-;  4. At the end of every pass a sound test: one tone on each SID voice
+;  4. With our test harness (loopback plugs: keyboard connector CIA 1
+;     PA0-7 <-> PB0-7, user port CIA 2 PB0-3 <-> PB4-7; our own design, not
+;     Commodore's) the ports are tested both ways; without it the rows say
+;     NO HARNESS.
+;  5. At the end of every pass a sound test: one tone on each SID voice
 ;     (triangle, sawtooth, pulse), about a quarter of a second each.
 ;
 ; Build: cargo run -p c64-hw --bin diagcart -- diag.crt   (or .bin)
@@ -63,6 +67,9 @@ sptr     = $10          ; 2 bytes, string pointer
 dst      = $12          ; 2 bytes, screen position
 cdst     = $14          ; 2 bytes, colour RAM position
 ramtotal = $16          ; RAM bad bits, sticky over passes
+kbbad    = $17          ; keyboard port loopback bad bits (harness)
+upbad    = $18          ; user port loopback bad bits (harness)
+harn     = $19          ; 1 = test harness detected, 0 = none, $FF = not tested yet
 
 STATUS_COL = 27
 
@@ -209,6 +216,9 @@ stage3:
         sta pass
         sta pass+1
         sta ramtotal
+        lda #$FF                ; harness not tested yet: rows stay empty
+        sta harn
+        lda #0
         sta cia1bad
         sta cia2bad
         jsr draw
@@ -246,6 +256,7 @@ main_loop:
         ora cia2bad
         sta cia2bad
 
+        jsr harness_test
         jsr sound_test
 
         sed
@@ -260,6 +271,121 @@ main_loop:
 
         jsr draw
         jmp main_loop
+
+; --------------------------------------------------------------------------
+; Harness test. Keyboard connector: walking zero (and $00/$FF) from PA to
+; PB, then from PB to PA. User port: PB0-3 out to PB4-7 in, then back.
+; Out: harn, kbbad, upbad.
+harness_test:
+        lda #0
+        sta kbbad
+        sta upbad
+        sta harn
+        lda #$FF                ; PA out = $00, PB in: $FF without harness
+        sta CIA1+2
+        lda #0
+        sta CIA1+3
+        sta CIA1
+        lda CIA1+1
+        cmp #$FF
+        bne @have
+        jmp @done
+@have:  inc harn
+        ldx #9
+@ab:    lda kpats,x
+        sta CIA1
+        eor CIA1+1
+        ora kbbad
+        sta kbbad
+        dex
+        bpl @ab
+        lda #0                  ; now PB out, PA in
+        sta CIA1+2
+        lda #$FF
+        sta CIA1+3
+        ldx #9
+@ba:    lda kpats,x
+        sta CIA1+1
+        eor CIA1
+        ora kbbad
+        sta kbbad
+        dex
+        bpl @ba
+
+        lda #$0F                ; user port: PB0-3 out, PB4-7 in
+        sta CIA2+3
+        ldx #9
+@u1:    lda kpats,x
+        and #$0F
+        sta tmp
+        sta CIA2+1
+        lda CIA2+1
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        eor tmp
+        asl a                   ; mismatches on PB4-7
+        asl a
+        asl a
+        asl a
+        ora upbad
+        sta upbad
+        dex
+        bpl @u1
+        lda #$F0                ; PB4-7 out, PB0-3 in
+        sta CIA2+3
+        ldx #9
+@u2:    lda kpats,x
+        and #$F0
+        sta tmp
+        sta CIA2+1
+        lda CIA2+1
+        asl a
+        asl a
+        asl a
+        asl a
+        eor tmp
+        lsr a                   ; mismatches on PB0-3
+        lsr a
+        lsr a
+        lsr a
+        ora upbad
+        sta upbad
+        dex
+        bpl @u2
+@done:  lda #0                  ; ports back to inputs (CIA 2 PA = VIC bank: untouched)
+        sta CIA1+2
+        sta CIA1+3
+        sta CIA2+3
+        rts
+
+kpats:  .byte $FE, $FD, $FB, $F7, $EF, $DF, $BF, $7F, $00, $FF
+
+; Row X: harness result A, or NO HARNESS.
+hstatus:
+        ldy harn
+        bmi @end
+        bne @res
+        ldy #STATUS_COL
+        jsr at
+        lda #GREY
+        sta color
+        ldx #0
+@t:     lda nh_text,x
+        cmp #$FF
+        beq @end
+        stx pat
+        jsr putc
+        ldx pat
+        inx
+        bne @t
+@end:   rts
+@res:   jmp status
+
+nh_text:
+        .scr "NO HARNESS"
+        .byte $FF
 
 ; --------------------------------------------------------------------------
 ; Sound test: C, E, G on voices 1, 2, 3 with triangle, sawtooth, pulse.
@@ -526,6 +652,13 @@ draw:
         lda pass
         jsr hex2
 
+        ldx #19
+        lda kbbad
+        jsr hstatus
+        ldx #20
+        lda upbad
+        jsr hstatus
+
         lda scrbad              ; border: grey = all good, red = a fault
         ora ramtotal
         ora colbad
@@ -717,6 +850,12 @@ texts:
         .byte $FF
         .byte 10, 1, LGREY
         .scr "SOUND      $D400  LISTEN: C E G"
+        .byte $FF
+        .byte 19, 1, LGREY
+        .scr "KEYBOARD PORT (HARNESS)"
+        .byte $FF
+        .byte 20, 1, LGREY
+        .scr "USER PORT     (HARNESS)"
         .byte $FF
         .byte 11, 1, LGREY
         .scr "PASS"

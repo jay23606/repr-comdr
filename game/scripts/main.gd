@@ -396,6 +396,8 @@ func _build_ui() -> void:
 	ui.sym_audio = _label(sym, "")
 	_label(sym, "Power LED")
 	ui.sym_led = _label(sym, "")
+	_label(sym, "Keyboard")
+	ui.sym_kbd = _label(sym, "")
 
 	# 3. Selected part
 	var part := _section(v, "PART")
@@ -508,7 +510,7 @@ const TOOL_GROUPS := [
 	["PROBES", [["Logic probe", "logic", "probe"], ["Oscilloscope", "", ""]]],
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
-	["CARTRIDGES", [["cart", "", ""], ["Test harness", "", ""]]],
+	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
 	["VIEW", [["screen_panel", "", ""]]],
 ]
 
@@ -536,6 +538,17 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	for g in TOOL_GROUPS:
 		var box := _section(v, g[0])
 		for t in g[1]:
+			if t[0] == "harness":
+				ui.harness = Button.new()
+				ui.harness.toggle_mode = true
+				ui.harness.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ui.harness.tooltip_text = ("Our loopback plugs for the keyboard connector and the user port.\n"
+					+ "With the diag cart the port tests run (rows KEYBOARD / USER PORT).\n"
+					+ "Plug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0))
+				ui.harness.toggled.connect(_on_harness)
+				box.add_child(ui.harness)
+				ui.tool_buttons["Test harness"] = ui.harness
+				continue
 			if t[0] == "magnifier":
 				ui.magnifier = Button.new()
 				ui.magnifier.toggle_mode = true
@@ -1101,6 +1114,13 @@ func _on_power(on: bool) -> void:
 	_refresh()
 
 
+func _on_harness(on: bool) -> void:
+	var err: String = bench.set_harness(on)
+	ui.log.text = err if err != "" else ("Test harness plugged in." if on else "Test harness removed.")
+	_show_carts()
+	_refresh()
+
+
 func _cart_button(box: Node, kind: String, label: String, tip: String) -> Button:
 	var b := Button.new()
 	b.toggle_mode = true
@@ -1133,6 +1153,10 @@ func _show_carts() -> void:
 		var b: Button = pair[0]
 		b.set_pressed_no_signal(inside == pair[1])
 		b.text = "%s: %s" % [b.get_meta("label"), "IN" if inside == pair[1] else "out"]
+	if ui.has("harness"):
+		var h: bool = bench.has_harness()
+		ui.harness.set_pressed_no_signal(h)
+		ui.harness.text = "Test harness: %s" % ("IN" if h else "out")
 
 
 func _on_reflow() -> void:
@@ -1210,6 +1234,9 @@ func _refresh() -> void:
 	if audio == "silent":
 		ui.sym_audio.text = "SILENT (no sound at all)"
 	_symptom_color(ui.sym_audio, audio == "ok", audio == "silent")
+	var kbd: String = bench.keyboard()
+	ui.sym_kbd.text = {"ok": "ok", "dead_keys": "SOME KEYS DEAD", "off": "—"}.get(kbd, kbd)
+	_symptom_color(ui.sym_kbd, kbd == "ok", kbd == "dead_keys")
 	_refresh_effort()
 	var led_mat := _mat(Color(0.25, 0.02, 0.02))
 	if bench.power_led():

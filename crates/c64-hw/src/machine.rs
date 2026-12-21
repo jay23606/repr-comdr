@@ -104,6 +104,13 @@ pub struct Wiring {
     /// CPU pins stuck: address bits and data bits forced on every access.
     pub cpu_addr_stuck: (u16, u16),
     pub cpu_data_stuck: (u8, u8),
+    /// Port pins of CIA 1 and CIA 2 stuck (mask, value): PA in the low
+    /// byte, PB in the high byte.
+    pub cia_port_stuck: [(u16, u16); 2],
+    /// Our test harness is plugged in: loopback plugs on the keyboard
+    /// connector (CIA 1 PA0-7 <-> PB0-7) and the user port (CIA 2 PB0-3
+    /// <-> PB4-7). Our own design, see rom/diag.s.
+    pub harness: bool,
 }
 
 impl Wiring {
@@ -121,6 +128,8 @@ impl Wiring {
             char_rom: ChipLink::good(0xFF),
             cpu_addr_stuck: (0, 0),
             cpu_data_stuck: (0, 0),
+            cia_port_stuck: [(0, 0); 2],
+            harness: false,
         }
     }
 }
@@ -318,11 +327,19 @@ struct Cia {
 }
 
 impl Cia {
-    fn read(&self, reg: u8, cycles: u64) -> u8 {
+    /// What the CIA drives on its ports: outputs at their register value,
+    /// inputs released (high through the pull-ups). PA low byte, PB high.
+    fn driven(&self) -> u16 {
+        let a = self.regs[0] | !self.regs[2];
+        let b = self.regs[1] | !self.regs[3];
+        u16::from(a) | (u16::from(b) << 8)
+    }
+
+    /// `ports` = the levels on the port pins (PA low byte, PB high byte).
+    fn read(&self, reg: u8, cycles: u64, ports: u16) -> u8 {
         match reg {
-            // Ports: outputs read back, inputs float high (nothing pressed).
-            0x00 => self.regs[0] | !self.regs[2],
-            0x01 => self.regs[1] | !self.regs[3],
+            0x00 => ports as u8,
+            0x01 => (ports >> 8) as u8,
             0x04 => self.ta.now(cycles) as u8,
             0x05 => (self.ta.now(cycles) >> 8) as u8,
             0x06 => self.tb.now(cycles) as u8,
@@ -400,6 +417,28 @@ pub struct C64Bus {
 }
 
 impl C64Bus {
+    /// Levels on the port pins of CIA `n` (0 or 1): what it drives, pulled
+    /// low by whatever the harness loops back (wired AND, like a keyboard
+    /// matrix), then stuck pins.
+    fn cia_ports(&self, n: usize) -> u16 {
+        let cia = if n == 0 { &self.cia1 } else { &self.cia2 };
+        let own = cia.driven();
+        let mut lines = own;
+        if self.wiring.harness {
+            lines &= if n == 0 {
+                // Keyboard connector loopback: PA x <-> PB x.
+                own.rotate_left(8)
+            } else {
+                // User port loopback: PB0-3 <-> PB4-7.
+                let b = own >> 8;
+                let swapped = ((b & 0x0F) << 4) | ((b >> 4) & 0x0F);
+                0x00FF | (swapped << 8)
+            };
+        }
+        let (mask, val) = self.wiring.cia_port_stuck[n];
+        (lines & !mask) | (val & mask)
+    }
+
     fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
         // DRAM powers up with a stripe pattern, like real 4164/41464s.
         let ram = (0..0x10000)
@@ -585,14 +624,16 @@ impl C64Bus {
                 if !w.cia1 {
                     return (0, 0);
                 }
-                (self.cia1.read((addr & 0x0F) as u8, self.now), 0xFF)
+                let ports = self.cia_ports(0);
+                (self.cia1.read((addr & 0x0F) as u8, self.now, ports), 0xFF)
             }
             0xDD00..=0xDDFF => {
                 self.select(Some(Sig::Cia2));
                 if !w.cia2 {
                     return (0, 0);
                 }
-                (self.cia2.read((addr & 0x0F) as u8, self.now), 0xFF)
+                let ports = self.cia_ports(1);
+                (self.cia2.read((addr & 0x0F) as u8, self.now, ports), 0xFF)
             }
             _ => {
                 self.select(Some(Sig::Io));
@@ -1068,6 +1109,32 @@ mod tests {
     }
 
     #[test]
+    fn harness_loopback_test() {
+        let run = |w: Wiring| {
+            let mut m = diag(w);
+            m.run_frames(150);
+            (row(&m, 19), row(&m, 20))
+        };
+        let (kb, up) = run(Wiring::healthy());
+        assert!(
+            kb.ends_with("NO HARNESS") && up.ends_with("NO HARNESS"),
+            "{kb:?} {up:?}"
+        );
+        let (kb, up) = run(Wiring {
+            harness: true,
+            ..Wiring::healthy()
+        });
+        assert!(kb.ends_with(" OK") && up.ends_with(" OK"), "{kb:?} {up:?}");
+        let (kb, up) = run(Wiring {
+            harness: true,
+            cia_port_stuck: [(1 << 11, 0), (1 << 9, 1 << 9)], // CIA1 PB3 low, CIA2 PB1 high
+            ..Wiring::healthy()
+        });
+        assert!(kb.contains("BAD ....3..."), "{kb:?}");
+        assert!(up.contains("BAD"), "{up:?}");
+    }
+
+    #[test]
     fn diagnostic_rom_assembles_with_vectors_and_font() {
         let c = Cartridge::diagnostic();
         assert_eq!(c.romh.len(), 0x2000);
@@ -1184,9 +1251,9 @@ mod tests {
         c.write(0x04, 0x10, 0);
         c.write(0x05, 0x00, 0);
         c.write(0x0E, 0x11, 100);
-        assert_eq!(c.read(0x04, 100), 0x10);
-        assert_eq!(c.read(0x04, 105), 0x0B);
-        assert_eq!(c.read(0x04, 116), 0x00);
-        assert_eq!(c.read(0x04, 117), 0x10, "reloads after underflow");
+        assert_eq!(c.read(0x04, 100, 0xFFFF), 0x10);
+        assert_eq!(c.read(0x04, 105, 0xFFFF), 0x0B);
+        assert_eq!(c.read(0x04, 116, 0xFFFF), 0x00);
+        assert_eq!(c.read(0x04, 117, 0xFFFF), 0x10, "reloads after underflow");
     }
 }

@@ -52,6 +52,7 @@ pub mod builtin {
         include_str!("../data/cases/009_nephew_repair.toml"),
         include_str!("../data/cases/010_flood_damage.toml"),
         include_str!("../data/cases/011_cold_joint.toml"),
+        include_str!("../data/cases/012_dead_keys.toml"),
     ];
 
     pub fn board(id: &str) -> Option<Board> {

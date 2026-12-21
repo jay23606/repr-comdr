@@ -1,0 +1,21 @@
+id = "012_dead_keys"
+board = "250469"
+title = "Half the numbers are gone"
+customer = "It starts fine, but the keys 2, 4, 6, 8, 0, minus, HOME and F7 do nothing. My joystick in port 1 acts strange too."
+difficulty = 3
+# CIA 1 port B bit 3 (pin 13) reads high whatever happens: the keyboard
+# matrix column PB3 (F7 4 6 8 0 - HOME 2) never sees a key.
+faults = [ { kind = "stuck_pin", component = "U1", pin = 13, level = "high" } ]
+background = """
+The C64 scans its keyboard with CIA 1: port A selects a row of the matrix,
+port B reads which keys of it are down. An input stuck high on PB3 kills a
+whole matrix column: F7, 4, 6, 8, 0, minus, HOME and 2. Joystick port 1
+shares port B, so its bit 3 (fire is bit 4; bit 3 = right) misbehaves too.
+A dead keyboard column is a classic CIA 1 failure; with the test harness
+(keyboard loopback) the diagnostic cartridge shows KEYBOARD PORT BAD bit 3.
+This specific pin is made up for the game.
+"""
+sources = [
+  "https://www.c64-wiki.com/wiki/Keyboard (keyboard matrix: CIA 1 port A rows, port B columns)",
+  "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6526.zip (6526 pin 13 = PB3)",
+]

@@ -382,10 +382,27 @@ func _initialize() -> void:
 	check(scene.ui.reading.text.contains("nothing unusual"), "good part looks fine")
 	scene.ui.magnifier.button_pressed = false
 
+	# Test harness (#33): dead keys show; the diag cart pins down the port bit.
+	scene._load_case("012_dead_keys")
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	scene._refresh()
+	check(scene.ui.sym_kbd.text == "SOME KEYS DEAD", "keyboard symptom: " + scene.ui.sym_kbd.text)
+	scene.ui.power.button_pressed = false
+	scene.ui.harness.button_pressed = true
+	scene.ui.cart.button_pressed = true
+	check(scene.bench.has_harness() and scene.ui.harness.text.ends_with("IN"), "harness plugged in")
+	scene.ui.power.button_pressed = true
+	scene.bench.wait(5)
+	var rows: PackedStringArray = scene.bench.screen_text()
+	check(rows.size() > 19 and rows[19].contains("BAD") and rows[19].contains("3"),
+		"diag cart: keyboard port bad bit 3: %s" % [rows[19] if rows.size() > 19 else rows])
+	scene.ui.power.button_pressed = false
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
-	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier"]:
+	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
-	for t in ["Oscilloscope", "Test harness"]:
+	for t in ["Oscilloscope"]:
 		check(scene.ui.tool_buttons.has(t) and scene.ui.tool_buttons[t].disabled, "tool listed, not yet: " + t)
 	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
 		"diagnostic cartridge sits in the tools panel")

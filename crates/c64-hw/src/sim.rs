@@ -72,6 +72,9 @@ pub struct Symptoms {
     pub power_led: bool,
     pub screen: Screen,
     pub audio: Audio,
+    /// Every key works (CIA 1 alive, no stuck keyboard port pin). Only
+    /// meaningful when the machine reaches READY.
+    pub keyboard: bool,
 }
 
 impl Symptoms {
@@ -79,6 +82,7 @@ impl Symptoms {
         power_led: true,
         screen: Screen::Ready,
         audio: Audio::Ok,
+        keyboard: true,
     };
 }
 
@@ -181,6 +185,8 @@ pub struct Simulation {
     /// Log of things that happened (damage on power-up etc.), for the UI.
     events: Vec<String>,
     cartridge: Option<Cartridge>,
+    /// Our test harness (loopback plugs) on the keyboard and user ports.
+    harness: bool,
     /// The running CPU and bus, while powered and clocked.
     machine: Option<Machine>,
     /// Parts taken out of the board (in the technician's hand).
@@ -218,6 +224,7 @@ impl Simulation {
             powered: false,
             events: Vec::new(),
             cartridge: None,
+            harness: false,
             machine: None,
             removed: BTreeSet::new(),
             socketed,
@@ -276,6 +283,23 @@ impl Simulation {
         self.events.push(format!("{} plugged in", cart.name));
         self.cartridge = Some(cart);
         Ok(())
+    }
+
+    /// Plug our test harness (loopback plugs) in or out (machine off).
+    pub fn set_harness(&mut self, on: bool) -> Result<(), String> {
+        if self.powered {
+            return Err("switch the machine off before plugging the harness".into());
+        }
+        self.harness = on;
+        self.events.push(format!(
+            "test harness {}",
+            if on { "plugged in" } else { "removed" }
+        ));
+        Ok(())
+    }
+
+    pub fn has_harness(&self) -> bool {
+        self.harness
     }
 
     pub fn remove_cartridge(&mut self) -> Result<(), String> {
@@ -412,6 +436,14 @@ impl Simulation {
             let (dm, dv) = self.stuck_bits(cpu, |n| data_bit(n).filter(|b| *b < 8));
             w.cpu_data_stuck = (dm as u8, dv as u8);
         }
+        for c in self.board.components_of(ComponentKind::Cia) {
+            for (n, prefix) in ["CIA1_P", "CIA2_P"].iter().enumerate() {
+                let (m, v) = self.stuck_bits(c, |net| cia_port_bit(net, prefix));
+                let (om, ov) = w.cia_port_stuck[n];
+                w.cia_port_stuck[n] = ((om as u32 | m) as u16, (ov as u32 | v) as u16);
+            }
+        }
+        w.harness = self.harness;
         w
     }
 
@@ -1079,7 +1111,18 @@ impl Simulation {
             power_led: self.power_led(),
             screen: self.screen(),
             audio: self.audio(),
+            keyboard: self.keyboard_ok(),
         }
+    }
+
+    /// All keys work: the machine is up, CIA 1 works and none of its port
+    /// pins (keyboard matrix) is stuck or off its pad.
+    pub fn keyboard_ok(&self) -> bool {
+        if !self.powered || self.screen() != Screen::Ready {
+            return false;
+        }
+        let w = self.wiring();
+        w.cia1 && w.cia_port_stuck[0].0 == 0
     }
 
     /// Logic state of a named signal net.
@@ -1515,6 +1558,19 @@ const CONTACT_OHMS: f32 = 0.05;
 const SIGNAL_DIODE_VF: f32 = 0.62;
 /// Substrate / input protection diode of a chip pin at 1 mA.
 const CHIP_PIN_VF: f32 = 0.55;
+
+/// Bit of a CIA port net in `Wiring::cia_port_stuck`: "CIA1_PA3" with
+/// prefix "CIA1_P" -> 3, "CIA1_PB3" -> 11.
+fn cia_port_bit(net: &str, prefix: &str) -> Option<u8> {
+    let rest = net.strip_prefix(prefix)?;
+    let (port, bit) = rest.split_at_checked(1)?;
+    let bit: u8 = bit.parse().ok().filter(|b| *b < 8)?;
+    match port {
+        "A" => Some(bit),
+        "B" => Some(bit + 8),
+        _ => None,
+    }
+}
 
 /// Temperatures are stepped every quarter second of machine time.
 const HEAT_STEP_CYCLES: u64 = 246_312;
