@@ -23,6 +23,13 @@ impl Simulation {
                 Fault::OpenTrace { pin, .. } => out.push(format!(
                     "pin {pin}: hairline crack across the copper trace next to the pad"
                 )),
+                // Ceramics (below 1 uF here) crack instead of bulging.
+                Fault::Open { .. } if is_ceramic(c) => {
+                    out.push("hairline crack through the ceramic body".into())
+                }
+                Fault::Short { .. } | Fault::Leaky { .. } if is_ceramic(c) => {
+                    out.push("small crack and a dark burn spot on the ceramic body".into())
+                }
                 Fault::Short { .. } | Fault::Leaky { .. } if c.kind == ComponentKind::Capacitor => {
                     out.push("top vent bulging, brown crusty residue at the base".into())
                 }
@@ -46,6 +53,10 @@ impl Simulation {
         }
         out
     }
+}
+
+fn is_ceramic(c: &ComponentDef) -> bool {
+    c.kind == ComponentKind::Capacitor && c.param("uf", 0.0) < 1.0
 }
 
 #[cfg(test)]
@@ -79,5 +90,9 @@ mod tests {
         assert!(s.inspect("F1")[0].contains("fuse"));
         assert!(s.inspect("U5").is_empty(), "a dead chip looks fine");
         assert!(s.inspect("U7").is_empty());
+        let s = sim(vec![Fault::Open {
+            component: "C71".into(),
+        }]);
+        assert!(s.inspect("C71")[0].contains("ceramic"));
     }
 }

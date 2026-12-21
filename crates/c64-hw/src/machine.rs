@@ -126,6 +126,8 @@ pub struct Wiring {
     /// connector (CIA 1 PA0-7 <-> PB0-7) and the user port (CIA 2 PB0-3
     /// <-> PB4-7). Our own design, see rom/diag.s.
     pub harness: bool,
+    /// The SID's filter capacitors (CAP1A/B, CAP2A/B) as the chip sees them.
+    pub sid_filter: [crate::sid::FilterCap; 2],
 }
 
 impl Wiring {
@@ -145,6 +147,7 @@ impl Wiring {
             cpu_data_stuck: (0, 0),
             cia_port_stuck: [(0, 0); 2],
             harness: false,
+            sid_filter: [crate::sid::FilterCap::NOMINAL; 2],
         }
     }
 }
@@ -868,13 +871,15 @@ const AUDIO_BUFFER: usize = AUDIO_RATE as usize / 2;
 
 impl Machine {
     pub fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
+        let mut synth = Sid::new();
+        synth.set_filter_caps(wiring.sid_filter);
         let mut cpu = CPU::new(C64Bus::new(wiring, cart), Nmos6502);
         cpu.reset();
         Machine {
             cpu,
             history: std::collections::VecDeque::new(),
             frame_start: 0,
-            synth: Sid::new(),
+            synth,
             synth_cycle: 0,
             next_sample: 0.0,
             audio: std::collections::VecDeque::new(),
@@ -1162,6 +1167,62 @@ mod tests {
         assert_eq!(lit.len(), 1, "{lit:?}");
         let a = m.take_audio();
         assert!(a.iter().filter(|x| x.abs() > 0.05).count() > 1000);
+    }
+
+    #[test]
+    fn sid_test_cart_filter_sweep_needs_the_filter_caps() {
+        use crate::sid::FilterCap;
+        // The sweep: the low pass opens from ~30 Hz to ~1.5 kHz and closes
+        // again, so the brightness (RMS of the sample-to-sample change over
+        // the RMS level) in 50 ms windows rises and falls. Returns the RMS
+        // level and the max/min brightness ratio.
+        let sweep = |caps: [FilterCap; 2]| {
+            let mut m = Machine::new(
+                Wiring {
+                    sid_filter: caps,
+                    ..Wiring::healthy()
+                },
+                Some(Cartridge::sid_test()),
+            );
+            let lit = |m: &Machine| m.color_ram(16 * 40 + 1) & 0x0F == 1;
+            let mut frames = 0;
+            while !lit(&m) {
+                m.run_frames(1);
+                frames += 1;
+                assert!(frames < 900, "filter step never started");
+            }
+            m.take_audio();
+            let mut a = Vec::new();
+            for _ in 0..4 {
+                // The step lasts ~85 frames; the buffer holds 0.5 s.
+                m.run_frames(20);
+                a.extend(m.take_audio());
+            }
+            let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+            let bright: Vec<f32> = a
+                .chunks(AUDIO_RATE as usize / 20)
+                .map(|w| {
+                    let d: Vec<f32> = w.windows(2).map(|p| p[1] - p[0]).collect();
+                    rms(&d) / rms(w).max(1e-6)
+                })
+                .collect();
+            let max = bright.iter().copied().fold(0.0, f32::max);
+            let min = bright.iter().copied().fold(f32::MAX, f32::min);
+            (rms(&a), max / min.max(1e-6))
+        };
+        let (good_rms, good) = sweep([FilterCap::NOMINAL; 2]);
+        let (open_rms, open) = sweep([FilterCap::STRAY; 2]);
+        let (short_rms, _) = sweep([FilterCap::NOMINAL, FilterCap::Shorted]);
+        assert!(good_rms > 0.02, "good sweep audible: {good_rms}");
+        assert!(open_rms > 0.02, "open caps still buzz: {open_rms}");
+        assert!(
+            good > 3.0 && open < 1.5,
+            "sweep moves the sound: {good} vs {open}"
+        );
+        assert!(
+            short_rms < good_rms * 0.3,
+            "shorted C71: {short_rms} vs {good_rms}"
+        );
     }
 
     #[test]
