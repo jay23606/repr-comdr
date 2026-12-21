@@ -38,3 +38,7 @@ dos1541*
 *.crt
 *.prg
 *.sid
+
+# --- Photos without a licence to publish (see docs/textures.md) ---
+game/textures/local/
+assets/photos/local/
