@@ -92,6 +92,31 @@ func board_mesh(origin: Vector3, mm: float, y_top: float, color: Color) -> MeshI
 	return mi
 
 
+## The outline as a flat face at height y (for overlays such as dirt), UV
+## 0..1 over the board's rectangle.
+func face_mesh(origin: Vector3, mm: float, y: float) -> ArrayMesh:
+	var poly := PackedVector2Array()
+	for p in outline[0]:
+		poly.append(Vector2(p[0], p[1]))
+	var idx := Geometry2D.triangulate_polygon(poly)
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var normals := PackedVector3Array()
+	for i in idx:
+		var v := poly[i]
+		verts.append(origin + Vector3(v.x * mm, y, v.y * mm))
+		uvs.append(v / size_mm)
+		normals.append(Vector3.UP)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 ## All pads of the board on both faces plus their holes, as a few multimeshes
 ## under one node. Pads stay when a part is pulled: the holes show then.
 func pads_node(origin: Vector3, mm: float, y_top: float) -> Node3D:
@@ -244,7 +269,7 @@ func leads_node(ref: String, center: Vector3, origin: Vector3, mm: float, body_h
 		var at := Vector3(origin.x + p.x * mm - center.x, 0, origin.z + p.y * mm - center.z)
 		if dip:
 			# Shoulder from the plastic edge to the hole, then down into it.
-			var out := Vector3(at.x, 0, at.z) - Vector3(bx - center.x, 0, bz - center.z)
+			var out := at - Vector3(origin.x + bx - center.x, 0, origin.z + bz - center.z)
 			var along_x: bool = half.x < half.y
 			var edge := half.x if along_x else half.y
 			var dist := absf(out.x if along_x else out.z)

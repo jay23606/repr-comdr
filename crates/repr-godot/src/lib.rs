@@ -620,6 +620,19 @@ impl RepairBench {
         d
     }
 
+    /// Damage visible without a tool (#81): designator -> "scorch" (soot
+    /// after a part got very hot) or "residue" (leaked electrolyte). Free.
+    #[func]
+    fn glance(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        if let Some(s) = &self.sim {
+            for (part, g) in s.glance() {
+                d.set(part.as_str(), g.name());
+            }
+        }
+        d
+    }
+
     /// Run the machine for one PAL frame (1/50 s of 6510 time).
     #[func]
     fn run_frame(&mut self) {

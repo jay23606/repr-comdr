@@ -62,6 +62,10 @@ var offboard_root: Node3D  # PSU and power LED: they stay when the board turns o
 var board_flipped := false
 var board_lift := 0.0  # tallest part: how far the turned board rests above the mat
 var hovered_pin := -1
+const BoardWear = preload("res://scripts/board_wear.gd")
+var case_id := ""  # the loaded case: seeds the board's dirt
+var stains := {}  # designator -> stain node (soot, electrolyte) on the board
+var _glance_t := 0.0
 var photo_nodes := {}  # designator -> photo quad on top of the board part
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
@@ -183,11 +187,13 @@ func _build_tv() -> void:
 
 func _build_board() -> void:
 	for c in board_root.get_children() + offboard_root.get_children():
+		c.get_parent().remove_child(c)  # names (Copper, Dirt) free at once
 		c.queue_free()
 	component_nodes.clear()
 	photo_nodes.clear()
 	footprint_nodes.clear()
 	component_data.clear()
+	stains.clear()
 	hovered = ""
 
 	var size_mm: Vector2 = bench.board_size_mm()
@@ -203,6 +209,11 @@ func _build_board() -> void:
 		var cu: Node3D = board_model.copper_node(Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016)
 		if cu != null:
 			board_root.add_child(cu)
+		var o0 := Vector3(origin.x, 0, origin.z)
+		board_root.add_child(BoardWear.dirt_node(
+			board_model.face_mesh(o0, MM, BOARD_TOP + 0.0016 + BoardWear.LIFT),
+			board_model.face_mesh(o0, MM, BOARD_TOP - BoardWear.LIFT),
+			case_id, size_mm.x / size_mm.y))
 	else:
 		_box(board_root, Vector3(size_mm.x * MM, 0.0016, size_mm.y * MM),
 			Vector3(0, BOARD_TOP + 0.0008, 0), Color(0.1, 0.35, 0.18))
@@ -331,6 +342,27 @@ func _build_board() -> void:
 		board_model.pick_bodies(board_root, Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016,
 			component_data)
 	_place_board()
+	_update_stains()
+
+
+## Paint what the bench says is visible at a glance: soot stays on the board
+## once a part has cooked; electrolyte goes with the leaking capacitor.
+func _update_stains() -> void:
+	if not board_model.loaded():
+		return
+	var now: Dictionary = bench.glance()
+	for d in stains.keys():
+		if stains[d].get_meta("kind") == "residue" and not now.has(d):
+			stains[d].queue_free()
+			stains.erase(d)
+	for d in now:
+		if stains.has(d) or not component_nodes.has(d):
+			continue
+		var place: Node3D = component_nodes[d].get_parent()
+		var st := BoardWear.stain_node(now[d], place.position, component_data[d].size_mm * MM,
+			(case_id + d).hash())
+		board_root.add_child(st)
+		stains[d] = st
 
 
 ## Board side up (component side) or turned over to the solder side; it then
@@ -1024,6 +1056,7 @@ func _load_case(id: String, hidden := false) -> void:
 	if not bench.load_case(id):
 		push_error("unknown case " + id)
 		return
+	case_id = id
 	job_hidden = hidden
 	var info: Dictionary = bench.case_info()
 	if hidden:
@@ -1159,6 +1192,7 @@ func _on_install(new_part: bool) -> void:
 
 func _after_part_change(d: String) -> void:
 	_show_place(d)
+	_update_stains()
 	_update_part_buttons()
 	_refresh()
 
@@ -1517,6 +1551,10 @@ func _process(delta: float) -> void:
 		if _scope_t >= 0.2 and ui.scope_panel.visible:
 			_scope_t = 0.0
 			_capture_scope()
+		_glance_t += n * EMU_FRAME
+		if _glance_t >= 1.0:
+			_glance_t = 0.0
+			_update_stains()
 		if thermal_on and _thermal_t >= 0.25:
 			_thermal_t = 0.0
 			_paint_thermal()

@@ -598,5 +598,17 @@ func _initialize() -> void:
 	check(can_in_hand, "C66 in hand is a can")
 	scene._show_in_hand("")
 
+	# Dirt and visible damage (#81 phase 3).
+	scene._load_case("007_shorted_sid_supply_cap")
+	await process_frame
+	check(scene.board_root.get_node_or_null("Dirt") != null, "board has its layer of dust and grime")
+	check(scene.BoardWear.level_for("007_shorted_sid_supply_cap") == scene.BoardWear.level_for(
+		"007_shorted_sid_supply_cap"), "same job, same dirt")
+	check(scene.stains.has("C66") and scene.stains["C66"].get_meta("kind") == "residue",
+		"shorted C66 shows dried electrolyte")
+	check(not scene.stains.has("U9"), "nothing on a healthy part")
+	scene._load_case("001_dead_pla")
+	check(scene.stains.is_empty(), "a new job starts without the old stains")
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
