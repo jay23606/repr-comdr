@@ -1863,6 +1863,8 @@ func _part_menu(pos: Vector2, d: String) -> void:
 			var hint := "Solder a socket in first: next time the chip comes out for %d." % costs.get("socket_swap", 1)
 			items.append(RadialMenu.item("Put back in a socket", with_socket, hint, _on_install.bind(false, true), live))
 			items.append(RadialMenu.item("Good one in a socket", with_socket, hint, _on_install.bind(true, true), live))
+		if component_data[d].get("takes_socket", false):
+			items.append(_try_item(d, ""))
 		if not psu:
 			items.append(RadialMenu.item("Take in hand", -1, "Look at it from all sides.", _show_in_hand.bind(d)))
 	else:
@@ -1876,11 +1878,34 @@ func _part_menu(pos: Vector2, d: String) -> void:
 				"Take it out to look at it, or to try the board without it.", _on_remove, live))
 			items.append(RadialMenu.item("Replace", bench.replace_cost(d),
 				"Take it out and fit a known good part in one go.", _on_replace, live))
+		if component_data[d].get("takes_socket", false):
+			items.append(_try_item(d, live))
 		items.append(RadialMenu.item("Touch", look, "How warm is it?", _measure.bind("touch")))
 		items.append(RadialMenu.item("Smell", look, "Burnt? Leaking?", _measure.bind("nose")))
 		items.append(RadialMenu.item("Magnifier", look, "Look for visible damage.", _magnify.bind(d)))
 	items.append(RadialMenu.item("Zoom in", -1, "Look straight down at it.", focus_on.bind(d)))
 	_show_menu(pos, d, items)
+
+
+func _try_item(d: String, why: String) -> Dictionary:
+	return RadialMenu.item("Try in another C64", bench.try_chip_cost(d),
+		"Does a working C64 still work with this chip? It comes back afterwards.", _on_try_chip.bind(d), why)
+
+
+## #87: the chip visits a working C64; say how that one behaved.
+func _on_try_chip(d: String) -> void:
+	var r: Dictionary = bench.try_chip(d)
+	if r.has("error"):
+		ui.log.text = r.error
+		return
+	var tv: String = {"ready": "READY on the TV", "black": "black screen", "garbage": "garbage on the screen",
+		"no_signal": "no picture at all"}.get(r.screen, r.screen)
+	var sound: String = {"ok": "sound fine", "silent": "no sound", "filter": "thin sound, no filter",
+		"garbled": "wrong notes"}.get(r.audio, r.audio)
+	var keys: String = {"ok": ", keyboard fine", "dead_keys": ", some keys dead"}.get(r.keyboard, "")
+	ui.log.text = "The other C64 with this %s: %s, %s%s.\n%s" % [d, tv, sound, keys,
+		"The chip is good, look elsewhere." if r.good else "The chip is bad."]
+	_after_part_change(d)
 
 
 ## Actions on one pin; it is the selected one by now.

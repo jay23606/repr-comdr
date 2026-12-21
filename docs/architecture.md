@@ -321,6 +321,11 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   Jinde celá deska: vypínač, otočení, termokamera, cartridge. Akce, které
   zrovna nejdou, jsou šedé a řeknou proč; výsledek se ukáže na místě menu.
   Levý panel tyhle akce už nemá, nástroje vpravo zůstaly.
+- Čip v jiném C64 (#87, `Simulation::try_in_good_machine`): akce „Try in
+  another C64“ v menu čipu ho zkusí ve zdravém stroji a vypíše obraz, zvuk a
+  klávesnici. S čipem jdou jen jeho vlastní závady, ne studený spoj nebo
+  přerušená cesta. Stojí 2 body, u zapájeného čipu navíc vypájení a osazení.
+  Díl znovu zapájený do desky má čerstvé spoje, takže studený spoj zmizí.
 - Čištění (#97, `game/scripts/cleaning.gd`): stlačený vzduch odfoukne prach,
   isopropyl ve spreji smočí místo na 30 s, kartáček a vatové tyčinky pak na
   mokrém místě berou mastnotu, saze a zaschlý elektrolyt. Kartáček nechá tenký

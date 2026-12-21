@@ -630,6 +630,21 @@ func _initialize() -> void:
 	scene.ui.petr.pressed.emit()
 	check(scene.ui.petr_says.text.contains("it is fixed"), "he sees that it is fixed")
 
+	# A chip on a visit in another C64 (#87).
+	scene._load_case("009_nephew_repair")
+	scene._select("U5")
+	scene._part_menu(Vector2(500, 400), "U5")
+	check(scene.ui.menu.items.any(func(it: Dictionary) -> bool: return it.label == "Try in another C64"),
+		"the menu offers another C64 for a chip")
+	scene.ui.menu.close()
+	var try_cost: int = scene.bench.try_chip_cost("U5")
+	scene._on_try_chip("U5")
+	check(scene.ui.log.text.contains("garbage") and scene.ui.log.text.contains("chip is bad"), scene.ui.log.text)
+	check(spent.call() == try_cost and not scene.bench.is_removed("U5"), "%d points, and it is back in the board" % try_cost)
+	scene._select("U9")
+	scene._on_try_chip("U9")
+	check(scene.ui.log.text.contains("chip is good"), "the SID is fine, only its supply is missing: " + scene.ui.log.text)
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness", "Oscilloscope"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
