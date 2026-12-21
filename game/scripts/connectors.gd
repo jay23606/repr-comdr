@@ -1,6 +1,6 @@
 extends RefCounted
-## 3D bodies of the board's connectors, the RF modulator and the power switch
-## (issue #89). Drawn from code: footprints come from the board data, heights
+## 3D bodies of the board's connectors, the RF modulator, the power switch
+## (issue #89) and the glass fuse (#91). Drawn from code: footprints come from the board data, heights
 ## and shapes are estimates after photos of the 250469. Everything is in the
 ## frame of the part's place node: origin = centre of its rectangle on the top
 ## face of the board, x right, z towards the player, so the ports face -z
@@ -23,13 +23,14 @@ const DIN := {
 
 
 static func handles(d: String) -> bool:
-	return d.begins_with("CN") or d == "M1" or d == "SW1"
+	return d.begins_with("CN") or d == "M1" or d == "SW1" or d == "F1"
 
 
 ## The model of part d with footprint size sz (mm); pads = pad positions (mm)
 ## relative to the centre of the part. Returns {body, height, pick}: the body
 ## (a BoxMesh instance, details as children), the total height and the box a
-## click hits (AABB), both in metres.
+## click hits (AABB), both in metres. The fuse adds {clips, loose_rest}: its
+## holders, which stay on the board, and how high its axis lies on a table.
 static func build(d: String, sz: Vector2, pads: Array, mm: float) -> Dictionary:
 	match d:
 		"CN1", "CN10":
@@ -48,6 +49,8 @@ static func build(d: String, sz: Vector2, pads: Array, mm: float) -> Dictionary:
 			return _modulator(sz, mm)
 		"SW1":
 			return _switch(sz, mm)
+		"F1":
+			return _fuse(sz, mm)
 	return _result(_block(Vector3(sz.x, 8, sz.y), Vector3(0, 4, 0), BLACK, mm), 8, sz, mm)
 
 
@@ -196,6 +199,57 @@ static func _switch(sz: Vector2, mm: float) -> Dictionary:
 	return _result(body, h + 1.0, sz, mm)
 
 
+## Glass fuse 6.3 x 32 mm along z, in two clips.
+static func _fuse(sz: Vector2, mm: float) -> Dictionary:
+	var axis := 5.2  # height of its axis over the board
+	var turn := Basis(Quaternion(Vector3.UP, Vector3.BACK))
+	var st := SurfaceTool.new()
+	st.append_from(_disc(3.0 * mm, 31.0 * mm), 0, Transform3D(turn, Vector3.ZERO))
+	var body := MeshInstance3D.new()
+	body.mesh = st.commit()
+	body.position = Vector3(0, axis, 0) * mm
+	var glass := _material(Color(0.8, 0.92, 0.95, 0.28), false)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.cull_mode = BaseMaterial3D.CULL_BACK
+	glass.roughness = 0.08
+	body.material_override = glass
+	for s in [-1.0, 1.0]:
+		_part(body, _disc(3.2, 6.0), Vector3(0, axis, s * 13.0), STEEL, mm, true, Vector3.BACK)
+		# What is left of a blown wire: a stub at each end.
+		_part(body, _disc(0.16, 4.5), Vector3(0, axis - 0.2, s * 8.0), PIN, mm, true, Vector3(0, 0.25 * s, 1.0).normalized())
+		body.get_child(-1).add_to_group("blown")
+	_part(body, _disc(0.16, 20.0), Vector3(0, axis, 0), PIN, mm, true, Vector3.BACK)
+	body.get_child(-1).add_to_group("whole")
+	# Metal vapour on the inside of the glass.
+	var soot: CylinderMesh = _disc(2.8, 9.0)
+	soot.cap_top = false
+	soot.cap_bottom = false
+	_part(body, soot, Vector3(0, axis, 0), Color(0.05, 0.04, 0.03, 0.45), mm, false, Vector3.BACK)
+	body.get_child(-1).material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	body.get_child(-1).add_to_group("blown")
+	show_blown(body, false)
+
+	var clips := MeshInstance3D.new()
+	for s in [-1.0, 1.0]:
+		_part(clips, _box(Vector3(6.6, 0.5, 6.0)), Vector3(0, 1.4, s * 13.0), STEEL, mm, true)
+		_part(clips, _box(Vector3(1.0, 1.4, 5.0)), Vector3(0, 0.7, s * 13.0), STEEL, mm, true)
+		for x in [-1.0, 1.0]:
+			_part(clips, _box(Vector3(0.4, 6.0, 5.0)), Vector3(x * 3.4, 4.4, s * 13.0), STEEL, mm, true)
+	var r := _result(body, 8.5, sz, mm)
+	r.clips = clips
+	r.loose_rest = 3.2 * mm
+	return r
+
+
+## Show the wire of a fuse body whole or blown.
+static func show_blown(body: Node, blown: bool) -> void:
+	for c in body.get_children():
+		if c.is_in_group("blown"):
+			c.visible = blown
+		elif c.is_in_group("whole"):
+			c.visible = not blown
+
+
 # ------------------------------------------------------------ helpers ----
 # Sizes and positions in mm; mm scales them to the scene.
 
@@ -205,7 +259,7 @@ static func _box(size: Vector3) -> Mesh:
 	return m
 
 
-static func _disc(radius: float, height: float) -> Mesh:
+static func _disc(radius: float, height: float) -> CylinderMesh:
 	var m := CylinderMesh.new()
 	m.top_radius = radius
 	m.bottom_radius = radius
