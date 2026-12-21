@@ -41,7 +41,9 @@ wiki = "C64-Wiki, Mainboard (250469: SID supply by a transistor circuit, CR2 bri
 hcg = "homecomputerguy.de, C64C with a too quiet sound chip (250469: quiet, noisy SID fixed by replacing Q3 2SC1815; 9 V at SID pin 28): https://homecomputerguy.de/en/2021/12/17/c64c-against-nuclear-power-with-a-to-quiet-sound-chip/"
 sch = "Commodore 64 BN/E schematic = ASSY 250469 Rev B (corrected scan, 2 sheets), zimmers.net: https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif and 250469-rev.B-left-corrected2.gif"
 ds6510 = "MOS 6510 microprocessor data sheet, pin configuration (40-pin DIP; the 8500 is pin compatible)"
-ds6526 = "MOS 6526 CIA data sheet (Commodore, 11/81), pin configuration: 2-9 PA0-PA7, 10-17 PB0-PB7: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6526.zip"
+ds6526 = "MOS 6526 CIA data sheet (Commodore, 11/81), pin configuration: 2-9 PA0-PA7, 10-17 PB0-PB7, 33-26 DB0-DB7: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6526.zip"
+ds6581 = "MOS 6581 SID data sheet (Commodore), pin configuration (the 8580 is pin compatible): 15-22 D0-D7: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip"
+ds6567 = "Commodore 6567 VIC-II preliminary specification sheet, pin configuration (6569/8565 pin compatible): 7-1 DB0-DB6, 39 DB7, 38-35 DB8-DB11: https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6567.zip"
 ds41464 = "Samsung KM41464A 64K x 4 DRAM data sheet, pin configuration (18-pin DIP): 1 /OE, 2 DQ1, 3 DQ2, 4 /W, 5 /RAS, 9 VCC, 15 DQ3, 16 /CAS, 17 DQ4, 18 VSS"
 rtw = "RetroTechWiki, Commodore 64C Capacitor Replacement Guide (250469 electrolytics: C43 220 uF/16 V, C63 1000 uF/16 V axial, C66 470 uF/35 V; notes the schematic says 330 uF): https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide"
 ds252535 = "Commodore 252535 memory controller (C65/C64C Super PLA) rev B data sheet, pin table (64 VDD; 16, 33, 48 VSS): https://bio.nic.funet.fi/pub/cbm/documents/chipdata/C65_memory_controller_revB-252535.pdf"
@@ -445,9 +447,17 @@ size_mm = [16.3, 52.6]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
+  { number = 1, name = "D6", net = "D6", src = "ds6567" },
+  { number = 2, name = "D5", net = "D5", src = "ds6567" },
+  { number = 3, name = "D4", net = "D4", src = "ds6567" },
+  { number = 4, name = "D3", net = "D3", src = "ds6567" },
+  { number = 5, name = "D2", net = "D2", src = "ds6567" },
+  { number = 6, name = "D1", net = "D1", src = "ds6567" },
+  { number = 7, name = "D0", net = "D0", src = "ds6567" },
   { number = 20, name = "GND", net = "GND" },
   { number = 21, name = "COLOR CLK", net = "COLORCLK", src = "gs" },
   { number = 22, name = "DOT CLK", net = "DOTCLK", src = "gs" },
+  { number = 39, name = "D7", net = "D7", src = "ds6567" },
   { number = 40, name = "VCC", net = "+5V" },
 ]
 
@@ -476,6 +486,14 @@ pins = [
   { number = 3, name = "CAP2A", net = "SID_CAP2A", src = "sch" },
   { number = 4, name = "CAP2B", net = "SID_CAP2B", src = "sch" },
   { number = 14, name = "GND", net = "GND" },
+  { number = 15, name = "D0", net = "D0", src = "ds6581" },
+  { number = 16, name = "D1", net = "D1", src = "ds6581" },
+  { number = 17, name = "D2", net = "D2", src = "ds6581" },
+  { number = 18, name = "D3", net = "D3", src = "ds6581" },
+  { number = 19, name = "D4", net = "D4", src = "ds6581" },
+  { number = 20, name = "D5", net = "D5", src = "ds6581" },
+  { number = 21, name = "D6", net = "D6", src = "ds6581" },
+  { number = 22, name = "D7", net = "D7", src = "ds6581" },
   { number = 25, name = "VCC", net = "+5V" },
   { number = 27, name = "AUDIO OUT", net = "AUDIO", src = "sch" },
   { number = 28, name = "VDD", net = "+9V", src = "sch" },
@@ -511,6 +529,14 @@ pins = [
   { number = 19, name = "TOD", net = "TOD", src = "sch" },
   { number = 20, name = "VCC", net = "+5V" },
   { number = 23, name = "/CS", net = "CIA1_CS", src = "gs" },
+  { number = 33, name = "D0", net = "D0", src = "ds6526" },
+  { number = 32, name = "D1", net = "D1", src = "ds6526" },
+  { number = 31, name = "D2", net = "D2", src = "ds6526" },
+  { number = 30, name = "D3", net = "D3", src = "ds6526" },
+  { number = 29, name = "D4", net = "D4", src = "ds6526" },
+  { number = 28, name = "D5", net = "D5", src = "ds6526" },
+  { number = 27, name = "D6", net = "D6", src = "ds6526" },
+  { number = 26, name = "D7", net = "D7", src = "ds6526" },
 ]
 
 [[components]]
@@ -543,6 +569,14 @@ pins = [
   { number = 19, name = "TOD", net = "TOD", src = "sch" },
   { number = 20, name = "VCC", net = "+5V" },
   { number = 23, name = "/CS", net = "CIA2_CS", src = "sch" },
+  { number = 33, name = "D0", net = "D0", src = "ds6526" },
+  { number = 32, name = "D1", net = "D1", src = "ds6526" },
+  { number = 31, name = "D2", net = "D2", src = "ds6526" },
+  { number = 30, name = "D3", net = "D3", src = "ds6526" },
+  { number = 29, name = "D4", net = "D4", src = "ds6526" },
+  { number = 28, name = "D5", net = "D5", src = "ds6526" },
+  { number = 27, name = "D6", net = "D6", src = "ds6526" },
+  { number = 26, name = "D7", net = "D7", src = "ds6526" },
 ]
 
 # 2x 41464 (64K x 4) DRAM: U10 holds D0-D3, U11 holds D4-D7 (moc). Data pins

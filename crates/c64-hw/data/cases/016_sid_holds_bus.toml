@@ -1,0 +1,24 @@
+id = "016_sid_holds_bus"
+board = "250469"
+title = "Black screen after a loud bang"
+customer = "I was playing music on it really loud through my stereo, there was a crack from the speakers and since then the screen stays black. The power light is on. My Dead Test cartridge shows nothing either."
+difficulty = 4
+# SID data pin D3 (pin 18) shorted low inside the chip: the output stage
+# holds the shared data bus line D3 at 0 for every chip, all the time.
+faults = [ { kind = "stuck_pin", component = "U9", pin = 18, level = "low" } ]
+background = """
+Every chip on the C64 data bus (CPU, RAM, ROMs, VIC-II, SID, CIAs) shares
+the same eight lines D0-D7. A chip only drives them while it is selected,
+but a damaged output stage can short a line to ground for good. Then the
+line is wrong for every chip: the CPU fetches broken instructions, the
+machine never gets far enough to switch the picture on, and even a
+diagnostic cartridge stays black. A logic probe shows one data line
+sitting LOW while its neighbours pulse. The ohmmeter cannot tell which of
+the many chips on that line is guilty; repairers remove suspects one by one
+until the line comes back to life. The SID is one of the most fragile
+chips in the C64. This specific pin is made up for the game.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip (6581 pin configuration: 15-22 = D0-D7; 8580 pin compatible)",
+  "board 250469 data: U9 = 8580 SID on the CPU data bus (rr, moc, bb sources there)",
+]

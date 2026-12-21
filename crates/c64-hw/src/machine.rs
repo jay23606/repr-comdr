@@ -119,6 +119,10 @@ pub struct Wiring {
     /// CPU pins stuck: address bits and data bits forced on every access.
     pub cpu_addr_stuck: (u16, u16),
     pub cpu_data_stuck: (u8, u8),
+    /// Data bus lines held by a shorted output on another chip hanging on
+    /// the bus (VIC-II, SID, CIA): forced on every CPU access and every
+    /// VIC-II fetch until that chip is out of the circuit.
+    pub bus_data_stuck: (u8, u8),
     /// Port pins of CIA 1 and CIA 2 stuck (mask, value): PA in the low
     /// byte, PB in the high byte.
     pub cia_port_stuck: [(u16, u16); 2],
@@ -145,6 +149,7 @@ impl Wiring {
             char_rom: ChipLink::good(0xFF),
             cpu_addr_stuck: (0, 0),
             cpu_data_stuck: (0, 0),
+            bus_data_stuck: (0, 0),
             cia_port_stuck: [(0, 0); 2],
             harness: false,
             sid_filter: [crate::sid::FilterCap::NOMINAL; 2],
@@ -759,6 +764,11 @@ impl C64Bus {
 
     /// What the VIC-II reads at a 14-bit address in its current bank.
     fn vic_fetch(&self, va: u16) -> u8 {
+        let (m, v) = self.wiring.bus_data_stuck;
+        (self.vic_fetch_raw(va) & !m) | (v & m)
+    }
+
+    fn vic_fetch_raw(&self, va: u16) -> u8 {
         let va = va & 0x3FFF;
         let pins = self.cia2.regs[0] | !self.cia2.regs[2];
         let bank = if self.wiring.cia2 {
@@ -826,8 +836,15 @@ impl Bus for C64Bus {
         };
         let val = (val & driven) | (self.open_bus & !driven);
         let (dm, dv) = self.wiring.cpu_data_stuck;
+        let (bm, bv) = self.wiring.bus_data_stuck;
+        // A line held by another chip: the board net shows it always, the
+        // CPU only when the value really comes over the bus (its port
+        // registers at $00/$01 are inside the chip).
+        let on_bus = (val & !bm) | (bv & bm);
+        let val = if addr <= 1 { val } else { on_bus };
         let val = (val & !dm) | (dv & dm);
-        self.record(addr, val, driven | dm, false);
+        let seen = (on_bus & !dm) | (dv & dm);
+        self.record(addr, seen, driven | dm | bm, false);
         self.open_bus = val;
         val
     }
@@ -843,6 +860,8 @@ impl Bus for C64Bus {
             _ => {}
         }
         // Like the real 6510, the port addresses also reach the bus (RAM).
+        let (bm, bv) = self.wiring.bus_data_stuck;
+        let value = (value & !bm) | (bv & bm);
         self.bus_write(addr, value);
         self.record(addr, value, 0xFF, true);
         self.open_bus = value;
@@ -992,10 +1011,19 @@ impl Machine {
         if bus.wiring.vic {
             // The VIC-II fetches from memory every cycle: the data bus and
             // the DRAM strobes toggle even when the CPU is lost.
-            for i in 16..24 {
-                if bus.wiring.pla {
-                    a.drive(i, true);
-                    a.drive(i, false);
+            // A line held by a shorted pin stays at that level.
+            let (bm, bv) = bus.wiring.bus_data_stuck;
+            let (cm, cv) = bus.wiring.cpu_data_stuck;
+            let (held, level) = (bm | cm, (bv & bm) | (cv & cm));
+            for b in 0..8u8 {
+                if !bus.wiring.pla {
+                    break;
+                }
+                if held & (1 << b) != 0 {
+                    a.drive(16 + b, level & (1 << b) != 0);
+                } else {
+                    a.drive(16 + b, true);
+                    a.drive(16 + b, false);
                 }
             }
             if bus.wiring.pla {
