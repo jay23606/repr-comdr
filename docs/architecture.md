@@ -188,6 +188,12 @@ stavu (zapnuto) nebo k okolí (vypnuto) s časovou konstantou podle pouzdra
 odhady). Dotyk prstem bere teplotu „teď“. Tlačítko „Wait 30 s“ (1 bod) nechá
 uběhnout půl minuty. Čas na stole běží i bez běžícího CPU.
 
+Čich (#29, `sim/smell.rs`): zkratovaný čip (zákazník ho pouštěl) nebo díl,
+který byl na stole přes 150 °C, páchne spáleninou; zkratovaný či svodový
+elektrolyt rybinou (elektrolyt); díl nad 90 °C horkým plastem, nad 55 °C
+teplým prachem. Čichá se u vybraného dílu; pach souseda do 25 mm je cítit
+slabě („from a neighbour“).
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,

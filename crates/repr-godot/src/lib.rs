@@ -470,6 +470,20 @@ impl RepairBench {
         self.charge(format!("Wait {seconds:.0} s"), minutes);
     }
 
+    /// Sniff close to a part (#29): {smell, strong}. smell is "nothing",
+    /// "warm_dust", "hot_plastic", "electrolyte" or "burnt"; strong = it
+    /// comes from this part, not drifting over from a neighbour.
+    #[func]
+    fn sniff(&mut self, designator: GString) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(s) = self.sim.as_ref() else { return d };
+        let (smell, strong) = s.sniff(&designator.to_string());
+        d.set("smell", smell.name());
+        d.set("strong", strong);
+        self.charge(format!("Sniff {designator}"), effort::COST_MEASURE);
+        d
+    }
+
     /// Switching the thermal camera on costs like one reading.
     #[func]
     fn use_thermal_camera(&mut self) {

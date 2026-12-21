@@ -22,7 +22,9 @@ use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 use crate::network::{self, Element, Junction, Network};
 
 mod load;
+mod smell;
 pub use load::{AMBIENT_C, PartLoad};
+pub use smell::{SMELL_REACH_MM, Smell};
 
 /// What a logic probe shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +170,8 @@ impl CapState {
 pub struct Simulation {
     /// Part body temperatures now, °C (missing = ambient); see `heat_step`.
     temps: HashMap<String, f32>,
+    /// Hottest each part has been, °C: a cooked part keeps smelling.
+    peak_temps: HashMap<String, f32>,
     /// Cycles run since the last temperature step.
     heat_cycles: u64,
     board: Board,
@@ -206,6 +210,7 @@ impl Simulation {
             .collect();
         Simulation {
             temps: HashMap::new(),
+            peak_temps: HashMap::new(),
             heat_cycles: 0,
             board,
             faults,
