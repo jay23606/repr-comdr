@@ -26,6 +26,11 @@ pub enum Fault {
         pin: u8,
         level: PinLevel,
     },
+    /// Cracked or cold solder joint: one leg of a part has lost contact
+    /// with its pad. The part itself is fine; resoldering the joint (or
+    /// replacing the part) fixes it. The leg floats: the chip sees an open
+    /// input, an output reaches nothing.
+    ColdJoint { component: String, pin: u8 },
     /// Electrolytic capacitor that has dried out: only `remaining` (0..1) of
     /// its rated capacitance is left. Filters ripple worse, times shorter.
     Dried { component: String, remaining: f32 },
@@ -49,6 +54,7 @@ impl Fault {
             | Fault::Short { component }
             | Fault::Overvoltage { component, .. }
             | Fault::StuckPin { component, .. }
+            | Fault::ColdJoint { component, .. }
             | Fault::Dried { component, .. }
             | Fault::Leaky { component, .. } => component,
         }

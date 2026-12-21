@@ -421,6 +421,12 @@ func _build_ui() -> void:
 	ui.pin_select = OptionButton.new()
 	ui.pin_select.fit_to_longest_item = false
 	meas.add_child(ui.pin_select)
+	ui.reflow = Button.new()
+	ui.reflow.text = "Resolder this pin  ·%d" % costs.get("reflow", 2)
+	ui.reflow.tooltip_text = ("Fresh solder on the selected pin's joint: fixes a cold or cracked\n"
+		+ "joint, does nothing for a bad chip. Machine must be off.")
+	ui.reflow.pressed.connect(_on_reflow)
+	meas.add_child(ui.reflow)
 	# Black probe: on GND unless clipped to a pin, for Ω and diode readings
 	# between two points (red = the selected pin).
 	var black_row := HBoxContainer.new()
@@ -1061,6 +1067,16 @@ func _show_carts() -> void:
 		var b: Button = pair[0]
 		b.set_pressed_no_signal(inside == pair[1])
 		b.text = "%s: %s" % [b.get_meta("label"), "IN" if inside == pair[1] else "out"]
+
+
+func _on_reflow() -> void:
+	if selected == "" or ui.pin_select.item_count == 0:
+		ui.log.text = "Select a part and a pin first."
+		return
+	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
+	var err: String = bench.reflow(selected, pin)
+	ui.log.text = err if err != "" else "%s pin %d resoldered." % [selected, pin]
+	_refresh()
 
 
 func _on_replace() -> void:

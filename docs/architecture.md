@@ -161,9 +161,16 @@ Těžší úrovně (#21): případ může mít víc závad najednou (`faults` je
 úroveň 5 Wizard musí mít aspoň dvě, hlídá test) a pole `unreadable` se
 seznamem dílů s nečitelným popiskem. Takový díl ukazuje jen označení na desce
 (U5), bez typu čipu a bez odkazů na datasheet; hráč ho určí podle schématu a
-pozice. Případy 009 (F1 + U5, Expert) a 010 (C66 + U11, Wizard). Zbývá z #21:
-závady na konkrétních signálech (přerušená cesta, studený spoj), které nejde
-opravit výměnou dílu.
+pozice. Případy 009 (F1 + U5, Expert) a 010 (C66 + U11, Wizard).
+
+Závady na signálu: `cold_joint {component, pin}` = prasklý / studený spoj
+jedné nožičky. Nožička je vlastní uzel mimo síť (`U11~17`): ohmmetr z ní na
+jiný pin téže sítě ukáže OL, logická sonda „floating“, diodový test vidí jen
+vlastní přechod čipu. Pro funkci se datový bit čte jako 1, výstup logiky
+plave, spoj na napájecím pinu = čip bez napájení. Oprava: „Resolder this pin“
+(`Simulation::reflow`, 2 body) nebo výměna dílu. Případ 011. Zjednodušení:
+měřicí hrot na nožičce, ne na plošce; přerušená cesta mezi dvěma díly zatím
+není.
 
 ## Panel nástrojů
 
