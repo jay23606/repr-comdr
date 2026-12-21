@@ -243,6 +243,14 @@ impl RepairBench {
     }
 
     /// Plug our test harness (loopback plugs) in or out, machine off.
+    /// Press (`down`) or release a key of the C64 keyboard matrix.
+    #[func]
+    fn key(&mut self, column: i64, row: i64, down: bool) {
+        if let Some(s) = self.sim.as_mut() {
+            s.set_key(column.clamp(0, 7) as usize, row.clamp(0, 7) as usize, down);
+        }
+    }
+
     /// "" or the reason.
     #[func]
     fn set_harness(&mut self, on: bool) -> GString {

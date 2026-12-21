@@ -1,0 +1,22 @@
+id = "014_dram_address"
+board = "250469"
+title = "Everything is written twice"
+customer = "It says READY, but the top of the screen is full of junk and parts of the start message appear again further down. It also reports fewer bytes free than my friend's C64."
+difficulty = 4
+# U10 address input A7 (pin 10) stuck low inside the chip: cells whose row
+# or column address has bit 7 set alias onto those without, for D0-D3 only.
+faults = [ { kind = "stuck_pin", component = "U10", pin = 10, level = "low" } ]
+background = """
+The C64's 64 KB of RAM sits in two 41464 chips (64K x 4 bits each). The
+address reaches them multiplexed: first the row (RAS), then the column (CAS),
+8 bits each on pins A0-A7. A dead address input makes the chip read and write
+the wrong cell whenever that bit is set: memory aliases, the RAM test stops
+early (fewer BYTES FREE) and text written to one place shows up in another.
+Only the low nibble (U10, D0-D3) is affected, so the junk is half-right.
+Bad DRAM is the most common C64 fault; an address-line fault is the rarer
+kind. This specific pin is made up for the game.
+"""
+sources = [
+  "41464 datasheet pinout (A0-A7 = pins 14, 13, 12, 11, 8, 7, 6, 10)",
+  "board 250469 data: U10 = 41464 holding D0-D3 (rr, moc, rrr sources there)",
+]

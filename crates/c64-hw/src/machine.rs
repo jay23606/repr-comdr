@@ -36,6 +36,8 @@ pub const FRAME_W: usize = 384;
 pub const FRAME_H: usize = 272;
 const BORDER_X: usize = 32;
 const BORDER_Y: usize = 36;
+/// First frame line of the KERNAL typing area (text row 6, below READY.).
+pub const TYPING_TOP: usize = BORDER_Y + 6 * 8;
 
 /// The 16 VIC-II colours as sRGB. Values from Philip "Pepto" Timmermann's
 /// measurements of a PAL VIC-II (www.pepto.de/projects/colorvic/); numbers
@@ -69,6 +71,10 @@ pub struct ChipLink {
     /// Bits whose output is stuck, and the level they are stuck at.
     pub stuck_mask: u8,
     pub stuck_val: u8,
+    /// DRAM only: multiplexed address pins (A0-A7) stuck, and their level.
+    /// A stuck pin forces that bit of both the row and the column address.
+    pub addr_mask: u8,
+    pub addr_val: u8,
 }
 
 impl ChipLink {
@@ -78,7 +84,16 @@ impl ChipLink {
             mask,
             stuck_mask: 0,
             stuck_val: 0,
+            addr_mask: 0,
+            addr_val: 0,
         }
+    }
+
+    /// The cell this chip really accesses for CPU/VIC address `addr`.
+    fn cell(&self, addr: u16) -> usize {
+        let m = u16::from(self.addr_mask) * 0x101;
+        let v = u16::from(self.addr_val) * 0x101;
+        ((addr & !m) | (v & m)) as usize
     }
 
     fn apply_stuck(&self, v: u8) -> u8 {
@@ -401,6 +416,8 @@ pub struct C64Bus {
     cart: Option<Cartridge>,
     ram: Vec<u8>,
     color: [u8; 1024],
+    /// Pressed keys: bit r of `keys[c]` = key at keyboard column c, row r.
+    keys: [u8; 8],
     vic: [u8; 64],
     sid: [u8; 32],
     /// SID writes (cycle, register, value) not yet rendered to sound.
@@ -435,6 +452,20 @@ impl C64Bus {
                 0x00FF | (swapped << 8)
             };
         }
+        if n == 0 {
+            // A pressed key connects column line PA c to row line PB r:
+            // a column driven low pulls the row low (and vice versa).
+            for (c, &rows) in self.keys.iter().enumerate() {
+                for r in 0..8 {
+                    if rows & (1 << r) != 0 {
+                        let (pa, pb) = (1u16 << c, 1u16 << (8 + r));
+                        if lines & pa == 0 || lines & pb == 0 {
+                            lines &= !(pa | pb);
+                        }
+                    }
+                }
+            }
+        }
         let (mask, val) = self.wiring.cia_port_stuck[n];
         (lines & !mask) | (val & mask)
     }
@@ -450,6 +481,7 @@ impl C64Bus {
             cart,
             ram,
             color: [0; 1024],
+            keys: [0; 8],
             vic: [0; 64],
             sid: [0; 32],
             sid_log: Vec::new(),
@@ -488,22 +520,20 @@ impl C64Bus {
             if !chip.alive {
                 continue;
             }
-            v |= chip.apply_stuck(self.ram[addr as usize]) & chip.mask;
+            v |= chip.apply_stuck(self.ram[chip.cell(addr)]) & chip.mask;
             driven |= chip.mask;
         }
         (v, driven)
     }
 
     fn dram_write(&mut self, addr: u16, val: u8) {
-        let old = self.ram[addr as usize];
-        let mut new = old;
         for chip in &self.wiring.dram {
             if chip.alive {
                 let stored = chip.apply_stuck(val);
-                new = (new & !chip.mask) | (stored & chip.mask);
+                let cell = &mut self.ram[chip.cell(addr)];
+                *cell = (*cell & !chip.mask) | (stored & chip.mask);
             }
         }
-        self.ram[addr as usize] = new;
     }
 
     fn select(&mut self, active: Option<Sig>) {
@@ -740,7 +770,7 @@ impl C64Bus {
         let mut v = 0u8;
         for chip in &self.wiring.dram {
             let bits = if chip.alive {
-                chip.apply_stuck(self.ram[full as usize])
+                chip.apply_stuck(self.ram[chip.cell(full)])
             } else {
                 noise(u32::from(full))
             };
@@ -967,6 +997,17 @@ impl Machine {
     /// RAM content as stored in the chips (debugging and tests).
     pub fn ram(&self, addr: u16) -> u8 {
         self.cpu.memory.ram[addr as usize]
+    }
+
+    /// Press (`down`) or release the key at keyboard matrix `column`, `row`.
+    pub fn set_key(&mut self, column: usize, row: usize, down: bool) {
+        let bit = 1u8 << (row & 7);
+        let k = &mut self.cpu.memory.keys[column & 7];
+        if down {
+            *k |= bit;
+        } else {
+            *k &= !bit;
+        }
     }
 
     /// Colour RAM nibble at `index` (0-1023), as stored.

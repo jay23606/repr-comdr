@@ -198,6 +198,9 @@ pub struct Simulation {
     /// The same board without faults, running in lockstep: what the screen
     /// should look like right now.
     reference: Option<Machine>,
+    /// Keys were typed since power-on: the reference (which gets no keys)
+    /// is then compared only above the typing area.
+    typed: bool,
 }
 
 /// How a part goes back into the board.
@@ -231,6 +234,7 @@ impl Simulation {
             removed: BTreeSet::new(),
             socketed,
             reference: None,
+            typed: false,
         }
     }
 
@@ -253,6 +257,7 @@ impl Simulation {
     pub fn set_power(&mut self, on: bool) {
         if on && !self.powered {
             self.powered = true;
+            self.typed = false;
             self.apply_power_on_damage();
             if self.cpu_running() {
                 self.machine = Some(Machine::new(self.wiring(), self.cartridge.clone()));
@@ -285,6 +290,15 @@ impl Simulation {
         self.events.push(format!("{} plugged in", cart.name));
         self.cartridge = Some(cart);
         Ok(())
+    }
+
+    /// Press or release a key on the keyboard (matrix `column`, `row`).
+    /// Only the real machine sees it; does nothing while it is off.
+    pub fn set_key(&mut self, column: usize, row: usize, down: bool) {
+        if let Some(m) = &mut self.machine {
+            m.set_key(column, row, down);
+            self.typed = true;
+        }
     }
 
     /// Plug our test harness (loopback plugs) in or out (machine off).
@@ -371,6 +385,7 @@ impl Simulation {
                     mask: 0xFF,
                     stuck_mask: sm as u8,
                     stuck_val: sv as u8,
+                    ..ChipLink::good(0xFF)
                 }
             })
         };
@@ -401,11 +416,18 @@ impl Simulation {
                     .filter_map(bits)
                     .fold(0u8, |m, b| m | (1 << b));
                 let (sm, sv) = self.stuck_bits(c, |n| data_bit(n).filter(|b| *b < 8));
+                let (am, av) = self.stuck_bits(c, |n| {
+                    n.strip_prefix("MA")
+                        .and_then(|b| b.parse::<u8>().ok())
+                        .filter(|b| *b < 8)
+                });
                 ChipLink {
                     alive: alive(c),
                     mask,
                     stuck_mask: sm as u8,
                     stuck_val: sv as u8,
+                    addr_mask: am as u8,
+                    addr_val: av as u8,
                 }
             })
             .filter(|l| l.mask != 0)
@@ -424,6 +446,7 @@ impl Simulation {
                 mask: 0x0F,
                 stuck_mask: sm as u8,
                 stuck_val: sv as u8,
+                ..ChipLink::good(0x0F)
             };
         }
         if let Some(r) = rom(ComponentKind::RomKernal) {
@@ -1054,10 +1077,16 @@ impl Simulation {
             if f.rgba.chunks_exact(4).all(|p| p == first) {
                 return Screen::Black;
             }
-            return match &self.reference {
-                Some(r) if r.frame() == f => Screen::Ready,
-                _ => Screen::Garbage,
+            let same = match &self.reference {
+                // Typing area starts at text row 6 (below READY.).
+                Some(r) if self.typed => {
+                    let n = crate::machine::TYPING_TOP * crate::machine::FRAME_W * 4;
+                    r.frame().rgba[..n] == f.rgba[..n]
+                }
+                Some(r) => r.frame() == f,
+                None => false,
             };
+            return if same { Screen::Ready } else { Screen::Garbage };
         }
         if !self.vic_running() {
             Screen::NoSignal
@@ -2242,6 +2271,65 @@ mod tests {
         assert_eq!(s.probe_logic("U4", 22).unwrap(), LogicLevel::Floating);
         assert_eq!(s.probe_logic("U6", 7).unwrap(), LogicLevel::Pulsing);
         assert!((0..25).all(|r| !diag_row(&s, r).contains("DIAGNOSTIC")));
+    }
+
+    fn tap(s: &mut Simulation, column: usize, row: usize) {
+        s.set_key(column, row, true);
+        s.run(5 * 19_656);
+        s.set_key(column, row, false);
+        s.run(5 * 19_656);
+    }
+
+    #[test]
+    fn typing_echoes_on_the_tv() {
+        let mut s = sim(vec![]);
+        tap(&mut s, 3, 5); // H
+        tap(&mut s, 4, 1); // I
+        tap(&mut s, 1, 3); // 4
+        assert!(
+            kernal_text(&s)[6].starts_with("HI4"),
+            "{:?}",
+            kernal_text(&s)
+        );
+        // The typed line differs from the reference; the judgment stays.
+        assert_eq!(s.screen(), Screen::Ready);
+        tap(&mut s, 0, 0); // DEL
+        assert!(
+            kernal_text(&s)[6].trim_end() == "HI",
+            "{:?}",
+            kernal_text(&s)[6]
+        );
+    }
+
+    #[test]
+    fn stuck_cia_row_kills_keys() {
+        let mut s = sim(vec![Fault::StuckPin {
+            component: "U1".into(),
+            pin: 13, // PB3: the keyboard row of 4, 6, 8, 0, -
+            level: PinLevel::High,
+        }]);
+        tap(&mut s, 1, 3); // 4: dead
+        tap(&mut s, 3, 5); // H: works
+        assert!(kernal_text(&s)[6].starts_with("H"), "{:?}", kernal_text(&s));
+    }
+
+    #[test]
+    fn stuck_dram_address_pin_aliases_ram() {
+        let s = sim(vec![Fault::StuckPin {
+            component: "U10".into(),
+            pin: 10, // A7
+            level: PinLevel::Low,
+        }]);
+        let w = s.wiring();
+        assert_eq!((w.dram[0].addr_mask, w.dram[0].addr_val), (0x80, 0x00));
+        // Cells with A7 set alias onto those without: the RAM test stops
+        // early and the screen shows doubled text.
+        assert!(
+            kernal_text(&s)
+                .iter()
+                .any(|l| l.contains("30721 BYTES FREE"))
+        );
+        assert_eq!(s.screen(), Screen::Garbage);
     }
 
     fn kernal_text(s: &Simulation) -> Vec<String> {

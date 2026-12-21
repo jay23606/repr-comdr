@@ -522,7 +522,7 @@ const TOOL_GROUPS := [
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
-	["VIEW", [["screen_panel", "", ""]]],
+	["VIEW", [["screen_panel", "", ""], ["type", "", ""]]],
 ]
 
 
@@ -588,6 +588,15 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				ui.screen_toggle.tooltip_text = "A floating panel with the TV picture, straight on. Drag it by its title."
 				ui.screen_toggle.toggled.connect(_show_screen_panel)
 				box.add_child(ui.screen_toggle)
+				continue
+			if t[0] == "type":
+				ui.type_toggle = Button.new()
+				ui.type_toggle.toggle_mode = true
+				ui.type_toggle.text = "Type on the C64 (F3)"
+				ui.type_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ui.type_toggle.tooltip_text = ("Your keyboard becomes the C64 keyboard (letters, digits,\n"
+					+ "space, RETURN, DEL). Camera keys are off meanwhile. F3 again to stop.")
+				box.add_child(ui.type_toggle)
 				continue
 			if t[0] == "thermal":
 				ui.thermal = Button.new()
@@ -1366,6 +1375,45 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- input ----
 
+## C64 keyboard matrix: C64_KEYS[column][row] is the PC key there ("_" none).
+const C64_KEYS := ["\b\r______", "3WA4ZSE_", "5RD6CFTX", "7YG8BHUV",
+	"9IJ0MKON", "_PL-.__,", "__;__=_/", "1__2 _Q_"]
+
+
+## The C64 matrix position [column, row] of a PC key, or [] if none.
+func c64_key(keycode: int) -> Array:
+	var ch := ""
+	match keycode:
+		KEY_BACKSPACE: ch = "\b"
+		KEY_ENTER, KEY_KP_ENTER: ch = "\r"
+		_:
+			if keycode >= 32 and keycode < 128:
+				ch = char(keycode)
+	if ch == "" or ch == "_":
+		return []
+	for c in 8:
+		var r: int = C64_KEYS[c].find(ch)
+		if r >= 0:
+			return [c, r]
+	return []
+
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or event.echo:
+		return
+	if event.pressed and event.keycode == KEY_F3 and ui.has("type_toggle"):
+		ui.type_toggle.button_pressed = not ui.type_toggle.button_pressed
+		get_viewport().set_input_as_handled()
+		return
+	if not ui.has("type_toggle") or not ui.type_toggle.button_pressed:
+		return
+	var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	var k := c64_key(code)
+	if k.size() == 2:
+		bench.key(k[0], k[1], event.pressed)
+	get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	# The left panel lets wheel events through when it has nothing to scroll;
 	# nothing over it may move the camera or pick parts behind it.
@@ -1430,6 +1478,8 @@ func _pan(d: Vector2) -> void:
 ## WASD panning, held keys; ignored while a text field has focus.
 func _physics_process(delta: float) -> void:
 	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	if ui.has("type_toggle") and ui.type_toggle.button_pressed:
 		return
 	var d := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_A): d.x -= 1

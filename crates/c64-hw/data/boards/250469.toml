@@ -543,6 +543,8 @@ pins = [
 
 # 2x 41464 (64K x 4) DRAM: U10 holds D0-D3, U11 holds D4-D7 (moc). Data pins
 # from the Rev B schematic: DQ1-DQ4 = pins 2, 3, 15, 17 (ds41464).
+# Multiplexed address pins A0-A7 (nets MA0-MA7, shared by both chips): from
+# the 41464 datasheet pinout only (one source, still to cross-check).
 [[components]]
 designator = "U10"
 part = "41464 DRAM 64Kx4 (D0-D3)"
@@ -557,7 +559,15 @@ pins = [
   { number = 2,  name = "DQ1",  net = "D0",  src = "sch" },
   { number = 3,  name = "DQ2",  net = "D1",  src = "sch" },
   { number = 5,  name = "/RAS", net = "RAS", src = "gs" },
+  { number = 6,  name = "A6",   net = "MA6", src = "ds41464" },
+  { number = 7,  name = "A5",   net = "MA5", src = "ds41464" },
+  { number = 8,  name = "A4",   net = "MA4", src = "ds41464" },
   { number = 9,  name = "VCC",  net = "+5V", src = "sch" },
+  { number = 10, name = "A7",   net = "MA7", src = "ds41464" },
+  { number = 11, name = "A3",   net = "MA3", src = "ds41464" },
+  { number = 12, name = "A2",   net = "MA2", src = "ds41464" },
+  { number = 13, name = "A1",   net = "MA1", src = "ds41464" },
+  { number = 14, name = "A0",   net = "MA0", src = "ds41464" },
   { number = 15, name = "DQ3",  net = "D2",  src = "sch" },
   { number = 16, name = "/CAS", net = "CASRAM_D", src = "sch" },
   { number = 17, name = "DQ4",  net = "D3",  src = "sch" },
@@ -577,7 +587,15 @@ pins = [
   { number = 2,  name = "DQ1",  net = "D4",  src = "sch" },
   { number = 3,  name = "DQ2",  net = "D5",  src = "sch" },
   { number = 5,  name = "/RAS", net = "RAS", src = "gs" },
+  { number = 6,  name = "A6",   net = "MA6", src = "ds41464" },
+  { number = 7,  name = "A5",   net = "MA5", src = "ds41464" },
+  { number = 8,  name = "A4",   net = "MA4", src = "ds41464" },
   { number = 9,  name = "VCC",  net = "+5V", src = "sch" },
+  { number = 10, name = "A7",   net = "MA7", src = "ds41464" },
+  { number = 11, name = "A3",   net = "MA3", src = "ds41464" },
+  { number = 12, name = "A2",   net = "MA2", src = "ds41464" },
+  { number = 13, name = "A1",   net = "MA1", src = "ds41464" },
+  { number = 14, name = "A0",   net = "MA0", src = "ds41464" },
   { number = 15, name = "DQ3",  net = "D6",  src = "sch" },
   { number = 16, name = "/CAS", net = "CASRAM_D", src = "sch" },
   { number = 17, name = "DQ4",  net = "D7",  src = "sch" },
