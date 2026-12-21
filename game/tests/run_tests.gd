@@ -648,7 +648,7 @@ func _initialize() -> void:
 	check(scene.ui.log.text.contains("chip is good"), "the SID is fine, only its supply is missing: " + scene.ui.log.text)
 
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
-	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness", "Oscilloscope"]:
+	for t in ["Touch", "Thermal camera", "Nose", "Magnifier", "Test harness"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
 	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
 		"diagnostic cartridge sits in the tools panel")
@@ -884,6 +884,91 @@ func _initialize() -> void:
 	check(scene.cam_target == cam_at and spent.call() == clean_from + 1, "no panning, 1 point per tool picked up")
 	scene.ui.tool_buttons["Isopropyl alcohol"].button_pressed = false
 	check(scene.clean_tool == "", "the tool is put down")
+	for k in ["panel", "tools_panel"]:
+		scene.ui[k].visible = true
+
+	# Instruments on the table (#79): a click opens the meter, its leads go to pins.
+	scene._load_case("004_char_rom")
+	scene.ui.power.button_pressed = false
+	for k in ["panel", "tools_panel"]:
+		scene.ui[k].visible = false
+	scene._unhandled_input(home)
+	await physics_frame
+	await physics_frame
+	for t in scene.instruments:
+		var over_it: Vector3 = scene.instruments[t].global_position + Vector3(0, 0.3, 0)
+		check(scene._hit_ray(over_it, over_it - Vector3(0, 0.4, 0)).get("instrument", "") == t,
+			"on the table: " + t)
+	var met: int = spent.call()
+	scene._click(scene.camera.unproject_position(scene.instruments.meter.global_position + Vector3(0, 0.02, 0)), false)
+	check(scene.ui.meter_panel.visible and spent.call() == met, "a click on the meter opens its view for free")
+	var face: Control = scene.ui.meter_face
+	var tap := func(at_face: Vector2) -> void:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = true
+		ev.position = at_face
+		face._gui_input(ev)
+	var dial := func(mode: String) -> void:
+		for m in face.MODES:
+			if m[0] == mode:
+				tap.call(face.DIAL + Vector2.UP.rotated(deg_to_rad(m[2])) * 60.0)
+	var tap_pin := func(d: String, pin: int) -> void:
+		var at_pin: Vector3 = scene.board_root.global_transform * scene._pin_spot(d, pin, Vector3.INF)
+		var hit: Dictionary = scene._hit_ray(at_pin + Vector3(0, 0.2, 0), at_pin - Vector3(0, 0.01, 0))
+		scene._pick_hit(hit)
+		scene._pin_clicked(hit)
+	dial.call("ohm")
+	check(scene.meter_mode == "ohm" and face.reading == "OL" and spent.call() == met, "leads in the air read OL, free")
+	tap.call(face.JACK.red)
+	check(scene.lead_held == "red" and scene._carried != null, "a click on the red lead takes it")
+	tap_pin.call("U6", 1)
+	check(scene.leads.red.part == "U6" and scene.leads.red.node != null and scene._carried == null, "the red probe is on U6")
+	check(spent.call() == met + 1 and face.reading != "", "1 point for the reading: %s %s" % [face.reading, face.unit])
+	tap_pin.call("U6", 1)
+	scene._meter_tick()
+	check(spent.call() == met + 1, "the same pin again and the live display are free")
+	tap.call(face.JACK.black)
+	tap_pin.call("U7", 1)
+	check(scene.leads.black.part == "U7" and scene.leads.red.part == "U6" and spent.call() == met + 2,
+		"the black probe on U7, 1 point: " + scene.ui.reading.text)
+	tap.call(face.JACK.black)
+	check(scene.leads.black.part == "" and scene.lead_held == "", "the black lead goes back to GND")
+	met = spent.call()
+	scene.ui.power.button_pressed = true
+	met = spent.call()
+	scene._meter_tick()
+	check(face.reading == "----" and spent.call() == met, "no ohms with the power on, and nothing charged")
+	dial.call("dc")
+	tap.call(face.JACK.red)
+	var vcc := -1
+	for p in scene.component_data["U7"].pins:
+		if p.name.contains("VCC") or p.name.contains("VDD"):
+			vcc = p.number
+	tap_pin.call("U7", vcc)
+	check(absf(face.reading.to_float() - 5.0) < 0.3, "+5 V on the display: %s %s" % [face.reading, face.unit])
+	met = spent.call()
+	scene.ui.power.button_pressed = false
+	scene._meter_tick()
+	check(face.reading == "0.00" and spent.call() == met, "the display is live: %s after power off" % face.reading)
+	scene._on_scope()
+	check(not scene.ui.scope_panel.get_rect().intersects(scene.ui.meter_panel.get_rect()), "the scope opens beside the meter")
+	scene.ui.scope_panel.visible = false
+	# The logic probe takes over the clicks; on a pin its light shows the level.
+	scene.ui.power.button_pressed = true
+	met = spent.call()
+	scene._use_instrument("logic")
+	check(scene.lead_held == "logic" and not scene.instruments.logic.visible, "the logic probe is in hand")
+	tap_pin.call("U7", vcc)
+	check(scene.leads.logic.level == "high" and spent.call() == met + 1, "it lights HIGH on +5 V, 1 point")
+	check(scene.leads.red.pin == vcc, "the meter's probe stays")
+	scene._put_tools_away()
+	check(scene.instruments.logic.visible and not scene.ui.meter_panel.visible and scene.leads.red.node == null,
+		"Escape puts the probe back and closes the meter")
+	scene.ui.power.button_pressed = false
+	scene._select("U7")
+	scene._on_remove()
+	check(scene.leads.red.part == "", "a removed part drops the meter's probe")
 	for k in ["panel", "tools_panel"]:
 		scene.ui[k].visible = true
 

@@ -197,10 +197,18 @@ i sloupce, ale jen v tom jednom čipu: paměť se zrcadlí, test RAM skončí d�
 ## Panel nástrojů
 
 Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) ukazuje všechny
-nástroje hry ve skupinách (multimetr, sondy, smysly, kamery, cartridge), i ty,
-které daný případ nepotřebuje: hráč má sám zvolit správný nástroj. Nástroje,
-které ve hře ještě nejsou (osciloskop, termokamera, lupa, nos, test harness),
-jsou šedé. Měří se na pinu vybraném v levé sekci INSTRUMENTS.
+nástroje hry ve skupinách (smysly, kamery, čištění, cartridge), i ty, které
+daný případ nepotřebuje: hráč má sám zvolit správný nástroj.
+
+Přístroje na stole (#79, `game/scripts/instruments.gd`): multimetr, osciloskop
+a logická sonda stojí na stole místo v panelu. Klik na multimetr otevře pohled
+(`meter_face.gd`) s displejem a otočným voličem; klik na zdířku vezme kabel a
+další kliky na piny tam přesouvají červenou nebo černou sondu (černá je jinak
+na GND, druhý klik na její zdířku ji tam vrátí). S černou na pinu ukazují V i
+Ω rozdíl mezi sondami. Čtení stojí 1 bod, když se pohnula sonda nebo volič;
+pak je displej živý zdarma (`RepairBench::meter`). Měření z menu pinu nastaví
+i přístroj. Logickou sondu klik vezme do ruky, na pinu svítí podle úrovně.
+Displej na stole i obrazovka osciloskopu ukazují totéž co pohledy.
 
 Termokamera (#22) obarví všechny díly podle teploty (modrá 25 °C → azurová →
 žlutá → červená 90 °C → bílá 120 °C+), štítek pod myší ukáže °C. Teploty se
@@ -227,7 +235,7 @@ panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
 
 Escape (#103) odloží všechny nástroje v ruce: čisticí nástroj, lupu,
-termokameru a osciloskop (sondy zůstanou na pinech). V režimu psaní nejdřív
+termokameru, logickou sondu, multimetr a osciloskop (sondy zůstanou na pinech). V režimu psaní nejdřív
 ukončí psaní, otevřené kruhové menu jen zavře. Cartridge a harness zůstanou
 zapojené.
 
@@ -325,7 +333,7 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   se, přičichnout, lupa; vyjmutý díl vrátit nebo osadit nový, i do patice.
   Jinde celá deska: vypínač, otočení, termokamera, cartridge. Akce, které
   zrovna nejdou, jsou šedé a řeknou proč; výsledek se ukáže na místě menu.
-  Levý panel tyhle akce už nemá, nástroje vpravo zůstaly.
+  Levý panel tyhle akce už nemá.
 - Čip v jiném C64 (#87, `Simulation::try_in_good_machine`): akce „Try in
   another C64“ v menu čipu ho zkusí ve zdravém stroji a vypíše obraz, zvuk a
   klávesnici. S čipem jdou jen jeho vlastní závady, ne studený spoj nebo
