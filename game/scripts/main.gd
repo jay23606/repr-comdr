@@ -198,8 +198,11 @@ func _build_board() -> void:
 	if model:
 		# The photo's rectangles no longer match the replica's positions.
 		board_root.add_child(board_model.board_mesh(Vector3(origin.x, 0, origin.z), MM,
-			BOARD_TOP + 0.0016, Color(0.09, 0.3, 0.16)))
+			BOARD_TOP + 0.0016, Color(0.07, 0.26, 0.13)))
 		board_root.add_child(board_model.pads_node(Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016))
+		var cu: Node3D = board_model.copper_node(Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016)
+		if cu != null:
+			board_root.add_child(cu)
 	else:
 		_box(board_root, Vector3(size_mm.x * MM, 0.0016, size_mm.y * MM),
 			Vector3(0, BOARD_TOP + 0.0008, 0), Color(0.1, 0.35, 0.18))

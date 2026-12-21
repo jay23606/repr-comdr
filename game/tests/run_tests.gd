@@ -547,6 +547,15 @@ func _initialize() -> void:
 	check(scene.bench.board_size_mm().is_equal_approx(bm.size_mm), "simulation board size = replica outline")
 	check(scene.BoardModel.pin_for(scene.component_data["Q5"], "B") == 3, "transistor pad B -> pin 3 (base)")
 	check(scene.footprint_nodes["U9"].leads.get_child_count() == 2, "U9 has legs and solder joints")
+	var cu: Node3D = scene.board_root.get_node_or_null("Copper")
+	check(cu != null and (cu.get_node("Top") as MeshInstance3D).mesh.get_surface_count() == 1
+		and (cu.get_node("Bottom") as MeshInstance3D).mesh.get_surface_count() == 1,
+		"copper of both layers from the replica")
+	var vias := 0
+	for n in cu.get_children():
+		if n is MultiMeshInstance3D:
+			vias = maxi(vias, n.multimesh.instance_count)
+	check(vias == 2 * 642, "642 vias, ring on both faces: %d" % vias)
 	var pin_body: StaticBody3D = null
 	for n in scene.board_root.get_children():
 		if n is StaticBody3D and n.get_meta("designator", "") == "U9" and n.get_meta("pad", "") == "28":
