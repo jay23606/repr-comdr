@@ -554,6 +554,39 @@ impl RepairBench {
         lines
     }
 
+    /// Oscilloscope trace on a pin: `columns` points (x = min V, y = max V)
+    /// over `window_s` seconds; empty if the pin is not modelled. Free: the
+    /// probe is charged once with `use_scope`.
+    #[func]
+    fn scope(
+        &self,
+        designator: GString,
+        pin: i64,
+        window_s: f64,
+        columns: i64,
+    ) -> PackedVector2Array {
+        let (Some(s), Ok(pin)) = (self.sim.as_ref(), u8::try_from(pin)) else {
+            return PackedVector2Array::new();
+        };
+        s.scope(
+            &designator.to_string(),
+            pin,
+            window_s,
+            columns.clamp(1, 2000) as usize,
+        )
+        .map(|tr| tr.iter().map(|(lo, hi)| Vector2::new(*lo, *hi)).collect())
+        .unwrap_or_default()
+    }
+
+    /// Hooking the scope probe onto a pin costs like one probe reading.
+    #[func]
+    fn use_scope(&mut self, designator: GString, pin: i64) {
+        self.charge(
+            format!("Scope on {designator} pin {pin}"),
+            effort::COST_PROBE,
+        );
+    }
+
     /// Switching the thermal camera on costs like one reading.
     #[func]
     fn use_thermal_camera(&mut self) {

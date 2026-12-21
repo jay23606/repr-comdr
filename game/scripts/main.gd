@@ -483,6 +483,7 @@ func _build_ui() -> void:
 	_build_tools_panel(layer)
 	_build_screen_panel(layer)
 	_build_loupe(layer)
+	_build_scope_panel(layer)
 	ui.hover_label = Label.new()
 	ui.hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hsb := StyleBoxFlat.new()
@@ -507,7 +508,7 @@ const TOOLS_W := 180
 const TOOL_GROUPS := [
 	["MULTIMETER", [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"],
 		["Diode", "diode", "measure"], ["A", "amp", "measure"]]],
-	["PROBES", [["Logic probe", "logic", "probe"], ["Oscilloscope", "", ""]]],
+	["PROBES", [["Logic probe", "logic", "probe"], ["scope", "", ""]]],
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
@@ -538,6 +539,15 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	for g in TOOL_GROUPS:
 		var box := _section(v, g[0])
 		for t in g[1]:
+			if t[0] == "scope":
+				var b := Button.new()
+				b.text = "Oscilloscope  ·%d" % costs.get("probe", 1)
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				b.tooltip_text = "Hook the scope probe on the selected pin (black lead on GND)."
+				b.pressed.connect(_on_scope)
+				box.add_child(b)
+				ui.tool_buttons["Oscilloscope"] = b
+				continue
 			if t[0] == "harness":
 				ui.harness = Button.new()
 				ui.harness.toggle_mode = true
@@ -1310,6 +1320,10 @@ func _process(delta: float) -> void:
 			n += 1
 		_emu_t = minf(_emu_t, EMU_FRAME)
 		_thermal_t += n * EMU_FRAME
+		_scope_t += n * EMU_FRAME
+		if _scope_t >= 0.2 and ui.scope_panel.visible:
+			_scope_t = 0.0
+			_capture_scope()
 		if thermal_on and _thermal_t >= 0.25:
 			_thermal_t = 0.0
 			_paint_thermal()
@@ -1371,7 +1385,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _over_panel(pos: Vector2) -> bool:
-	for key in ["panel", "hand_panel", "tools_panel", "screen_panel"]:
+	for key in ["panel", "hand_panel", "tools_panel", "screen_panel", "scope_panel"]:
 		if ui.has(key) and ui[key].visible and ui[key].get_global_rect().has_point(pos):
 			return true
 	return false
@@ -1425,6 +1439,115 @@ func _part_at(screen_pos: Vector2) -> String:
 	if hit and hit.collider.has_meta("designator"):
 		return hit.collider.get_meta("designator")
 	return ""
+
+
+# ---------------------------------------------------------- oscilloscope ----
+# Roadmap step 4: a floating scope screen, 10 x 8 divisions, live trace of
+# the pin the probe hangs on.
+const SCOPE_W := 400
+const SCOPE_H := 320
+const TIMEBASES := [["10 ms", 10e-3], ["1 ms", 1e-3], ["100 µs", 100e-6], ["10 µs", 10e-6],
+	["1 µs", 1e-6], ["100 ns", 100e-9]]
+const VOLTS_DIV := [0.5, 1.0, 2.0, 5.0]
+var scope_part := ""
+var scope_pin := 0
+var scope_trace := PackedVector2Array()
+var scope_vdiv := 2.0
+var _scope_t := 0.0
+
+
+func _build_scope_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.95)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(6)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.position = Vector2(PANEL_W + 40, 420)
+	panel.visible = false
+	layer.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := _label(head, "OSCILLOSCOPE", 13)
+	title.add_theme_color_override("font_color", ACCENT)
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	title.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			panel.position += e.relative)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.timebase = OptionButton.new()
+	for tb in TIMEBASES:
+		ui.timebase.add_item(tb[0] + "/div")
+	ui.timebase.select(1)
+	ui.timebase.item_selected.connect(func(_i: int) -> void: _capture_scope())
+	head.add_child(ui.timebase)
+	var close := Button.new()
+	close.text = "✕"
+	close.pressed.connect(func() -> void: panel.visible = false)
+	head.add_child(close)
+	var screen := Control.new()
+	screen.custom_minimum_size = Vector2(SCOPE_W, SCOPE_H)
+	screen.draw.connect(_draw_scope.bind(screen))
+	box.add_child(screen)
+	ui.scope_info = _label(box, "")
+	ui.scope_panel = panel
+	ui.scope_screen = screen
+
+
+func _on_scope() -> void:
+	if selected == "" or ui.pin_select.item_count == 0:
+		ui.reading.text = "Select a part and a pin first."
+		return
+	scope_part = selected
+	scope_pin = ui.pin_select.get_item_id(ui.pin_select.selected)
+	bench.use_scope(scope_part, scope_pin)
+	ui.scope_panel.visible = true
+	_capture_scope()
+	_refresh()
+
+
+func _capture_scope() -> void:
+	if scope_part == "":
+		return
+	var window: float = TIMEBASES[ui.timebase.selected][1] * 10.0
+	scope_trace = bench.scope(scope_part, scope_pin, window, SCOPE_W)
+	var peak := 0.0
+	for c in scope_trace:
+		peak = maxf(peak, maxf(absf(c.x), absf(c.y)))
+	scope_vdiv = VOLTS_DIV[-1]
+	for v in VOLTS_DIV:
+		if peak <= v * 3.8:  # fits above and below the centre line
+			scope_vdiv = v
+			break
+	ui.scope_info.text = "%s pin %d   %s V/div   %s/div   0 V = centre" % [
+		scope_part, scope_pin, str(scope_vdiv), TIMEBASES[ui.timebase.selected][0]]
+	ui.scope_screen.queue_redraw()
+
+
+func _draw_scope(c: Control) -> void:
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.02, 0.06, 0.04))
+	var grid := Color(0.15, 0.3, 0.2)
+	for i in range(11):
+		var x := c.size.x * i / 10.0
+		c.draw_line(Vector2(x, 0), Vector2(x, c.size.y), grid)
+	for i in range(9):
+		var y := c.size.y * i / 8.0
+		c.draw_line(Vector2(0, y), Vector2(c.size.x, y), grid if i != 4 else Color(0.25, 0.5, 0.35))
+	var px_per_v := c.size.y / 8.0 / scope_vdiv
+	var mid := c.size.y / 2.0
+	var trace := Color(0.4, 1.0, 0.5)
+	var prev := Vector2.INF
+	for i in scope_trace.size():
+		var x := (i + 0.5) * c.size.x / scope_trace.size()
+		var y_lo := clampf(mid - scope_trace[i].x * px_per_v, 0, c.size.y)
+		var y_hi := clampf(mid - scope_trace[i].y * px_per_v, 0, c.size.y)
+		c.draw_line(Vector2(x, y_lo), Vector2(x, y_hi + 0.01), trace, 1.5)
+		if prev != Vector2.INF:
+			c.draw_line(prev, Vector2(x, y_lo), trace, 1.0)
+		prev = Vector2(x, y_hi)
 
 
 # ------------------------------------------------------------ magnifier ----
