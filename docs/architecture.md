@@ -194,6 +194,10 @@ elektrolyt rybinou (elektrolyt); díl nad 90 °C horkým plastem, nad 55 °C
 teplým prachem. Čichá se u vybraného dílu; pach souseda do 25 mm je cítit
 slabě („from a neighbour“).
 
+Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F2 zapne plovoucí
+panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
+384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,

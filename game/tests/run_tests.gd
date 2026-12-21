@@ -357,6 +357,18 @@ func _initialize() -> void:
 	scene._measure("nose")
 	check(scene.ui.reading.text.contains("nothing"), "nose far away: " + scene.ui.reading.text)
 
+	# Screen panel (#27): the TV picture straight on.
+	scene._load_case("004_char_rom")
+	scene.ui.screen_toggle.button_pressed = true
+	scene.ui.power.button_pressed = true
+	for i in 3:
+		await process_frame
+	check(scene.ui.screen_panel.visible and scene.ui.screen_pic.texture == scene.tv_texture
+		and scene.tv_texture != null, "screen panel shows the emulated picture")
+	scene._show_screen_panel(false)
+	check(not scene.ui.screen_panel.visible and not scene.ui.screen_toggle.button_pressed, "panel hides")
+	scene.ui.power.button_pressed = false
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
