@@ -288,6 +288,10 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   nenaměříš) a drží si své závady: vrátit lze tentýž kus, nebo osadit nový
   dobrý; u DIP čipů volitelně do nové patice. Na 250469 jsou z výroby všechny
   čipy zapájené (podle fotky desky), patice osazuje až hráč.
+- Vypájené díly leží na stole před deskou, může jich tam být víc najednou
+  (#88, `_sync_table` v `main.gd`); klik na díl na stole ho vezme do ruky,
+  „Put it down on the table“ ho vrátí. Klik na prázdné místo v desce vybere
+  díl k osazení. Odpojený zdroj zůstává stát na svém místě.
 - Díl v ruce: detailní 3D náhled vpravo nahoře (vlastní malý svět ve
   SubViewport), otáčení levým tahem myši, zoom kolečkem; DIP s nožičkami,
   zářezem a tečkou u pinu 1, potisk dílu.

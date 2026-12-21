@@ -39,6 +39,11 @@ var hand_root: Node3D  # the model of the part being inspected
 var hand_cam: Camera3D
 var hand_dist := 0.1
 var hand_part := ""
+const DIP_REST := 0.00485  # centre of a DIP model over the tips of its legs
+var table_parts := {}  # designator -> {node, body, spot}: parts out of the board
+const MAT := Vector2(0.5, 0.34)  # the ESD mat
+const TABLE_FROM := 0.09  # z of the first row, in front of the board
+const TABLE_TO := 0.4
 
 # Random job ("New Repair"): the case id and title stay hidden until fixed.
 var job_hidden := false
@@ -156,7 +161,7 @@ func _build_environment() -> void:
 	# Workbench table
 	_box(self, Vector3(1.4, 0.04, 0.9), Vector3(0, 0.02, 0), Color(0.45, 0.32, 0.2))
 	# ESD mat under the board
-	_box(self, Vector3(0.5, 0.002, 0.34), Vector3(0, 0.041, 0), Color(0.15, 0.3, 0.45))
+	_box(self, Vector3(MAT.x, 0.002, MAT.y), Vector3(0, 0.041, 0), Color(0.15, 0.3, 0.45))
 
 	_build_tv()
 
@@ -196,6 +201,7 @@ func _build_board() -> void:
 	footprint_nodes.clear()
 	component_data.clear()
 	stains.clear()
+	table_parts.clear()  # their nodes went with offboard_root
 	hovered = ""
 
 	var size_mm: Vector2 = bench.board_size_mm()
@@ -406,7 +412,8 @@ func _show_place(d: String) -> void:
 	var out: bool = bench.is_removed(d)
 	var sock: bool = bench.is_socketed(d)
 	var off: bool = component_data[d].get("off_board", false)
-	component_nodes[d].visible = not out
+	component_nodes[d].visible = not out or off  # an unplugged brick stays there
+	_sync_table(d)
 	footprint_nodes[d].socket.visible = sock and not off
 	footprint_nodes[d].leads.visible = not out
 	var pads: MeshInstance3D = footprint_nodes[d].pads
@@ -832,6 +839,10 @@ func _build_hand_view(layer: CanvasLayer) -> void:
 	hand_view.mouse_filter = Control.MOUSE_FILTER_STOP
 	hand_view.gui_input.connect(_on_hand_input)
 	box.add_child(hand_view)
+	var down := Button.new()
+	down.text = "Put it down on the table"
+	down.pressed.connect(_show_in_hand.bind(""))
+	box.add_child(down)
 	var help := _label(box, "Left drag: turn the part   Wheel: closer / further")
 	help.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	ui.hand_panel = panel
@@ -864,9 +875,13 @@ func _build_hand_view(layer: CanvasLayer) -> void:
 	panel.visible = false
 
 
-## Put the selected part in the inspection view, or hide it.
+## Take a part from the table into the inspection view, or put it back down.
 func _show_in_hand(d: String) -> void:
+	if table_parts.has(hand_part):
+		table_parts[hand_part].node.visible = true
 	hand_part = d
+	if table_parts.has(d):
+		table_parts[d].node.visible = false
 	ui.hand_panel.visible = d != ""
 	for c in hand_root.get_children():
 		c.queue_free()
@@ -874,29 +889,113 @@ func _show_in_hand(d: String) -> void:
 		return
 	var c: Dictionary = component_data[d]
 	ui.hand_title.text = "%s  %s  (in hand)" % [d, c_part(d)]
-	var sz: Vector2 = c.size_mm
-	var leads: int = c.get("leads", 0)
-	var biggest := maxf(sz.x, sz.y) * MM
-	if leads > 0:
-		_build_dip_model(hand_root, c, _hand_top(c, maxf(sz.x, sz.y) * MM,
-			minf(sz.x, sz.y) * MM))
-	elif PartTextures.is_electrolytic(c):
-		var cap := PartTextures.electrolytic(c, MM)
-		hand_root.add_child(cap.body)
-		biggest = maxf(biggest, cap.height)
-	else:
-		var h := 0.05 if d == "PSU" else minf(sz.x, sz.y) * MM * 0.6
-		var body := _box(hand_root, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
-			Color(0.35, 0.3, 0.25) if d == "PSU" else Color(0.12, 0.12, 0.12))
-		_marking(body, "%s\n%s" % [c_part(d), d], h / 2.0 + 0.0002, biggest)
-		biggest = maxf(biggest, h)
+	var biggest: float = _part_model(hand_root, d).span
 	# Top towards the viewer, slightly turned so the legs show.
 	hand_root.rotation = Vector3(0.9, -0.35, 0)
 	hand_dist = biggest * 1.5
 	_update_hand_cam()
 
 
-## A DIP chip: plastic body, two rows of legs bent down, notch at pin 1 end.
+## The loose part, centred on `parent`: {body, span, rest}: its main mesh, its
+## biggest dimension and how high its centre is when it lies on the table (m).
+func _part_model(parent: Node3D, d: String) -> Dictionary:
+	var c: Dictionary = component_data[d]
+	var sz: Vector2 = c.size_mm
+	var span := maxf(sz.x, sz.y) * MM
+	if c.get("leads", 0) > 0:
+		var chip := _build_dip_model(parent, c, _hand_top(c, span, minf(sz.x, sz.y) * MM))
+		return {"body": chip, "span": span, "rest": DIP_REST}
+	if Connectors.handles(d):
+		var conn := Connectors.build(d, sz, [], MM)
+		conn.body.position.y -= conn.height / 2.0
+		parent.add_child(conn.body)
+		return {"body": conn.body, "span": maxf(span, conn.height), "rest": conn.height / 2.0}
+	if PartTextures.is_electrolytic(c):
+		var cap := PartTextures.electrolytic(c, MM)
+		parent.add_child(cap.body)
+		return {"body": cap.body, "span": maxf(span, cap.height), "rest": cap.height / 2.0}
+	var h := minf(sz.x, sz.y) * MM * 0.6
+	var fuse := d == "F1"
+	var body := _box(parent, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
+		Color(0.75, 0.75, 0.8) if fuse else Color(0.12, 0.12, 0.12))
+	if not fuse:
+		_marking(body, "%s\n%s" % [c_part(d), d], h / 2.0 + 0.0002, span)
+	return {"body": body, "span": maxf(span, h), "rest": h / 2.0}
+
+
+# ------------------------------------------------------- parts on the table ----
+# A part that comes out of the board is laid down in front of it (#88), so
+# several can be out at once. A click on it there takes it in hand.
+
+## Keep the table in step with the bench for one part.
+func _sync_table(d: String) -> void:
+	var out: bool = bench.is_removed(d) and not component_data[d].get("off_board", false)
+	if not out:
+		if table_parts.has(d):
+			table_parts[d].node.queue_free()
+			table_parts.erase(d)
+		return
+	if table_parts.has(d):
+		return
+	var node := Node3D.new()
+	var model := _part_model(node, d)
+	var sz: Vector2 = component_data[d].size_mm * MM
+	# Long side along the board's front edge; DIP models are built that way.
+	if component_data[d].get("leads", 0) == 0 and sz.y > sz.x:
+		node.rotation.y = PI / 2.0
+	var size := Vector2(maxf(sz.x, sz.y), minf(sz.x, sz.y))
+	var spot := _free_spot(size)
+	var on_mat: bool = spot.end.y <= MAT.y / 2.0 and spot.position.x >= -MAT.x / 2.0
+	var at := spot.get_center()
+	node.position = Vector3(at.x, (0.042 if on_mat else 0.04) + model.rest, at.y)
+	offboard_root.add_child(node)
+
+	var body := StaticBody3D.new()
+	body.set_meta("designator", d)
+	body.set_meta("table", true)
+	var shape := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	# In the turned frame of the node; small parts get a finger-sized box.
+	var grab := Vector2(maxf(size.x, 0.008), maxf(size.y, 0.008))
+	bs.size = Vector3(grab.x, model.rest * 2.0, grab.y) if node.rotation.y == 0.0 \
+		else Vector3(grab.y, model.rest * 2.0, grab.x)
+	shape.shape = bs
+	body.add_child(shape)
+	node.add_child(body)
+
+	var label := Label3D.new()
+	label.text = d
+	label.pixel_size = 0.00012
+	label.font_size = 48
+	label.outline_size = 6
+	label.top_level = true
+	label.rotation_degrees = Vector3(-90, 0, 0)
+	label.position = Vector3(at.x, 0.0425, spot.end.y + 0.004)
+	node.add_child(label)
+	table_parts[d] = {"node": node, "body": model.body, "spot": spot}
+
+
+## The first free rectangle (x, z in metres) for a part of this size: rows
+## from left to right in front of the board, then further towards the player.
+func _free_spot(size: Vector2) -> Rect2:
+	var gap := 0.008  # room for the label and the fingers
+	var z := TABLE_FROM
+	while z + size.y < TABLE_TO:
+		var x := -MAT.x / 2.0 + 0.012
+		while x + size.x < MAT.x / 2.0 - 0.012:
+			var r := Rect2(Vector2(x, z), size)
+			var hit := false
+			for t in table_parts.values():
+				if t.spot.grow(gap / 2.0).intersects(r.grow(gap / 2.0)):
+					x = t.spot.end.x + gap + 0.0001
+					hit = true
+					break
+			if not hit:
+				return r
+		z += 0.006
+	return Rect2(Vector2(-size.x / 2.0, TABLE_TO), size)  # full: on the pile
+
+
 ## The photo top for a part in hand (long side along X), or null: its own
 ## photo, else its rectangle of the board photo.
 func _hand_top(c: Dictionary, length: float, width: float) -> MeshInstance3D:
@@ -914,8 +1013,10 @@ func _hand_top(c: Dictionary, length: float, width: float) -> MeshInstance3D:
 	return q
 
 
+## A DIP chip: plastic body, two rows of legs bent down, notch at pin 1 end.
 ## With a photo the top is the photo and the drawn notch, dot and print go.
-func _build_dip_model(parent: Node3D, c: Dictionary, photo: MeshInstance3D = null) -> void:
+## Returns the plastic body.
+func _build_dip_model(parent: Node3D, c: Dictionary, photo: MeshInstance3D = null) -> MeshInstance3D:
 	var sz: Vector2 = c.size_mm
 	var length := maxf(sz.x, sz.y) * MM
 	var width := minf(sz.x, sz.y) * MM
@@ -959,8 +1060,9 @@ func _build_dip_model(parent: Node3D, c: Dictionary, photo: MeshInstance3D = nul
 		notch.visible = false
 		dot.visible = false
 		body.add_child(photo)
-		return
+		return body
 	_marking(body, "%s\n%s" % [c_part(c.designator), c.designator], h / 2.0 + 0.0002, length)
+	return body
 
 
 ## White print on top of a part.
@@ -1145,7 +1247,8 @@ func _update_part_buttons() -> void:
 	ui.socket.visible = out and not sock and component_data[d].get("takes_socket", false)
 	ui.refit.visible = out
 	ui.fit_new.visible = out
-	_show_in_hand(d if out else "")
+	if hand_part != "" and (hand_part != d or not out):
+		_show_in_hand("")
 	if not has:
 		return
 	if not out:
@@ -1202,7 +1305,10 @@ func _on_remove() -> void:
 	if selected == "":
 		return
 	var err: String = bench.remove(selected)
-	ui.log.text = err if err != "" else "%s is out of the board." % selected
+	if err == "":
+		err = "The power supply is unplugged." if selected == "PSU" \
+			else "%s is out of the board and lies on the table. Click it there to take a closer look." % selected
+	ui.log.text = err
 	ui.socket.set_pressed_no_signal(false)
 	_after_part_change(selected)
 
@@ -1677,7 +1783,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_update_camera()
 			MOUSE_BUTTON_LEFT:
 				var d := _pick(event.position)
-				if event.double_click and d != "":
+				if event.double_click and d != "" and d != hand_part:
 					focus_on(d)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
 		_show_screen_panel(not ui.screen_panel.visible)
@@ -1737,6 +1843,8 @@ func _pick_hit(hit: Dictionary) -> String:
 		_select(d)
 		if hit.get("pin", -1) >= 0:
 			_select_pin(hit.pin)
+		if hit.get("table", false):
+			_show_in_hand(d)
 		if ui.magnifier.button_pressed:
 			_magnify(d)
 	return d
@@ -1759,7 +1867,8 @@ func _hit_ray(from: Vector3, to: Vector3) -> Dictionary:
 		PhysicsRayQueryParameters3D.create(from, to))
 	if hit and hit.collider.has_meta("designator"):
 		var c: Object = hit.collider
-		return {"d": c.get_meta("designator"), "pin": c.get_meta("pin", -1), "pad": c.get_meta("pad", "")}
+		return {"d": c.get_meta("designator"), "pin": c.get_meta("pin", -1), "pad": c.get_meta("pad", ""),
+			"table": c.get_meta("table", false)}
 	return {}
 
 
@@ -2101,6 +2210,8 @@ func _glow(d: String) -> void:
 	var mats: Array[StandardMaterial3D] = [component_nodes[d].material_override]
 	if photo_nodes.has(d):
 		mats.append(photo_nodes[d].material_override)
+	if table_parts.has(d):
+		mats.append(table_parts[d].body.material_override)
 	for m in mats:
 		if m.has_meta("ghost"):
 			m.albedo_color.a = 0.35 if d == selected or d == hovered else 0.0
@@ -2122,7 +2233,7 @@ func focus_on(d: String) -> void:
 	if not component_nodes.has(d):
 		return
 	var mi: MeshInstance3D = component_nodes[d]
-	var size: Vector3 = (mi.mesh as BoxMesh).size
+	var size: Vector3 = (Transform3D(mi.basis) * mi.mesh.get_aabb()).size  # cans are cylinders, some lie down
 	var goal_target := mi.global_position
 	var view_h := 2.0 * tan(deg_to_rad(camera.fov) * 0.5)  # per metre of distance
 	var goal_dist := clampf(maxf(size.x, size.z) / (view_h * 0.4), CAM_DIST_MIN, CAM_DIST_MAX)
