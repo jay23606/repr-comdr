@@ -249,8 +249,33 @@ func _initialize() -> void:
 	scene._select("U7")
 	scene._on_remove()
 	check(scene.bench.is_removed("U7"), "UI desolders the VIC-II")
-	check(scene.ui.hand_panel.visible and scene.hand_root.get_child_count() > 10,
+	# It lies on the table (#88); a click there takes it in hand.
+	check(scene.table_parts.has("U7") and not scene.ui.hand_panel.visible, "VIC-II lies on the table")
+	scene._select("U10")
+	scene._on_remove()
+	scene._select("C66")
+	scene._on_remove()
+	check(scene.table_parts.size() == 3, "three parts out at once")
+	var spots: Array = scene.table_parts.values().map(func(t: Dictionary) -> Rect2: return t.spot)
+	check(not spots[0].intersects(spots[1]) and not spots[0].intersects(spots[2])
+		and not spots[1].intersects(spots[2]), "they do not lie on each other")
+	await physics_frame
+	await physics_frame
+	var lies: Vector3 = scene.table_parts["U7"].node.global_position
+	var from_above: Dictionary = scene._hit_ray(lies + Vector3(0, 0.2, 0), lies - Vector3(0, 0.1, 0))
+	check(from_above.get("d", "") == "U7" and from_above.get("table", false), "a click finds the VIC-II on the table")
+	scene._pick_hit(from_above)
+	check(scene.selected == "U7" and scene.ui.hand_panel.visible and scene.hand_root.get_child_count() > 10,
 		"VIC-II in hand with its legs")
+	check(not scene.table_parts["U7"].node.visible, "in hand, not on the table")
+	scene._show_in_hand("")
+	check(scene.table_parts["U7"].node.visible and scene.ui.refit.visible, "put down again, still selected")
+	for d2 in ["U10", "C66"]:
+		scene._select(d2)
+		scene._on_install(false)
+	check(scene.table_parts.keys() == ["U7"], "refitted parts leave the table")
+	scene._select("U7")
+	scene._show_in_hand("U7")
 	check(not scene.component_nodes["U7"].visible and scene.footprint_nodes["U7"].pads.visible,
 		"empty holes on the board")
 	var turn := InputEventMouseMotion.new()
