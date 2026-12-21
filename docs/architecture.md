@@ -314,6 +314,22 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   tlačítka bez tažení), dvojklik plynule natočí kameru kolmo shora na díl a
   přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
+- Kruhové menu (#99, `game/scripts/radial_menu.gd`): pravý klik bez tažení
+  nabídne akce pro to, co je pod myší. Pin: měření, sonda osciloskopu,
+  přeletování, drátová propojka, černá sonda. Díl: vypájet, vyměnit, dotknout
+  se, přičichnout, lupa; vyjmutý díl vrátit nebo osadit nový, i do patice.
+  Jinde celá deska: vypínač, otočení, termokamera, cartridge. Akce, které
+  zrovna nejdou, jsou šedé a řeknou proč; výsledek se ukáže na místě menu.
+  Levý panel tyhle akce už nemá, nástroje vpravo zůstaly.
+- Čištění (#97, `game/scripts/cleaning.gd`): stlačený vzduch odfoukne prach,
+  isopropyl ve spreji smočí místo na 30 s, kartáček a vatové tyčinky pak na
+  mokrém místě berou mastnotu, saze a zaschlý elektrolyt. Kartáček nechá tenký
+  film, tyčinka je malá, ale vezme všechno; hnědý laminát po sazích zůstane.
+  S nástrojem v ruce levé tlačítko čistí místo posunu (mimo desku posouvá).
+  Každá strana desky má masku zbylé špíny (1 mm na texel), kterou čtou shadery
+  v `board_wear.gd`; prach na dílech čte stejnou masku shora. Vzetí a použití
+  nástroje stojí 1 bod, alkohol, kartáček a tyčinky chtějí vypnutý stroj.
+  Čištění zatím nemá vliv na závady ani na hodnocení.
 - Pojistka F1 (#91): skleněná, v držácích, drátek uvnitř; prasklá je vidět na
   pohled zdarma (`is_blown_fuse`). Zakázka 019: zkrat C63 za můstkem spálí
   každou novou pojistku, nejdřív vyměnit C63.

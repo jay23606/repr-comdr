@@ -610,6 +610,13 @@ impl RepairBench {
         self.charge("Thermal camera", effort::COST_MEASURE);
     }
 
+    /// Picking up a cleaning tool and using it (#97); `tool` names it in the
+    /// work log.
+    #[func]
+    fn use_cleaning_tool(&mut self, tool: GString) {
+        self.charge(format!("Clean: {tool}"), effort::COST_MEASURE);
+    }
+
     /// Body temperature of every part now, °C: designator -> float. For the
     /// thermal camera (#22).
     #[func]
