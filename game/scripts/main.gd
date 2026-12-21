@@ -786,7 +786,7 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				ui.type_toggle.text = "Type on the C64 (F3)"
 				ui.type_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				ui.type_toggle.tooltip_text = ("Your keyboard becomes the C64 keyboard (letters, digits,\n"
-					+ "space, RETURN, DEL). Camera keys are off meanwhile. F3 again to stop.")
+					+ "space, RETURN, DEL). Camera keys are off meanwhile. F3 or Escape to stop.")
 				box.add_child(ui.type_toggle)
 				continue
 			if t[0] == "thermal":
@@ -1731,11 +1731,36 @@ func c64_key(keycode: int) -> Array:
 	return []
 
 
+## Escape (#103): stop typing, else put down every tool in use. What is plugged
+## into the machine (carts, harness) stays. False if there was nothing to do.
+func _put_tools_away() -> bool:
+	if not ui.has("type_toggle"):
+		return false
+	if ui.type_toggle.button_pressed:
+		ui.type_toggle.button_pressed = false
+		return true
+	var used := false
+	for b: Button in [ui.magnifier, ui.thermal]:
+		if b.button_pressed:
+			b.button_pressed = false
+			used = true
+	if clean_tool != "":
+		ui.tool_buttons[Cleaning.TOOLS[clean_tool].name].button_pressed = false
+		used = true
+	if ui.scope_panel.visible:
+		ui.scope_panel.visible = false
+		used = true
+	return used
+
+
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or event.echo:
 		return
 	if event.pressed and event.keycode == KEY_F3 and ui.has("type_toggle"):
 		ui.type_toggle.button_pressed = not ui.type_toggle.button_pressed
+		get_viewport().set_input_as_handled()
+		return
+	if event.pressed and event.keycode == KEY_ESCAPE and _put_tools_away():
 		get_viewport().set_input_as_handled()
 		return
 	if not ui.has("type_toggle") or not ui.type_toggle.button_pressed:

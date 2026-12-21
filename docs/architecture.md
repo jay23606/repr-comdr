@@ -226,6 +226,11 @@ Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F2 zapne plovoucí
 panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
 
+Escape (#103) odloží všechny nástroje v ruce: čisticí nástroj, lupu,
+termokameru a osciloskop (sondy zůstanou na pinech). V režimu psaní nejdřív
+ukončí psaní, otevřené kruhové menu jen zavře. Cartridge a harness zůstanou
+zapojené.
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,

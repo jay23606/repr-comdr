@@ -887,5 +887,27 @@ func _initialize() -> void:
 	for k in ["panel", "tools_panel"]:
 		scene.ui[k].visible = true
 
+	# Escape (#103) puts every tool down, but unplugs nothing.
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	scene.ui.power.button_pressed = false
+	scene.ui.harness.button_pressed = true
+	var plugged: bool = scene.ui.harness.button_pressed
+	scene.ui.tool_buttons["Compressed air"].button_pressed = true
+	scene.ui.magnifier.button_pressed = true
+	scene.ui.thermal.button_pressed = true
+	scene._on_scope()
+	scene.ui.type_toggle.button_pressed = true
+	scene._input(esc)
+	check(not scene.ui.type_toggle.button_pressed and scene.clean_tool == "air", "Escape first stops typing")
+	scene._input(esc)
+	check(scene.clean_tool == "" and scene.clean_node == null
+		and not scene.ui.tool_buttons["Compressed air"].button_pressed, "Escape puts the cleaning tool down")
+	check(not scene.ui.magnifier.button_pressed and not scene.thermal_on
+		and not scene.ui.scope_panel.visible, "Escape puts the magnifier, thermal camera and scope away")
+	check(plugged and scene.ui.harness.button_pressed, "Escape leaves the harness plugged in")
+	check(not scene._put_tools_away(), "nothing left to put away")
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
