@@ -282,6 +282,60 @@ func _initialize() -> void:
 	var t2: Vector3 = scene.cam_target
 	move.call(at + Vector2(20, 0), 0)
 	check(scene.cam_target == t2 and not scene._left_down, "a release lost over a panel ends the drag")
+	# Right button (#99): a click opens the round menu, a drag still orbits.
+	var right := func(pos: Vector2, down: bool) -> void:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_RIGHT
+		ev.pressed = down
+		ev.position = pos
+		scene._unhandled_input(ev)
+	scene._unhandled_input(home)
+	at = scene.camera.unproject_position(scene.component_nodes["U6"].global_position)
+	var menu: Control = scene.ui.menu
+	right.call(at, true)
+	var spin := InputEventMouseMotion.new()
+	spin.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	spin.position = at + Vector2(12, 0)
+	spin.relative = Vector2(12, 0)
+	var yaw: float = scene.cam_yaw
+	scene._unhandled_input(spin)
+	right.call(at + Vector2(12, 0), false)
+	check(scene.cam_yaw != yaw and not menu.visible, "a right drag orbits and opens no menu")
+	scene.cam_yaw = yaw
+	scene._update_camera()
+	right.call(at, true)
+	right.call(at, false)
+	var labels := func() -> Array: return menu.items.map(func(it: Dictionary) -> String: return it.label)
+	check(menu.visible and scene.selected == "U6" and "Desolder" in labels.call() and "Replace" in labels.call(),
+		"right click on a part: %s" % [labels.call()])
+	for i in menu.items.size():
+		check(menu.item_at(menu.item_pos(i)) == i, "segment %d is where it is drawn" % i)
+	check(menu.item_at(menu.center) == -1, "the middle closes the menu")
+	# The menu covers the window, so that it catches every click.
+	check(menu.size == scene.get_viewport().get_visible_rect().size, "the menu catches every click")
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = menu.item_pos(labels.call().find("Desolder"))
+	menu._gui_input(press)
+	check(scene.bench.is_removed("U6") and not menu.visible, "Desolder with a click in the menu")
+	check(scene.ui.menu_result.visible, "the result shows where the menu was")
+	scene._part_menu(at, "U6")
+	menu.choose(labels.call().find("Put it back"))
+	check(not scene.bench.is_removed("U6"), "Put it back from the menu")
+	scene._select_pin(1)
+	scene._pin_menu(at, "U6", 1)
+	check("Resolder" in labels.call() and "DC V" in labels.call(), "pin menu: %s" % [labels.call()])
+	menu.choose(labels.call().find("Whole U6"))
+	check(menu.visible and "Desolder" in labels.call(), "from the pin to the whole part")
+	scene._board_menu(at)
+	menu.choose(labels.call().find("Power on"))
+	check(scene.bench.is_powered(), "power from the board menu")
+	scene._part_menu(at, "U6")
+	menu.choose(labels.call().find("Desolder"))
+	check(menu.visible and not scene.bench.is_removed("U6"), "no soldering on a live board")
+	menu.close()
+	scene.ui.power.button_pressed = false
 	for k in ["panel", "tools_panel"]:
 		scene.ui[k].visible = true
 	scene._unhandled_input(home)
@@ -311,7 +365,7 @@ func _initialize() -> void:
 		"VIC-II in hand with its legs")
 	check(not scene.table_parts["U7"].node.visible, "in hand, not on the table")
 	scene._show_in_hand("")
-	check(scene.table_parts["U7"].node.visible and scene.ui.refit.visible, "put down again, still selected")
+	check(scene.table_parts["U7"].node.visible and scene.selected == "U7", "put down again, still selected")
 	for d2 in ["U10", "C66"]:
 		scene._select(d2)
 		scene._on_install(false)
@@ -326,11 +380,12 @@ func _initialize() -> void:
 	var before: Basis = scene.hand_root.basis
 	scene._on_hand_input(turn)
 	check(not scene.hand_root.basis.is_equal_approx(before), "mouse drag turns the part")
-	scene.ui.socket.button_pressed = true
-	scene._on_install(false)
+	scene._on_install(false, true)
 	check(not scene.bench.is_removed("U7") and not scene.ui.hand_panel.visible, "VIC-II back in")
 	check(scene.footprint_nodes["U7"].socket.visible, "socket shows on the board")
-	check(scene.ui.remove.text.begins_with("Pull U7"), "next time it is pulled: " + scene.ui.remove.text)
+	scene._part_menu(Vector2(500, 400), "U7")
+	check(scene.ui.menu.items[0].label == "Pull out", "next time it is pulled: " + scene.ui.menu.items[0].label)
+	scene.ui.menu.close()
 
 	# Double click on a part glides the camera over it, looking straight down (#38).
 	scene.focus_on("U8")
@@ -695,7 +750,10 @@ func _initialize() -> void:
 	check(scene.BoardModel.pin_for(user_port, "4") == -1
 		and scene.board_model.pad_signal("CN2", "4") == "CNT1", "unmodelled contact 4 still named CNT1")
 	scene._select("CN2")
-	check(not scene.ui.remove.visible and not scene.ui.replace.visible, "a connector stays on the board")
+	scene._part_menu(Vector2(500, 400), "CN2")
+	check(not scene.ui.menu.items.any(func(it: Dictionary) -> bool: return it.label in ["Desolder", "Replace"]),
+		"a connector stays on the board")
+	scene.ui.menu.close()
 	check(scene.bench.remove("CN2") != "" and scene.bench.replace("CN2") != "", "bench refuses to take CN2 out")
 	scene._select("CN3")
 	scene._select_pin(scene.BoardModel.pin_for(scene.component_data["CN3"], "B"))

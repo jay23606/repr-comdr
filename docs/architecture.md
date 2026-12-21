@@ -314,6 +314,13 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   tlačítka bez tažení), dvojklik plynule natočí kameru kolmo shora na díl a
   přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
+- Kruhové menu (#99, `game/scripts/radial_menu.gd`): pravý klik bez tažení
+  nabídne akce pro to, co je pod myší. Pin: měření, sonda osciloskopu,
+  přeletování, drátová propojka, černá sonda. Díl: vypájet, vyměnit, dotknout
+  se, přičichnout, lupa; vyjmutý díl vrátit nebo osadit nový, i do patice.
+  Jinde celá deska: vypínač, otočení, termokamera, cartridge. Akce, které
+  zrovna nejdou, jsou šedé a řeknou proč; výsledek se ukáže na místě menu.
+  Levý panel tyhle akce už nemá, nástroje vpravo zůstaly.
 - Čištění (#97, `game/scripts/cleaning.gd`): stlačený vzduch odfoukne prach,
   isopropyl ve spreji smočí místo na 30 s, kartáček a vatové tyčinky pak na
   mokrém místě berou mastnotu, saze a zaschlý elektrolyt. Kartáček nechá tenký

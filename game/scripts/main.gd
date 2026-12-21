@@ -70,6 +70,7 @@ var hovered_pin := -1
 var hovered_pad := ""
 const BoardWear = preload("res://scripts/board_wear.gd")
 const Cleaning = preload("res://scripts/cleaning.gd")
+const RadialMenu = preload("res://scripts/radial_menu.gd")
 const Connectors = preload("res://scripts/connectors.gd")
 const Probes = preload("res://scripts/probes.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
@@ -610,23 +611,8 @@ func _build_ui() -> void:
 	ui.docs_box = VBoxContainer.new()
 	ui.docs_box.add_theme_constant_override("separation", 0)
 	part.add_child(ui.docs_box)
-	ui.remove = Button.new()
-	ui.remove.pressed.connect(_on_remove)
-	part.add_child(ui.remove)
-	ui.replace = Button.new()
-	ui.replace.text = "Replace part"
-	ui.replace.pressed.connect(_on_replace)
-	part.add_child(ui.replace)
-	# Shown while the part is out of the board (in hand).
-	ui.socket = CheckBox.new()
-	ui.socket.toggled.connect(func(_on): _update_part_buttons())
-	part.add_child(ui.socket)
-	ui.refit = Button.new()
-	ui.refit.pressed.connect(_on_install.bind(false))
-	part.add_child(ui.refit)
-	ui.fit_new = Button.new()
-	ui.fit_new.pressed.connect(_on_install.bind(true))
-	part.add_child(ui.fit_new)
+	_label(part, "Right click a part, a pin or the board: what you can do with it.", 12) \
+		.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 
 	# 4. Instruments
 	var meas := _section(v, "INSTRUMENTS")
@@ -635,39 +621,11 @@ func _build_ui() -> void:
 	ui.pin_select.item_selected.connect(func(i: int) -> void:
 		_pin_chosen(ui.pin_select.get_item_id(i)))
 	meas.add_child(ui.pin_select)
-	ui.reflow = Button.new()
-	ui.reflow.text = "Resolder this pin  ·%d" % costs.get("reflow", 2)
-	ui.reflow.tooltip_text = ("Fresh solder on the selected pin's joint: fixes a cold or cracked\n"
-		+ "joint, does nothing for a bad chip. Machine must be off.")
-	ui.reflow.pressed.connect(_on_reflow)
-	ui.bridge = Button.new()
-	ui.bridge.text = "Wire bridge this pin  ·%d" % costs.get("bridge", 4)
-	ui.bridge.tooltip_text = ("Solder a wire from the selected pin to another point of its net:\n"
-		+ "mends a broken trace (or joint). Machine must be off.")
-	ui.bridge.pressed.connect(_on_bridge)
-	var solder_row := HBoxContainer.new()
-	meas.add_child(solder_row)
-	ui.reflow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ui.bridge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	solder_row.add_child(ui.reflow)
-	solder_row.add_child(ui.bridge)
 	# Black probe: on GND unless clipped to a pin, for Ω and diode readings
 	# between two points (red = the selected pin).
-	var black_row := HBoxContainer.new()
-	meas.add_child(black_row)
-	ui.black = _label(black_row, "")
-	ui.black.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var clip := Button.new()
-	clip.text = "Black → this pin"
-	clip.tooltip_text = "Clip the black probe to the selected pin; Ω and Diode then measure between the two pins."
-	clip.pressed.connect(_set_black_here)
-	black_row.add_child(clip)
-	var to_gnd := Button.new()
-	to_gnd.text = "Black → GND"
-	to_gnd.pressed.connect(_set_black_gnd)
-	black_row.add_child(to_gnd)
+	ui.black = _label(meas, "")
 	_show_black()
-	_label(meas, "Pick an instrument in the panel on the right.").add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	_label(meas, "Pick an instrument, or right click a pin.").add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	ui.reading = _label(meas, "—", 22)
 	ui.reading.add_theme_color_override("font_color", Color("9fe870"))
 	ui.history = _wrap(_label(meas, ""))
@@ -689,8 +647,8 @@ func _build_ui() -> void:
 	# 6. Board documentation
 	ui.board_docs = _section(v, "BOARD DOCUMENTATION")
 
-	var help := _label(layer, ("Left click: select part   Left drag / WASD: move the view   "
-		+ "Right drag: orbit   Wheel: zoom   Home: reset view"))
+	var help := _label(layer, ("Left click: select part   Left drag / WASD: move   "
+		+ "Right click: actions   Right drag: orbit   Wheel: zoom   Home: reset view"))
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_top = -28
@@ -700,6 +658,12 @@ func _build_ui() -> void:
 	_build_screen_panel(layer)
 	_build_loupe(layer)
 	_build_scope_panel(layer)
+	ui.menu = RadialMenu.new()
+	ui.menu.choosing.connect(_menu_start)
+	ui.menu.chosen.connect(_menu_done)
+	ui.menu_result = _label(layer, "")
+	ui.menu_result.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.menu_result.visible = false
 	ui.hover_label = Label.new()
 	ui.hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hsb := StyleBoxFlat.new()
@@ -707,9 +671,11 @@ func _build_ui() -> void:
 	hsb.set_corner_radius_all(3)
 	hsb.set_content_margin_all(4)
 	ui.hover_label.add_theme_stylebox_override("normal", hsb)
+	ui.menu_result.add_theme_stylebox_override("normal", hsb)
 	ui.hover_label.visible = false
 	layer.add_child(ui.hover_label)
 	_build_hand_view(layer)
+	layer.add_child(ui.menu)  # over everything
 
 
 # --------------------------------------------------------- part in hand ----
@@ -1256,7 +1222,7 @@ func _select(d: String) -> void:
 		ui.selected.text = "Click a part on the board."
 		ui.verified.text = ""
 		_fill_links(ui.docs_box, [])
-		_update_part_buttons()
+		_check_hand()
 		return
 	var c: Dictionary = component_data[d]
 	_glow(d)
@@ -1273,7 +1239,7 @@ func _select(d: String) -> void:
 	ui.verified.tooltip_text = "" if c.unreadable else "\n".join(c.sources)
 	ui.verified.mouse_filter = Control.MOUSE_FILTER_STOP
 	_fill_links(ui.docs_box, bench.docs(d))
-	_update_part_buttons()
+	_check_hand()
 	for p in c.pins:
 		var mark := "" if p.sourced else "  (unsourced)"
 		ui.pin_select.add_item("pin %s  %s%s" % [_pin_label(d, p.number), p.name, mark], p.number)
@@ -1281,47 +1247,10 @@ func _select(d: String) -> void:
 		ui.pin_select.add_item("(no pins modelled yet)", -1)
 
 
-## Buttons of the PART section follow the part: in the board, or in hand.
-func _update_part_buttons() -> void:
-	var d := selected
-	var has := d != ""
-	var out: bool = has and bench.is_removed(d)
-	var sock: bool = has and bench.is_socketed(d)
-	var psu := d == "PSU"
-	var fixed: bool = has and component_data[d].get("connector", false)
-	ui.remove.visible = has and not out and not fixed
-	ui.replace.visible = has and not out and not fixed
-	ui.socket.visible = out and not sock and component_data[d].get("takes_socket", false)
-	ui.refit.visible = out
-	ui.fit_new.visible = out
-	if hand_part != "" and (hand_part != d or not out):
+## A part that is back in the board, or another one selected, leaves the hand.
+func _check_hand() -> void:
+	if hand_part != "" and (hand_part != selected or not bench.is_removed(selected)):
 		_show_in_hand("")
-	if not has:
-		return
-	if not out:
-		var verb := "Desolder %s" % d
-		if psu:
-			verb = "Unplug the power supply"
-		elif sock:
-			verb = "Pull %s from its socket" % d
-		elif d == "F1":
-			verb = "Pull F1 from its clips"
-		ui.remove.text = "%s  ·%d" % [verb, bench.remove_cost(d)]
-		ui.remove.tooltip_text = ("Take the part out to look at it, or to try the board "
-			+ "without it.\nMachine must be off. Putting it back costs again.")
-		ui.replace.text = "Replace %s  ·%d" % [d, bench.replace_cost(d)]
-		ui.replace.tooltip_text = ("Take it out and fit a known good part in one go: "
-			+ "%d effort points." % bench.replace_cost(d))
-		return
-	var fit: bool = ui.socket.visible and ui.socket.button_pressed
-	var extra: int = bench.install_cost(d, true) - bench.install_cost(d, false)
-	ui.socket.text = "Solder a socket in first  (+%d)" % extra
-	ui.socket.tooltip_text = "Next time this chip comes out of a socket for %d point(s)." % costs.get("socket_swap", 1)
-	var cost: int = bench.install_cost(d, fit)
-	ui.refit.text = "Put this %s back  ·%d" % [d, cost]
-	ui.refit.tooltip_text = "Refit the same part (a faulty one stays faulty)."
-	ui.fit_new.text = "Fit a known good %s  ·%d" % [c_part(d) if c_part(d) != "" else "replacement", cost]
-	ui.fit_new.tooltip_text = "A tested part from the spares drawer in its place."
 
 
 ## Short part name, as printed on the chip: "MOS 8565 VIC-II (PAL, ...)" -> "MOS 8565 VIC-II".
@@ -1358,15 +1287,13 @@ func _on_remove() -> void:
 		err = "The power supply is unplugged." if selected == "PSU" \
 			else "%s is out of the board and lies on the table. Click it there to take a closer look." % selected
 	ui.log.text = err
-	ui.socket.set_pressed_no_signal(false)
 	_after_part_change(selected)
 
 
-func _on_install(new_part: bool) -> void:
+func _on_install(new_part: bool, fit_socket := false) -> void:
 	if selected == "":
 		return
-	var fit: bool = ui.socket.visible and ui.socket.button_pressed
-	var err: String = bench.install(selected, new_part, fit)
+	var err: String = bench.install(selected, new_part, fit_socket)
 	if err == "":
 		err = "%s %s." % [selected, "replaced with a known good part" if new_part else "is back in the board"]
 	ui.log.text = err
@@ -1378,7 +1305,7 @@ func _after_part_change(d: String) -> void:
 		_unhook_part(d)
 	_show_place(d)
 	_update_stains()
-	_update_part_buttons()
+	_check_hand()
 	_refresh()
 
 
@@ -1843,7 +1770,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
 		if pan:
 			_pan(-event.relative * cam_dist * 0.0015)
-		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		elif event.button_mask & MOUSE_BUTTON_MASK_RIGHT and _right_moved(event.position):
 			cam_yaw -= event.relative.x * 0.005
 			cam_pitch = clampf(cam_pitch - event.relative.y * 0.005, CAM_PITCH_TOP, -0.2)
 			_update_camera()
@@ -1861,6 +1788,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_left_down = false
 			if not _dragging:
 				_click(_left_from, _left_double)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		if event.pressed:
+			_right_from = event.position
+			_right_click = true
+		elif _right_click and not event.shift_pressed:
+			_right_click = false
+			_open_menu(event.position)
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
@@ -1874,6 +1808,153 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		cam_target = CAM_TARGET_HOME
 		_update_camera()
+
+
+# ----------------------------------------------------- context menu ----
+# #99: a right click opens a ring of actions for what is under the mouse: a
+# pin, a part or the board; a right drag still turns the view.
+var _right_from := Vector2.ZERO
+var _right_click := false  # pressed and not moved yet
+var _menu_before := ["", ""]  # log and reading before the action
+var _menu_shown := 0
+
+
+## The right button is dragging, not clicking (then there is no menu).
+func _right_moved(pos: Vector2) -> bool:
+	if _right_click and pos.distance_to(_right_from) >= DRAG_START:
+		_right_click = false
+	return not _right_click
+
+
+func _open_menu(pos: Vector2) -> void:
+	_hover("")
+	var hit := _hit_at(pos)
+	var d: String = hit.get("d", "")
+	if d == "":
+		_board_menu(pos)
+		return
+	_select(d)
+	if hit.get("pin", -1) >= 0 and not bench.is_removed(d):
+		_select_pin(hit.pin)
+		_pin_menu(pos, d, hit.pin)
+	else:
+		_part_menu(pos, d)
+
+
+func _show_menu(pos: Vector2, title: String, items: Array[Dictionary]) -> void:
+	ui.menu_result.visible = false
+	ui.menu.open(pos, title, items)
+
+
+## Actions on a part: in the board, on the table, or its empty place.
+func _part_menu(pos: Vector2, d: String) -> void:
+	var items: Array[Dictionary] = []
+	var live := "Switch the power off first." if bench.is_powered() else ""
+	var psu := d == "PSU"
+	var look: int = costs.get("measure", 1)
+	if bench.is_removed(d):
+		var cost: int = bench.install_cost(d, false)
+		items.append(RadialMenu.item("Plug it in" if psu else "Put it back", cost,
+			"The same part again (a faulty one stays faulty).", _on_install.bind(false), live))
+		items.append(RadialMenu.item("Fit a good one", cost,
+			"A tested part from the spares drawer.", _on_install.bind(true), live))
+		if component_data[d].get("takes_socket", false) and not bench.is_socketed(d):
+			var with_socket: int = bench.install_cost(d, true)
+			var hint := "Solder a socket in first: next time the chip comes out for %d." % costs.get("socket_swap", 1)
+			items.append(RadialMenu.item("Put back in a socket", with_socket, hint, _on_install.bind(false, true), live))
+			items.append(RadialMenu.item("Good one in a socket", with_socket, hint, _on_install.bind(true, true), live))
+		if not psu:
+			items.append(RadialMenu.item("Take in hand", -1, "Look at it from all sides.", _show_in_hand.bind(d)))
+	else:
+		if not component_data[d].get("connector", false):
+			var verb := "Desolder"
+			if psu:
+				verb = "Unplug"
+			elif bench.is_socketed(d) or d == "F1":
+				verb = "Pull out"
+			items.append(RadialMenu.item(verb, bench.remove_cost(d),
+				"Take it out to look at it, or to try the board without it.", _on_remove, live))
+			items.append(RadialMenu.item("Replace", bench.replace_cost(d),
+				"Take it out and fit a known good part in one go.", _on_replace, live))
+		items.append(RadialMenu.item("Touch", look, "How warm is it?", _measure.bind("touch")))
+		items.append(RadialMenu.item("Smell", look, "Burnt? Leaking?", _measure.bind("nose")))
+		items.append(RadialMenu.item("Magnifier", look, "Look for visible damage.", _magnify.bind(d)))
+	items.append(RadialMenu.item("Zoom in", -1, "Look straight down at it.", focus_on.bind(d)))
+	_show_menu(pos, d, items)
+
+
+## Actions on one pin; it is the selected one by now.
+func _pin_menu(pos: Vector2, d: String, pin: int) -> void:
+	var m: int = costs.get("measure", 1)
+	var off := "Switch the power off first." if bench.is_powered() else ""
+	var to := "against " + (_black_name() if black_part != "" else "GND")
+	var items: Array[Dictionary] = [
+		RadialMenu.item("DC V", m, "Voltage against GND.", _measure.bind("dc")),
+		RadialMenu.item("AC V", m, "AC voltage against GND.", _measure.bind("ac")),
+		RadialMenu.item("Logic probe", costs.get("probe", 1), "Low, high, pulsing or floating.", _measure.bind("logic")),
+		RadialMenu.item("Scope", costs.get("probe", 1), "Hook the active scope probe here.", _on_scope),
+		RadialMenu.item("Ω", m, "Resistance %s." % to, _measure.bind("ohm"), off),
+		RadialMenu.item("Diode", m, "Diode test %s." % to, _measure.bind("diode"), off),
+		RadialMenu.item("Resolder", costs.get("reflow", 2), "Fresh solder: mends a cold or cracked joint.", _on_reflow, off),
+		RadialMenu.item("Wire bridge", costs.get("bridge", 4), "A wire to its net: mends a broken trace.", _on_bridge, off),
+	]
+	if black_part == d and black_pin == pin:
+		items.append(RadialMenu.item("Black to GND", -1, "Put the black probe back on GND.", _set_black_gnd))
+	else:
+		items.append(RadialMenu.item("Black probe", -1, "Clip the black probe here, for Ω and Diode.", _set_black_here))
+	items.append(RadialMenu.item("Whole %s" % d, -1, "Actions on the part.", _part_menu.bind(pos, d)))
+	_show_menu(pos, "%s pin %s\n%s" % [d, _pin_label(d, pin), _pin_name(d, pin)], items)
+
+
+## Actions on the whole machine: a click beside the parts.
+func _board_menu(pos: Vector2) -> void:
+	var on: bool = bench.is_powered()
+	var live := "Switch the power off first." if on else ""
+	var flip := func(b: Button) -> void: b.button_pressed = not b.button_pressed
+	var m: int = costs.get("measure", 1)
+	var cart: int = costs.get("cartridge", 1)
+	var items: Array[Dictionary] = [
+		RadialMenu.item("Power off" if on else "Power on", 0 if on else costs.get("power_on", 1), "The machine's switch.",
+			flip.bind(ui.power)),
+		RadialMenu.item("Turn over", -1, "Solder side up, or back.", flip.bind(ui.flip)),
+		RadialMenu.item("Thermal camera", 0 if thermal_on else m, "Colours by temperature.", flip.bind(ui.thermal)),
+		RadialMenu.item("Wait 30 s", 1, "Parts warm up or cool down.", _on_wait),
+		RadialMenu.item("Diag cart", 0 if ui.cart.button_pressed else cart, "Plug it in or out.", flip.bind(ui.cart), live),
+		RadialMenu.item("SID test cart", 0 if ui.sid_cart.button_pressed else cart, "Plug it in or out.",
+			flip.bind(ui.sid_cart), live),
+		RadialMenu.item("Test harness", 0 if ui.harness.button_pressed else cart, "Plug it in or out.",
+			flip.bind(ui.harness), live),
+	]
+	_show_menu(pos, "Board", items)
+
+
+## Empty the two texts, so that _menu_done sees which one the action wrote.
+func _menu_start() -> void:
+	_menu_before = [ui.log.text, ui.reading.text]
+	ui.log.text = ""
+	ui.reading.text = ""
+
+
+## Show what an action said right there: the panel may be scrolled away.
+func _menu_done(at: Vector2) -> void:
+	var text: String = ui.reading.text if ui.reading.text != "" else ui.log.text
+	if ui.log.text == "":
+		ui.log.text = _menu_before[0]
+	if ui.reading.text == "":
+		ui.reading.text = _menu_before[1]
+	if text == "" or ui.menu.visible:
+		return
+	ui.menu_result.text = text
+	ui.menu_result.reset_size()
+	var room := get_viewport().get_visible_rect().size
+	ui.menu_result.position = Vector2(clampf(at.x - ui.menu_result.size.x / 2.0, 8.0,
+		maxf(8.0, room.x - ui.menu_result.size.x - 8.0)), at.y - 60.0)
+	ui.menu_result.visible = true
+	_menu_shown += 1
+	var mine := _menu_shown
+	get_tree().create_timer(4.0).timeout.connect(func() -> void:
+		if mine == _menu_shown:
+			ui.menu_result.visible = false)
 
 
 # Left button in the 3D view (#94): a click picks, on release; moving further
