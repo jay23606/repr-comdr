@@ -11,3 +11,18 @@ cartridge pointed at data bit 7 and one of the 41464 DRAMs had failed.
 U11 holds D4-D7. Failing 41464s on this board often run hot.
 """
 sources = ["https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #2 and #5)"]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U11"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "A black screen is very often bad memory. Plug in the diagnostic cartridge and watch the screen: if it flashes, count the flashes."
+
+[[hints]]
+to = "U11"
+done = ["Ohms U11 pin 17", "Magnify U11"]
+say = "Eight flashes mean data bit 7. The upper four bits live in U11. Before you blame the chip, check its joint: ohms from U11 pin 17 to the CPU, U6 pin 30, should be about zero."
+
+[[hints]]
+to = "U11"
+say = "The joint is good and bit 7 is still wrong, so the memory chip itself is bad. Replace U11."

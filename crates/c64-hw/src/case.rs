@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use crate::fault::Fault;
+use crate::hints::Hint;
 use crate::sim::{Screen, Simulation, Symptoms};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -26,6 +27,9 @@ pub struct Case {
     /// schematic and its place on the board (harder levels, #21).
     #[serde(default)]
     pub unreadable: Vec<String>,
+    /// What Petr says when the player calls him, see [`crate::hints`].
+    #[serde(default)]
+    pub hints: Vec<Hint>,
 }
 
 /// Named difficulty levels, index 0 = level 1.

@@ -549,6 +549,16 @@ func _build_ui() -> void:
 		+ "3 stars within 60 % of the budget, 2 within budget, 1 over budget.\n"
 		+ "Reading documentation is free.")
 	ui.effort.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui.petr = Button.new()
+	ui.petr.text = "Call Petr  ·%d" % costs.get("hint", 0)
+	ui.petr.tooltip_text = ("Stuck? Petr is a clever guy and tells you the next step.\n"
+		+ "His time is precious: it costs as much as replacing four chips.\n"
+		+ "Repeating what he already said is free.")
+	ui.petr.pressed.connect(_on_petr)
+	job.add_child(ui.petr)
+	ui.petr_says = _wrap(_label(job, ""))
+	ui.petr_says.add_theme_color_override("font_color", Color("8fc8f0"))
+	ui.petr_says.visible = false
 
 	# 2. Machine
 	var machine := _section(v, "MACHINE")
@@ -1204,6 +1214,7 @@ func _load_case(id: String, hidden := false) -> void:
 	readings.clear()
 	ui.history.text = ""
 	ui.log.text = ""
+	ui.petr_says.visible = false
 	selected = ""
 	_show_in_hand("")
 	_fill_links(ui.board_docs, bench.board_docs(), 1)
@@ -1572,6 +1583,13 @@ func _reveal_job() -> void:
 		if ui.case_select.get_item_text(i) == info.get("id", ""):
 			ui.case_select.select(i)
 	job_hidden = false
+
+
+## Call Petr (#80): the last advice stays under the button.
+func _on_petr() -> void:
+	ui.petr_says.text = "Petr: \"%s\"" % bench.call_petr()
+	ui.petr_says.visible = true
+	_refresh()
 
 
 func _on_evaluate() -> void:

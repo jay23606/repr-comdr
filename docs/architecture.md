@@ -243,6 +243,19 @@ rozpočtu, 2 do 100 %, 1 nad rozpočet. Hráč je tak odměněn za přemýšlen�
 pájením, ale nikdy neuvízne. Rozpočet místo prostého sčítání bodů proto, že
 hráč průběžně vidí, kolik mu zbývá, a ví, co je „dobrý výkon“.
 
+### Nápověda „Call Petr“ (#80)
+
+Když se hráč zasekne, zavolá Petrovi (tlačítko v sekci JOB). Každý případ má v
+TOML seznam `[[hints]]` v pořadí dobrého postupu: `to` = vadný díl, ke kterému
+rada vede, `done` = záznamy pracovního deníku, které dokazují, že krok už hráč
+udělal, `say` = co Petr řekne. Poslední rada k dílu jmenuje opravu a `done`
+nemá. `hints::advise` vybere první radu, kterou hráč ještě potřebuje: přeskočí
+udělané kroky (pozdější krok u téhož dílu platí i za dřívější) a opravené díly.
+Nová rada stojí `COST_HINT` = 68 bodů, tedy výměnu 4 čipů s 28 piny; to je
+často víc než celý rozpočet, takže rada obvykle stojí hvězdy. Opakování a
+„už je to opravené“ jsou zdarma. Nový případ musí mít rady ke každé závadě,
+hlídá test.
+
 ## Dokumentace k dílům
 
 `data/docs.toml` přiřazuje k dílům odkazy (datasheet, pinout, wiki, schéma,

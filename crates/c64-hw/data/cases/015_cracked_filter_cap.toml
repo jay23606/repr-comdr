@@ -23,3 +23,18 @@ sources = [
   "https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html (filter capacitors depend on the SID type)",
   "https://midibox.org/forums/topic/3561-mbsid-with-faulty-filter-what-caps-to-use (faulty filter traced to the filter caps)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "C71"
+done = ["Plug repr-comdr SID test cartridge"]
+say = "The sound plays, only the filter is gone. Plug in the SID test cartridge and listen to the FILTER step. It should sweep, not stay flat."
+
+[[hints]]
+to = "C71"
+done = ["Magnify C70", "Magnify C71"]
+say = "The filter needs two small capacitors next to the SID, C70 and C71. The chip is usually fine. Look at both with the magnifier."
+
+[[hints]]
+to = "C71"
+say = "C71 has a crack right through the body. Replace C71."

@@ -16,3 +16,18 @@ sources = [
   "http://tech.guitarsite.de/c64_scope.html (+9 V for SID U9 pin 28 from 9 V AC)",
   "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #1, #3: fuse)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "F1"
+done = ["U9 pin 28"]
+say = "No sound but a good picture? The sound chip has its own supply. Measure DC on U9 pin 28, it should be about 9 V."
+
+[[hints]]
+to = "F1"
+done = ["F1", "CR2", "C63 pin 1"]
+say = "That 9 V is made on the board from the 9 V AC of the brick. Measure AC on both ends of the fuse F1."
+
+[[hints]]
+to = "F1"
+say = "AC goes into F1 and does not come out: the fuse is blown, you can even see the broken wire inside. Check that C63 is not shorted, then replace F1."

@@ -9,3 +9,18 @@ Based on a documented repair of a 250469 Rev 4.1 that started with garbled
 characters; a broken character ROM at U5 was replaced and the machine worked.
 """
 sources = ["https://www.breadbox64.com/c64-repair-logs/commodore64c/assy-250469-rev-4-1"]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U5"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "The machine runs, only the letters are wrong. Plug in the diagnostic cartridge: it says whether RAM is all right, and then it is not the RAM."
+
+[[hints]]
+to = "U5"
+done = ["U5 pin 24"]
+say = "The shapes of the letters come from one chip, the character ROM U5. Measure its supply first: 5 V on pin 24."
+
+[[hints]]
+to = "U5"
+say = "U5 has its 5 V and still draws rubbish. The character ROM is dead, replace U5."

@@ -22,3 +22,18 @@ sources = [
   "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6567.zip (6567 pin configuration: pin 4 = DB3; 8565 pin compatible)",
   "board 250469 data: U7 = 8565 VIC-II (rr, moc, bb sources there)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U7"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "Plug in the diagnostic cartridge. If you get text in wrong letters, the CPU and the memory live, and the trouble is around the video chip."
+
+[[hints]]
+to = "U7"
+done = ["Magnify U7", "U7 pin 4"]
+say = "The video chip U7 reads its letters over the data bus, and it runs hot. Heat cracks solder. Look at the legs of U7 with the magnifier."
+
+[[hints]]
+to = "U7"
+say = "Leg 4 of U7, that is D3, has a cracked joint. Resolder pin 4, the chip itself is fine."

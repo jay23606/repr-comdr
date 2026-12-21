@@ -11,3 +11,18 @@ check for a blank screen on power-up. A dead PLA no longer selects the
 KERNAL ROM, so the CPU runs garbage.
 """
 sources = ["Commodore C64/C64C Service Manual 314001-03, troubleshooting table ('Blank screen on power up')"]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U8"
+done = ["Plug repr-comdr"]
+say = "Black screen, but the light is on? Plug in my kind of cartridge, the diagnostic one. It does not need the KERNAL or the BASIC ROM. If even that stays black and does not blink, the memory map itself is broken."
+
+[[hints]]
+to = "U8"
+done = ["U4 pin 22", "U5 pin 20"]
+say = "Somebody has to select the chips. Put the logic probe on the KERNAL's chip select, U4 pin 22. On a running machine it pulses. If it floats, nobody drives it."
+
+[[hints]]
+to = "U8"
+say = "The chip selects come out of the big one, U8, the PLA. If it drives nothing although it has its 5 V, it is dead. Replace U8."

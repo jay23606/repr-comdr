@@ -23,3 +23,27 @@ sources = [
   "https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide (250469 electrolytics incl. C66)",
   "https://ist.uwaterloo.ca/~schepers/MJK/no_sound.html (no sound flowchart)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U11"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "A wet machine has more than one fault. Get the picture first: plug in the diagnostic cartridge and count the flashes of the screen."
+
+[[hints]]
+to = "U11"
+done = ["Ohms U11 pin 17", "Magnify U11"]
+say = "Eight flashes, so data bit 7. You can't read the label, but bits 4 to 7 are in U11. Check the joint of pin 17 against U6 pin 30 before you desolder anything."
+
+[[hints]]
+to = "U11"
+say = "The joint is fine, the memory chip is not. Replace U11."
+
+[[hints]]
+to = "C66"
+done = ["U9 pin 28"]
+say = "Now the silence. Measure U9 pin 28, the sound chip wants about 9 V DC there."
+
+[[hints]]
+to = "C66"
+say = "The 9 V is made from about 22 V on C66, and C66 sits at zero because it is shorted. Look at it with the magnifier if you don't believe me. Replace C66."

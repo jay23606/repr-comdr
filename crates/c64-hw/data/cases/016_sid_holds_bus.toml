@@ -22,3 +22,18 @@ sources = [
   "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6581.zip (6581 pin configuration: 15-22 = D0-D7; 8580 pin compatible)",
   "board 250469 data: U9 = 8580 SID on the CPU data bus (rr, moc, bb sources there)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U9"
+done = ["U6 pin 34", "U7 pin 4", "U9 pin 18"]
+say = "Even a test cartridge stays black, so the data bus is not free. Go along the CPU's data pins, U6 pins 30 to 37, with the logic probe. All of them should pulse."
+
+[[hints]]
+to = "U9"
+done = ["Desolder U9", "Remove U9", "Pull U9"]
+say = "D3 sits low all the time, some chip is holding it down. The customer heard a loud crack from the speakers. Which chip is connected to the sound output?"
+
+[[hints]]
+to = "U9"
+say = "The SID, U9. Its pin 18 is on D3 and it shorts the line. Take U9 out and the machine starts; put a new one in."

@@ -13,6 +13,7 @@
 //!   with a set of faults, and answers instrument measurements.
 //! - [`case`]: a repair case = board + hidden faults + customer story.
 //! - [`effort`]: effort points the player spends, budget and rating.
+//! - [`hints`]: advice for a stuck player, following the work done so far.
 //! - [`docs`]: links to datasheets and schematics for each part.
 
 pub mod asm;
@@ -22,6 +23,7 @@ pub mod docs;
 pub mod effort;
 pub mod fault;
 pub mod firmware;
+pub mod hints;
 pub mod machine;
 pub mod network;
 pub mod pla;

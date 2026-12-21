@@ -20,3 +20,18 @@ sources = [
   "41464 datasheet pinout (A0-A7 = pins 14, 13, 12, 11, 8, 7, 6, 10)",
   "board 250469 data: U10 = 41464 holding D0-D3 (rr, moc, rrr sources there)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U10"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "The same thing in two places means the memory mixes up its addresses. Plug in the diagnostic cartridge and look closely: are the wrong letters completely wrong, or just a little?"
+
+[[hints]]
+to = "U10"
+done = ["U10"]
+say = "Only the lower half of each byte is wrong. The lower four bits, D0 to D3, are in U10. U11 with the upper four is fine."
+
+[[hints]]
+to = "U10"
+say = "Both memory chips get the same address lines and only one mixes them up, so the fault is inside it. Replace U10."

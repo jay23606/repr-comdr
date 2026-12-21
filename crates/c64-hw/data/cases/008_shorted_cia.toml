@@ -18,3 +18,18 @@ on one documented repair.
 sources = [
   "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-left-corrected2.gif (U1 6526 VCC pin 20, +5V rail)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U1"
+done = ["PSU pin 4"]
+say = "The light barely glows? Measure the 5 V at the brick, PSU pin 4. A good brick that drops to 2 V is being dragged down by a short on the board."
+
+[[hints]]
+to = "U1"
+done = ["Thermal camera", "Touch", "Sniff", "Magnify U1"]
+say = "Something eats all that current and turns it into heat. Leave it on for half a minute and look with the thermal camera, or use your finger."
+
+[[hints]]
+to = "U1"
+say = "One chip is far too hot: U1. Its supply is shorted inside. Switch off and replace U1."

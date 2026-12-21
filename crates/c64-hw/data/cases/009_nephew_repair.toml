@@ -21,3 +21,27 @@ sources = [
   "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #1, #3: fuse)",
   "https://www.breadbox64.com/c64-repair-logs/commodore64c/assy-250469-rev-4-1 (character ROM)",
 ]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "U5"
+done = ["Plug repr-comdr diagnostic cartridge"]
+say = "Two complaints, maybe two faults. Take the screen first. The diagnostic cartridge tells you whether RAM is good; if it is, only the letters are wrong."
+
+[[hints]]
+to = "U5"
+done = ["U5 pin 24", "U4 pin 28"]
+say = "The letters are drawn from the character ROM. The label is scraped off, so find it in the schematic: it is U5, the 24-pin one. U4 beside it is the KERNAL, leave that one alone."
+
+[[hints]]
+to = "U5"
+say = "U5 has its 5 V on pin 24 and the letters are still rubbish. Replace U5."
+
+[[hints]]
+to = "F1"
+done = ["U9 pin 28"]
+say = "Now the sound. Measure the supply of the sound chip, U9 pin 28. It should be about 9 V."
+
+[[hints]]
+to = "F1"
+say = "No 9 V there. It is made from the 9 V AC behind the fuse F1, and F1 is blown. Replace it."
