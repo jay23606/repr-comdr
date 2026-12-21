@@ -655,9 +655,7 @@ impl Simulation {
     /// Replace a component with a known good part. Removes its faults.
     /// Refused while powered (that is how you kill the new part too).
     pub fn replace(&mut self, designator: &str) -> Result<(), String> {
-        if self.board.component(designator).is_none() {
-            return Err(format!("no component {designator}"));
-        }
+        self.check_replaceable(designator)?;
         if self.powered {
             return Err("switch the machine off before desoldering".into());
         }
@@ -669,12 +667,21 @@ impl Simulation {
         Ok(())
     }
 
+    /// Connectors stay on the board; unknown parts cannot come out either.
+    fn check_replaceable(&self, designator: &str) -> Result<(), String> {
+        match self.board.component(designator) {
+            None => Err(format!("no component {designator}")),
+            Some(c) if c.kind == ComponentKind::Connector => Err(format!(
+                "{designator} is a connector: it stays on the board"
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
     /// Take a part out of the board: pull it from its socket, unplug it, or
     /// desolder it. The part keeps its faults; the board runs without it.
     pub fn remove(&mut self, designator: &str) -> Result<(), String> {
-        if self.board.component(designator).is_none() {
-            return Err(format!("no component {designator}"));
-        }
+        self.check_replaceable(designator)?;
         if self.powered {
             return Err("switch the machine off before removing parts".into());
         }
@@ -1890,6 +1897,28 @@ mod tests {
 
     fn off(faults: Vec<Fault>) -> Simulation {
         Simulation::new(builtin::board("250469").unwrap(), faults)
+    }
+
+    #[test]
+    fn ports_can_be_measured_but_not_desoldered() {
+        let mut s = sim(vec![]);
+        // +5 V at the power input, user port, cassette port, control ports.
+        for (d, pin) in [("CN7", 4), ("CN2", 2), ("CN3", 2), ("CN8", 7), ("CN9", 7)] {
+            let v = s.measure_dc(d, pin).unwrap();
+            assert!((v - 5.0).abs() < 0.15, "{d} pin {pin}: {v}");
+        }
+        // 9 V AC reaches the user port through F1 only.
+        assert!(s.measure_ac("CN2", 11).unwrap() > 8.0);
+        let f1 = sim(vec![Fault::Open {
+            component: "F1".into(),
+        }]);
+        assert!(f1.measure_ac("CN2", 11).unwrap() < 0.5);
+        assert!(f1.measure_ac("CN7", 7).unwrap() > 8.0);
+        // The bus is alive at the cartridge port.
+        assert_eq!(s.probe_logic("CN6", 21), Ok(LogicLevel::Pulsing));
+        s.set_power(false);
+        assert!(s.remove("CN6").is_err() && s.replace("CN6").is_err());
+        assert!(!s.is_removed("CN6"));
     }
 
     #[test]

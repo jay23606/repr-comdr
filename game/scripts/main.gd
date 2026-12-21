@@ -62,7 +62,9 @@ var offboard_root: Node3D  # PSU and power LED: they stay when the board turns o
 var board_flipped := false
 var board_lift := 0.0  # tallest part: how far the turned board rests above the mat
 var hovered_pin := -1
+var hovered_pad := ""
 const BoardWear = preload("res://scripts/board_wear.gd")
+const Connectors = preload("res://scripts/connectors.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
 var _glance_t := 0.0
@@ -240,6 +242,10 @@ func _build_board() -> void:
 		var cap := PartTextures.electrolytic(c, MM) if PartTextures.is_electrolytic(c) else {}
 		if not cap.is_empty():
 			h = cap.height
+		var conn := {}
+		if Connectors.handles(d):
+			conn = Connectors.build(d, sz, board_model.pad_offsets(d, pos + sz / 2.0), MM)
+			h = conn.height
 		var center := origin + Vector3((pos.x + sz.x / 2.0) * MM, 0.0016 + h / 2.0,
 			(pos.y + sz.y / 2.0) * MM)
 		# One node per part place: the body comes and goes, the place stays
@@ -251,7 +257,10 @@ func _build_board() -> void:
 		if not off_board:
 			board_lift = maxf(board_lift, h)
 		var mi: MeshInstance3D
-		if cap.is_empty():
+		if not conn.is_empty():
+			mi = conn.body
+			place.add_child(mi)
+		elif cap.is_empty():
 			mi = _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
 		else:
 			mi = cap.body
@@ -263,6 +272,8 @@ func _build_board() -> void:
 		var q: MeshInstance3D = null
 		if not cap.is_empty():
 			q = cap.top  # drawn can: same with or without photos
+		elif not conn.is_empty():
+			pass  # drawn from all sides
 		elif tex != null:
 			q = PartTextures.top_quad(tex, Vector2(sz.x, sz.y) * MM, h / 2.0,
 				part_textures.rotation_for(d, sz))
@@ -299,6 +310,9 @@ func _build_board() -> void:
 		var bs := BoxShape3D.new()
 		bs.size = Vector3(sz.x * MM, h, sz.y * MM)
 		shape.shape = bs
+		if not conn.is_empty():
+			bs.size = conn.pick.size
+			body.position = conn.pick.get_center()
 		body.add_child(shape)
 		place.add_child(body)
 
@@ -315,6 +329,10 @@ func _build_board() -> void:
 			label.outline_size = 4
 			label.position = Vector3(0, 0.0003, (sz.y / 2.0 + 1.2) * MM) if sz.x >= sz.y \
 				else Vector3((sz.x / 2.0 + 1.2) * MM, 0.0003, 0)
+			if d == "CN6":
+				label.position.z += 0.0095  # in front of its two rows of legs
+			elif not conn.is_empty() and pos.x + sz.x > size_mm.x - 5.0:
+				label.position.x *= -1.0  # ports on the right edge: inboard
 			if sz.x < sz.y:
 				label.rotation_degrees = Vector3(-90, 90, 0)
 		elif (photo_nodes.has(d) or not cap.is_empty()) and board_tex != null:
@@ -1109,7 +1127,7 @@ func _select(d: String) -> void:
 	_update_part_buttons()
 	for p in c.pins:
 		var mark := "" if p.sourced else "  (unsourced)"
-		ui.pin_select.add_item("pin %d  %s%s" % [p.number, p.name, mark], p.number)
+		ui.pin_select.add_item("pin %s  %s%s" % [_pin_label(d, p.number), p.name, mark], p.number)
 	if c.pins.is_empty():
 		ui.pin_select.add_item("(no pins modelled yet)", -1)
 
@@ -1121,8 +1139,9 @@ func _update_part_buttons() -> void:
 	var out: bool = has and bench.is_removed(d)
 	var sock: bool = has and bench.is_socketed(d)
 	var psu := d == "PSU"
-	ui.remove.visible = has and not out
-	ui.replace.visible = has and not out
+	var fixed: bool = has and component_data[d].get("connector", false)
+	ui.remove.visible = has and not out and not fixed
+	ui.replace.visible = has and not out and not fixed
 	ui.socket.visible = out and not sock and component_data[d].get("takes_socket", false)
 	ui.refit.visible = out
 	ui.fit_new.visible = out
@@ -1170,6 +1189,15 @@ func _pin_name(d: String, pin: int) -> String:
 	return ""
 
 
+## The pin as printed on the board: its number, or the contact's letter on
+## the edge connectors ("C" on the user port).
+func _pin_label(d: String, pin: int) -> String:
+	for p in component_data.get(d, {}).get("pins", []):
+		if p.number == pin and p.get("pad", "") != "":
+			return p.pad
+	return str(pin)
+
+
 func _on_remove() -> void:
 	if selected == "":
 		return
@@ -1208,20 +1236,21 @@ func _measure(tool: String) -> void:
 	if pin < 0:
 		ui.reading.text = "No pins modelled for this part yet."
 		return
+	var pl := _pin_label(selected, pin)
 	var r := ""
 	match tool:
 		"dc":
-			r = "%s pin %d: %.2f V DC" % [selected, pin, bench.measure_dc(selected, pin)]
+			r = "%s pin %s: %.2f V DC" % [selected, pl, bench.measure_dc(selected, pin)]
 		"ac":
-			r = "%s pin %d: %.2f V AC" % [selected, pin, bench.measure_ac(selected, pin)]
+			r = "%s pin %s: %.2f V AC" % [selected, pl, bench.measure_ac(selected, pin)]
 		"ohm":
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before measuring resistance."
 				return
 			if black_part == "":
-				r = "%s pin %d to GND: %s" % [selected, pin, _ohms_text(bench.measure_ohms(selected, pin))]
+				r = "%s pin %s to GND: %s" % [selected, pl, _ohms_text(bench.measure_ohms(selected, pin))]
 			else:
-				r = "%s pin %d to %s: %s" % [selected, pin, _black_name(), _ohms_text(
+				r = "%s pin %s to %s: %s" % [selected, pl, _black_name(), _ohms_text(
 					bench.measure_ohms_between(selected, pin, black_part, black_pin))]
 		"diode":
 			if bench.is_powered():
@@ -1229,19 +1258,19 @@ func _measure(tool: String) -> void:
 				return
 			if black_part == "":
 				var d: PackedFloat64Array = bench.measure_diode(selected, pin)
-				r = "%s pin %d diode: red on pin %s, red on GND %s" % [selected, pin, _diode_text(d[0]), _diode_text(d[1])]
+				r = "%s pin %s diode: red on pin %s, red on GND %s" % [selected, pl, _diode_text(d[0]), _diode_text(d[1])]
 			else:
 				var d: PackedFloat64Array = bench.measure_diode_between(selected, pin, black_part, black_pin)
-				r = "%s pin %d / %s diode: red on %s pin %d %s, red on %s %s" % [selected, pin,
-					_black_name(), selected, pin, _diode_text(d[0]), _black_name(), _diode_text(d[1])]
+				r = "%s pin %s / %s diode: red on %s pin %s %s, red on %s %s" % [selected, pl,
+					_black_name(), selected, pl, _diode_text(d[0]), _black_name(), _diode_text(d[1])]
 		"logic":
-			r = "%s pin %d: %s" % [selected, pin, bench.probe_logic(selected, pin).to_upper()]
+			r = "%s pin %s: %s" % [selected, pl, bench.probe_logic(selected, pin).to_upper()]
 		"amp":
 			var a: float = bench.measure_current(selected, pin)
 			if is_nan(a):
 				ui.reading.text = "The ammeter goes in series with a supply lead: select PSU and its +5 V pin."
 				return
-			r = "%s pin %d: %.3f A DC" % [selected, pin, a]
+			r = "%s pin %s: %.3f A DC" % [selected, pl, a]
 		"touch":
 			r = "%s feels %s" % [selected, _feel(bench.touch(selected))]
 		"nose":
@@ -1290,7 +1319,7 @@ var black_pin := 0
 
 
 func _black_name() -> String:
-	return "GND" if black_part == "" else "%s pin %d" % [black_part, black_pin]
+	return "GND" if black_part == "" else "%s pin %s" % [black_part, _pin_label(black_part, black_pin)]
 
 
 func _show_black() -> void:
@@ -1388,7 +1417,7 @@ func _on_reflow() -> void:
 		return
 	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
 	var err: String = bench.reflow(selected, pin)
-	ui.log.text = err if err != "" else "%s pin %d resoldered." % [selected, pin]
+	ui.log.text = err if err != "" else "%s pin %s resoldered." % [selected, _pin_label(selected, pin)]
 	_refresh()
 
 
@@ -1398,7 +1427,7 @@ func _on_bridge() -> void:
 		return
 	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
 	var err: String = bench.bridge(selected, pin)
-	ui.log.text = err if err != "" else "Wire bridge soldered from %s pin %d to its net." % [selected, pin]
+	ui.log.text = err if err != "" else "Wire bridge soldered from %s pin %s to its net." % [selected, _pin_label(selected, pin)]
 	_refresh()
 
 
@@ -1627,6 +1656,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var over := _hit_at(event.position) if event.button_mask == 0 else {}
 		hovered_pin = over.get("pin", -1)
+		hovered_pad = over.get("pad", "")
 		_hover(over.get("d", ""), event.position)
 		_move_loupe(event.position)
 		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
@@ -1822,8 +1852,8 @@ func _capture_scope() -> void:
 		if peak <= v * 3.8:  # fits above and below the centre line
 			scope_vdiv = v
 			break
-	ui.scope_info.text = "%s pin %d   %s V/div   %s/div   0 V = centre" % [
-		scope_part, scope_pin, str(scope_vdiv), TIMEBASES[ui.timebase.selected][0]]
+	ui.scope_info.text = "%s pin %s   %s V/div   %s/div   0 V = centre" % [
+		scope_part, _pin_label(scope_part, scope_pin), str(scope_vdiv), TIMEBASES[ui.timebase.selected][0]]
 	ui.scope_screen.queue_redraw()
 
 
@@ -2013,6 +2043,8 @@ func _paint_thermal() -> void:
 	temps = bench.temperatures()
 	for d in component_nodes:
 		var m: StandardMaterial3D = component_nodes[d].material_override
+		if m.has_meta("ghost"):
+			continue
 		if not m.has_meta("base_color"):
 			m.set_meta("base_color", m.albedo_color)
 		if m.albedo_texture != null:  # drawn sleeve: false colour only
@@ -2052,7 +2084,11 @@ func _hover(d: String, pos := Vector2.ZERO) -> void:
 		var part := c_part(d)
 		ui.hover_label.text = d if part == "" else "%s  %s" % [d, part]
 		if hovered_pin >= 0:
-			ui.hover_label.text = "%s pin %d %s" % [d, hovered_pin, _pin_name(d, hovered_pin)]
+			ui.hover_label.text = "%s pin %s %s" % [d, _pin_label(d, hovered_pin), _pin_name(d, hovered_pin)]
+		elif hovered_pad != "" and component_data[d].get("connector", false):
+			# A contact the simulation has no net for: still say what it is.
+			ui.hover_label.text = "%s pin %s %s (not simulated)" % [d, hovered_pad,
+				board_model.pad_signal(d, hovered_pad)]
 		if thermal_on and temps.has(d):
 			ui.hover_label.text += "   %.0f °C" % temps[d]
 		ui.hover_label.position = pos + Vector2(16, 12)
@@ -2066,6 +2102,8 @@ func _glow(d: String) -> void:
 	if photo_nodes.has(d):
 		mats.append(photo_nodes[d].material_override)
 	for m in mats:
+		if m.has_meta("ghost"):
+			m.albedo_color.a = 0.35 if d == selected or d == hovered else 0.0
 		if d == selected:
 			m.emission_enabled = true
 			m.emission = Color(0.9, 0.6, 0.1)

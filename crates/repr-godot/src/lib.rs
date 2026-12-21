@@ -132,6 +132,7 @@ impl RepairBench {
             d.set("part", if unreadable { "" } else { c.part.as_str() });
             d.set("unreadable", unreadable);
             d.set("off_board", c.off_board);
+            d.set("connector", c.kind == c64_hw::ComponentKind::Connector);
             d.set("pos_mm", Vector2::new(c.pos_mm[0], c.pos_mm[1]));
             d.set("size_mm", Vector2::new(c.size_mm[0], c.size_mm[1]));
             d.set("verified", c.verified);
@@ -155,6 +156,7 @@ impl RepairBench {
                 let mut pd = VarDictionary::new();
                 pd.set("number", p.number as i64);
                 pd.set("name", p.name.as_str());
+                pd.set("pad", p.pad.as_deref().unwrap_or(""));
                 pd.set("sourced", p.src.is_some());
                 pins.push(&pd);
             }
