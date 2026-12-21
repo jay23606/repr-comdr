@@ -36,6 +36,8 @@ pub const FRAME_W: usize = 384;
 pub const FRAME_H: usize = 272;
 const BORDER_X: usize = 32;
 const BORDER_Y: usize = 36;
+/// First frame line of the KERNAL typing area (text row 6, below READY.).
+pub const TYPING_TOP: usize = BORDER_Y + 6 * 8;
 
 /// The 16 VIC-II colours as sRGB. Values from Philip "Pepto" Timmermann's
 /// measurements of a PAL VIC-II (www.pepto.de/projects/colorvic/); numbers
@@ -401,6 +403,8 @@ pub struct C64Bus {
     cart: Option<Cartridge>,
     ram: Vec<u8>,
     color: [u8; 1024],
+    /// Pressed keys: bit r of `keys[c]` = key at keyboard column c, row r.
+    keys: [u8; 8],
     vic: [u8; 64],
     sid: [u8; 32],
     /// SID writes (cycle, register, value) not yet rendered to sound.
@@ -435,6 +439,20 @@ impl C64Bus {
                 0x00FF | (swapped << 8)
             };
         }
+        if n == 0 {
+            // A pressed key connects column line PA c to row line PB r:
+            // a column driven low pulls the row low (and vice versa).
+            for c in 0..8 {
+                for r in 0..8 {
+                    if self.keys[c] & (1 << r) != 0 {
+                        let (pa, pb) = (1u16 << c, 1u16 << (8 + r));
+                        if lines & pa == 0 || lines & pb == 0 {
+                            lines &= !(pa | pb);
+                        }
+                    }
+                }
+            }
+        }
         let (mask, val) = self.wiring.cia_port_stuck[n];
         (lines & !mask) | (val & mask)
     }
@@ -450,6 +468,7 @@ impl C64Bus {
             cart,
             ram,
             color: [0; 1024],
+            keys: [0; 8],
             vic: [0; 64],
             sid: [0; 32],
             sid_log: Vec::new(),
@@ -967,6 +986,17 @@ impl Machine {
     /// RAM content as stored in the chips (debugging and tests).
     pub fn ram(&self, addr: u16) -> u8 {
         self.cpu.memory.ram[addr as usize]
+    }
+
+    /// Press (`down`) or release the key at keyboard matrix `column`, `row`.
+    pub fn set_key(&mut self, column: usize, row: usize, down: bool) {
+        let bit = 1u8 << (row & 7);
+        let k = &mut self.cpu.memory.keys[column & 7];
+        if down {
+            *k |= bit;
+        } else {
+            *k &= !bit;
+        }
     }
 
     /// Colour RAM nibble at `index` (0-1023), as stored.

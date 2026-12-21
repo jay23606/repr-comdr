@@ -89,8 +89,13 @@ odpovídá:
 náš **otevřený KERNAL** (`rom/kernal.s`, MIT): reset, zásobník, inicializace
 CIA/portu/SID, vymazání RAM a test RAM od $0800 výš (zastaví se na prvním
 vadném bajtu, takže vadná horní RAM ukáže méně „BYTES FREE“; zdravá deska
-38911), nastavení VIC-II, úvodní řádek, „READY.“ a blikající kurzor. BASIC,
-klávesnice a přerušení zatím nejsou. V U5 je **vlastní znaková ROM**: náš font
+38911), nastavení VIC-II, úvodní řádek, „READY.“ a blikající kurzor. KERNAL
+čte **klávesnici** (matice 8×8 přes CIA 1: PA vybírá sloupec, PB čte řádky)
+a píše znaky na obrazovku od 7. řádku (písmena, číslice, mezera, RETURN, DEL).
+Ve hře klávesa F3 (nebo „Type on the C64“ v panelu VIEW) udělá z klávesnice PC
+klávesnici C64. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
+Referenční deska klávesy nedostává, proto se po psaní obraz porovnává jen nad
+oblastí psaní. BASIC a přerušení zatím nejsou. V U5 je **vlastní znaková ROM**: náš font
 5×7, malá písmena, vlastní grafické znaky a inverzní poloviny jako na skutečném
 čipu. Obě se sestaví naším assemblerem při startu.
 
@@ -334,7 +339,7 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    (studený / vlažný / teplý / horký / nejde udržet). Dál: zvlnění a proudy
    větve 9 V AC, ověřit odběry čipů proti datasheetům.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
-   KERNAL a znaková ROM~~ (hotovo, viz výše). Dál: klávesnice a jednoduchý
+   KERNAL a znaková ROM~~ (hotovo, viz výše), ~~klávesnice~~ (hotovo). Dál: jednoduchý
    monitor/BASIC v našem KERNALu; časování po cyklech (VIC-II krade cykly);
    závady adresních linek DRAM a zaseknuté piny dalších čipů; ~~zvuk ze SID~~
    (hotovo bez filtru; dál filtr a čtení OSC3/ENV3).

@@ -410,6 +410,27 @@ func _initialize() -> void:
 		"diag cart: keyboard port bad bit 3: %s" % [rows[19] if rows.size() > 19 else rows])
 	scene.ui.power.button_pressed = false
 
+	# Typing (roadmap 3): F3 turns the PC keyboard into the C64 one.
+	scene._load_case("004_char_rom")
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	var f3 := InputEventKey.new()
+	f3.keycode = KEY_F3
+	f3.pressed = true
+	scene._input(f3)
+	check(scene.ui.type_toggle.button_pressed, "F3 starts typing mode")
+	for down in [true, false]:
+		var hk := InputEventKey.new()
+		hk.physical_keycode = KEY_H
+		hk.pressed = down
+		scene._input(hk)
+		scene.bench.wait(0.2)
+	var typed: PackedStringArray = scene.bench.screen_text()
+	check(typed.size() > 6 and typed[6].begins_with("H"), "typed H on the TV: %s" % [typed])
+	scene._input(f3)
+	check(not scene.ui.type_toggle.button_pressed, "F3 stops typing mode")
+	scene.ui.power.button_pressed = false
+
 	# Oscilloscope (roadmap 4): a clock on the healthy board is a square wave.
 	scene._load_case("004_char_rom")
 	scene.ui.power.button_pressed = true

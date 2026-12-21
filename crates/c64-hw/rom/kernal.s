@@ -13,8 +13,12 @@
 ;     the first byte that does not hold $55/$AA -> fewer "BYTES FREE".
 ;  3. VIC-II init (screen $0400, characters from the character ROM),
 ;     clear screen, banner, BYTES FREE, READY. and a blinking cursor.
+;  4. Keyboard: the matrix is scanned every frame by polling CIA 1 (port A
+;     selects a column, port B reads it); new keys are echoed at the cursor,
+;     RETURN starts a new line, DEL deletes. A dead CIA 1 port line kills a
+;     column of keys, like on the real machine.
 ;
-; Not there yet: BASIC, keyboard, interrupts, cartridge autostart.
+; Not there yet: BASIC, interrupts, shift, cartridge autostart.
 
 VIC      = $D000
 BORDER   = $D020
@@ -39,6 +43,9 @@ started  = $0A
 sptr     = $10          ; 2 bytes
 dst      = $12          ; 2 bytes
 cdst     = $14          ; 2 bytes
+cur      = $16          ; 2 bytes, cursor address in screen RAM
+lastkey  = $18          ; matrix index of the key held at the last scan, $FF none
+blink    = $19          ; frames to the next cursor blink
 
 CURSOR   = SCREEN + 6*40
 
@@ -53,14 +60,142 @@ reset:  sei
         jsr cint
         jsr banner
 
-idle:   ldx #25                 ; blink the cursor twice a second
-@wait:  jsr waitframe
-        dex
-        bne @wait
-        lda CURSOR
+        lda #<CURSOR
+        sta cur
+        lda #>CURSOR
+        sta cur+1
+        lda #$FF
+        sta lastkey
+        lda #25
+        sta blink
+
+idle:   jsr waitframe
+        jsr scankey
+        cmp lastkey
+        beq @same
+        sta lastkey
+        cmp #$FF
+        beq @same
+        tax
+        lda keymap,x
+        jsr typed
+@same:  dec blink               ; blink the cursor twice a second
+        bne idle
+        lda #25
+        sta blink
+        ldy #0
+        lda (cur),y
         eor #$80
-        sta CURSOR
+        sta (cur),y
         jmp idle
+
+; Scan the keyboard matrix. Out: A = column*8 + row of the first key down,
+; $FF when none.
+scankey:
+        ldx #0                  ; column (port A bit)
+@col:   lda colsel,x
+        sta CIA1
+        lda CIA1+1
+        cmp #$FF
+        bne @hit
+        inx
+        cpx #8
+        bne @col
+        lda #$FF
+        rts
+@hit:   ldy #0                  ; first row bit that is low
+@row:   lsr a
+        bcc @found
+        iny
+        bne @row
+@found: sty tmp
+        txa
+        asl a
+        asl a
+        asl a
+        ora tmp
+        rts
+
+colsel: .byte $FE, $FD, $FB, $F7, $EF, $DF, $BF, $7F
+
+; Echo a screen code (A) at the cursor; $FD = RETURN, $FE = DEL, $FF = a key
+; we do not handle.
+typed:  cmp #$FF
+        beq @out
+        pha
+        ldy #0                  ; cursor off at the old place
+        lda (cur),y
+        and #$7F
+        sta (cur),y
+        pla
+        cmp #$FD
+        beq @ret
+        cmp #$FE
+        beq @del
+        sta (cur),y
+        inc cur
+        bne @wrap
+        inc cur+1
+        jmp @wrap
+@ret:   lda cur                 ; start of the next line: add 40 until past
+        sec
+        sbc #<SCREEN
+        sta tmp
+        lda cur+1
+        sbc #>SCREEN
+@mod:   tax                     ; (A:tmp) = offset; reduce to the column
+        lda tmp
+        sec
+        sbc #40
+        sta tmp
+        txa
+        sbc #0
+        bcs @mod
+        lda tmp                 ; tmp = column - 40 (negative)
+        eor #$FF
+        clc
+        adc #1                  ; 40 - column
+        clc
+        adc cur
+        sta cur
+        bcc @wrap
+        inc cur+1
+        jmp @wrap
+@del:   lda cur
+        cmp #<CURSOR
+        bne @back
+        lda cur+1
+        cmp #>CURSOR
+        beq @out
+@back:  lda cur
+        bne @nb
+        dec cur+1
+@nb:    dec cur
+        lda #' '
+        sta (cur),y
+@wrap:  lda cur+1               ; past the last line: back to the first input line
+        cmp #>[SCREEN + 1000]
+        bcc @out
+        lda cur
+        cmp #<[SCREEN + 1000]
+        bcc @out
+        lda #<CURSOR
+        sta cur
+        lda #>CURSOR
+        sta cur+1
+@out:   rts
+
+; Matrix index (column*8 + row) -> screen code. Column = port A bit,
+; row = port B bit (C64 keyboard matrix).
+keymap:
+        .byte $FE, $FD, $FF, $FF, $FF, $FF, $FF, $FF    ; DEL RETURN CRSR F7 F1 F3 F5 CRSR
+        .byte '3', $17, $01, '4', $1A, $13, $05, $FF    ; 3 W A 4 Z S E LSHIFT
+        .byte '5', $12, $04, '6', $03, $06, $14, $18    ; 5 R D 6 C F T X
+        .byte '7', $19, $07, '8', $02, $08, $15, $16    ; 7 Y G 8 B H U V
+        .byte '9', $09, $0A, '0', $0D, $0B, $0F, $0E    ; 9 I J 0 M K O N
+        .byte '+', $10, $0C, '-', '.', ':', $00, ','    ; + P L - . : @ ,
+        .byte $1C, '*', ';', $FF, $FF, '=', $1E, '/'    ; pound * ; HOME RSHIFT = up /
+        .byte '1', $1F, $FF, '2', ' ', $FF, $11, $FF    ; 1 left CTRL 2 SPACE C= Q STOP
 
 ; ---------------------------------------------------------------------------
 ioinit: lda #$7F                ; CIA interrupts off, timers stopped
