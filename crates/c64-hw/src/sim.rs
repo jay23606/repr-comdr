@@ -20,6 +20,7 @@ use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
 use crate::fault::{Fault, PinLevel};
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 use crate::network::{self, Element, Junction, Network};
+use crate::sid::FilterCap;
 
 mod inspect;
 mod load;
@@ -66,6 +67,9 @@ pub enum Screen {
 pub enum Audio {
     Silent,
     Ok,
+    /// Sound plays, but the SID filter is off: filtered music sounds thin,
+    /// harsh or loses its sweeps (bad filter capacitor C70/C71).
+    FilterFault,
 }
 
 /// Everything the customer can observe without opening the case.
@@ -353,9 +357,9 @@ impl Simulation {
 
     /// Sound at the A/V socket since the last call (see
     /// [`Machine::take_audio`]): the SID's output when the audio path works
-    /// ([`Audio::Ok`]), silence otherwise.
+    /// (not [`Audio::Silent`]), silence otherwise.
     pub fn take_audio(&mut self) -> Vec<f32> {
-        let ok = self.audio() == Audio::Ok;
+        let ok = self.audio() != Audio::Silent;
         let Some(m) = &mut self.machine else {
             return Vec::new();
         };
@@ -469,7 +473,103 @@ impl Simulation {
             }
         }
         w.harness = self.harness;
+        w.sid_filter = self.sid_filter_caps();
         w
+    }
+
+    /// The SID's two filter capacitors as the chip sees them: the capacitor
+    /// across its CAP1A/CAP1B and CAP2A/CAP2B pins (C70/C71 on 250469).
+    /// Boards without them modelled get the nominal value.
+    pub fn sid_filter_caps(&self) -> [FilterCap; 2] {
+        let mut out = [FilterCap::NOMINAL; 2];
+        let Some(sid) = self.board.components_of(ComponentKind::Sid).next() else {
+            return out;
+        };
+        for (i, (a, b)) in [("CAP1A", "CAP1B"), ("CAP2A", "CAP2B")]
+            .into_iter()
+            .enumerate()
+        {
+            let (Some(pa), Some(pb)) = (sid.pin_named(a), sid.pin_named(b)) else {
+                continue;
+            };
+            let Some(cap) = self.sid_filter_cap(pa, pb) else {
+                continue;
+            };
+            let cut = self.has_cold_joint(&sid.designator, pa.number)
+                || self.has_cold_joint(&sid.designator, pb.number)
+                || cap
+                    .pins
+                    .iter()
+                    .any(|p| self.has_cold_joint(&cap.designator, p.number));
+            out[i] = if cut || self.is_open(&cap.designator) {
+                FilterCap::STRAY
+            } else if self.is_short(&cap.designator) {
+                FilterCap::Shorted
+            } else {
+                let mut pf = cap.param("uf", 0.0) * 1e6;
+                let mut leak_ohms = None;
+                for f in self
+                    .faults
+                    .iter()
+                    .filter(|f| f.component() == cap.designator)
+                {
+                    match f {
+                        Fault::Dried { remaining, .. } => pf *= remaining.clamp(0.0, 1.0),
+                        Fault::Leaky { ohms, .. } => leak_ohms = Some(ohms.max(1.0) as u32),
+                        _ => {}
+                    }
+                }
+                FilterCap::Present {
+                    pf: pf.round().max(1.0) as u32,
+                    leak_ohms,
+                }
+            };
+        }
+        out
+    }
+
+    fn sid_filter_cap(
+        &self,
+        a: &crate::board::PinDef,
+        b: &crate::board::PinDef,
+    ) -> Option<&ComponentDef> {
+        self.board
+            .components_of(ComponentKind::Capacitor)
+            .find(|c| {
+                let has = |n: &str| c.pins.iter().any(|p| p.net == n);
+                has(&a.net) && has(&b.net)
+            })
+    }
+
+    /// The SID filter works as designed: both capacitors within 30 % of
+    /// their rated value and no leakage below 1 MOhm (which at 22 nF would
+    /// already bend the lowest cutoffs).
+    fn sid_filter_ok(&self) -> bool {
+        let Some(sid) = self.board.components_of(ComponentKind::Sid).next() else {
+            return true;
+        };
+        let caps = self.sid_filter_caps();
+        [("CAP1A", "CAP1B"), ("CAP2A", "CAP2B")]
+            .into_iter()
+            .zip(caps)
+            .all(|((a, b), state)| {
+                let rated = match (sid.pin_named(a), sid.pin_named(b)) {
+                    (Some(pa), Some(pb)) => self
+                        .sid_filter_cap(pa, pb)
+                        .map(|c| c.param("uf", 0.0) * 1e6),
+                    _ => None,
+                };
+                let Some(rated) = rated else {
+                    return true;
+                };
+                match state {
+                    FilterCap::Shorted => false,
+                    FilterCap::Present { pf, leak_ohms } => {
+                        (pf as f32 - rated).abs() <= rated * 0.3
+                            && leak_ohms.is_none_or(|r| r >= 1_000_000)
+                    }
+                }
+            })
     }
 
     /// Mask and value of the bits stuck by StuckPin faults on `c`, where
@@ -1137,7 +1237,11 @@ impl Simulation {
 
     pub fn audio(&self) -> Audio {
         if self.powered && self.audio_out_level() == LogicLevel::Pulsing {
-            Audio::Ok
+            if self.sid_filter_ok() {
+                Audio::Ok
+            } else {
+                Audio::FilterFault
+            }
         } else {
             Audio::Silent
         }
@@ -2683,5 +2787,45 @@ mod tests {
         assert_eq!(dc(&s, "SW1", 5), 0.0);
         assert_eq!(s.measure_ac("F1", 1).unwrap(), 0.0);
         assert_eq!(s.screen(), Screen::NoSignal);
+    }
+
+    #[test]
+    fn sid_filter_caps_reach_the_synth_and_the_symptoms() {
+        let s = sim(vec![]);
+        assert_eq!(s.sid_filter_caps(), [FilterCap::NOMINAL; 2]);
+        assert_eq!(s.wiring().sid_filter, [FilterCap::NOMINAL; 2]);
+        let s = sim(vec![Fault::Open {
+            component: "C71".into(),
+        }]);
+        assert_eq!(s.sid_filter_caps()[1], FilterCap::STRAY);
+        assert_eq!(s.audio(), Audio::FilterFault);
+        assert_eq!(s.screen(), Screen::Ready);
+        let s = sim(vec![Fault::Short {
+            component: "C70".into(),
+        }]);
+        assert_eq!(s.sid_filter_caps()[0], FilterCap::Shorted);
+        assert_eq!(s.audio(), Audio::FilterFault);
+        // A cold joint on the SID's CAP2B pin disconnects C71 too.
+        let s = sim(vec![Fault::ColdJoint {
+            component: "U9".into(),
+            pin: 4,
+        }]);
+        assert_eq!(s.sid_filter_caps()[1], FilterCap::STRAY);
+        // Slightly low (within 30 %) still sounds right.
+        let s = sim(vec![Fault::Dried {
+            component: "C70".into(),
+            remaining: 0.8,
+        }]);
+        assert_eq!(s.audio(), Audio::Ok);
+        // No sound at all wins over a bad filter.
+        let s = sim(vec![
+            Fault::Open {
+                component: "C71".into(),
+            },
+            Fault::Dead {
+                component: "U9".into(),
+            },
+        ]);
+        assert_eq!(s.audio(), Audio::Silent);
     }
 }

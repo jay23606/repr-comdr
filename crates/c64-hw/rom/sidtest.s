@@ -8,9 +8,11 @@
 ; run the diagnostic cartridge first.
 ;
 ; It plays a C major scale on every voice with every waveform, one after the
-; other, and marks the step on screen; then a volume sweep. Then again.
+; other, and marks the step on screen; then a volume sweep and a filter
+; sweep. Then again.
 ; A step that stays silent points at that voice or waveform; a silent volume
-; sweep with working steps points at the output stage.
+; sweep with working steps points at the output stage; a filter sweep
+; without its "wah" points at the filter capacitors (C70/C71) or the SID.
 ;
 ; Build: cargo run -p c64-hw --bin diagcart -- --sid sidtest.crt
 
@@ -168,6 +170,53 @@ main:   lda #$0F
         sta SID+4
         lda #GREY
         jsr mark
+
+        ; Filter sweep: voice 1 sawtooth C3 through the low pass with full
+        ; resonance, cutoff up and down. With good filter capacitors (C70,
+        ; C71) it is the classic "wah"; with a bad one the sweep is missing
+        ; (plain buzz) or the tone is gone.
+        inc step
+        lda #WHITE
+        jsr mark
+        lda #$B4
+        sta SID
+        lda #$08
+        sta SID+1
+        lda #0
+        sta SID+$15
+        sta SID+$16
+        sta vol                 ; vol = cutoff (FC high byte) here
+        lda #$F1                ; resonance 15, voice 1 filtered
+        sta SID+$17
+        lda #$1F                ; low pass, volume 15
+        sta SIDVOL
+        lda #$21
+        sta SID+4
+@up:    lda vol
+        sta SID+$16
+        lda #20
+        jsr wait
+        lda vol
+        clc
+        adc #1
+        sta vol
+        cmp #$20                ; up to ~1.5 kHz, the "wah" range
+        bne @up
+@down:  dec vol
+        lda vol
+        sta SID+$16
+        lda #20
+        jsr wait
+        lda vol
+        bne @down
+        lda #$20
+        sta SID+4
+        lda #0
+        sta SID+$17
+        lda #$0F
+        sta SIDVOL
+        lda #GREY
+        jsr mark
         jmp main
 
 ; Colour the row of the current step (A = colour; step STEPS = volume row).
@@ -288,7 +337,7 @@ rows_hi:
 
 texts:
         .byte 0, 1, LBLUE
-        .scr "REPR-COMDR SID TEST CARTRIDGE V0.1"
+        .scr "REPR-COMDR SID TEST CARTRIDGE V0.2"
         .byte $FF
         .byte 1, 1, GREY
         .scr "FREE SOFTWARE, MIT LICENSE"
@@ -331,6 +380,9 @@ texts:
         .byte $FF
         .byte 15, 1, GREY
         .scr "VOLUME   15 TO 0    VOICE 1 C5"
+        .byte $FF
+        .byte 16, 1, GREY
+        .scr "FILTER   LOW PASS   SWEEP, VOICE 1"
         .byte $FF
         .byte 18, 1, DGREY
         .scr "THE WHITE LINE PLAYS NOW. SILENCE ON ONE"

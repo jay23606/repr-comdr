@@ -273,13 +273,14 @@ impl RepairBench {
         self.sim.as_ref().is_some_and(|s| s.has_harness())
     }
 
-    /// "off" | "silent" | "ok"
+    /// "off" | "silent" | "ok" | "filter" (plays, but the SID filter is off)
     #[func]
     fn audio(&self) -> GString {
         let s = match self.sim.as_ref().map(|s| (s.is_powered(), s.audio())) {
             None | Some((false, _)) => "off",
             Some((true, Audio::Silent)) => "silent",
             Some((true, Audio::Ok)) => "ok",
+            Some((true, Audio::FilterFault)) => "filter",
         };
         GString::from(s)
     }

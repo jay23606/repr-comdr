@@ -350,7 +350,15 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    monitor~~ (hotovo: v F3 režimu `M aaaa` vypíše 8 bajtů, `W aaaa xx` zapíše
    bajt, jinak „?“; BASIC zatím ne). Dál: časování po cyklech (VIC-II krade cykly);
    ~~závady adresních linek DRAM~~ (hotovo) a zaseknuté piny dalších čipů; ~~zvuk ze SID~~
-   (hotovo bez filtru; dál filtr a čtení OSC3/ENV3).
+   (hotovo), ~~filtr SID, ring modulace a hard sync~~ (hotovo: stavově
+   proměnný filtr se dvěma integrátory, jejichž zisk určují kondenzátory
+   C70/C71 na pinech CAP1A/B a CAP2A/B, 22 nF podle schématu Rev B a
+   rozpisky; mezní kmitočet ~ 1/C, lineární křivka 8580 30 Hz–12 kHz;
+   rozpojený C = pár pF parazitní kapacity, zkrat = integrátor nic neudrží,
+   svod = ztrátový integrátor). Vadný filtrový kondenzátor dává příznak
+   zvuku „filter“ (hraje, ale tence), SID test cartridge má krok FILTER
+   (dolní propust s rezonancí přeladěná 30 Hz–1,5 kHz a zpět), zakázka
+   015. Dál čtení OSC3/ENV3 (syntéza běží po snímcích, ne po cyklech).
 4. ~~**Osciloskop**~~ (hotovo v1, `sim/scope.rs`): plovoucí obrazovka 10×8
    dílků, časová základna 10 ms–100 ns/dílek, V/dílek automaticky, živě 5×
    za sekundu. Průběh je model nad úrovněmi simulace, ne záznam po cyklech:

@@ -1296,7 +1296,9 @@ func _refresh() -> void:
 	# A silent SID next to a READY screen is easy to miss (#25): say it loudly.
 	if audio == "silent":
 		ui.sym_audio.text = "SILENT (no sound at all)"
-	_symptom_color(ui.sym_audio, audio == "ok", audio == "silent")
+	elif audio == "filter":
+		ui.sym_audio.text = "THIN (SID filter not working)"
+	_symptom_color(ui.sym_audio, audio == "ok", audio in ["silent", "filter"])
 	var kbd: String = bench.keyboard()
 	ui.sym_kbd.text = {"ok": "ok", "dead_keys": "SOME KEYS DEAD", "off": "—"}.get(kbd, kbd)
 	_symptom_color(ui.sym_kbd, kbd == "ok", kbd == "dead_keys")
