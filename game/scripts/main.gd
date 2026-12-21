@@ -480,6 +480,7 @@ func _build_ui() -> void:
 
 	_build_tools_panel(layer)
 	_build_screen_panel(layer)
+	_build_loupe(layer)
 	ui.hover_label = Label.new()
 	ui.hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hsb := StyleBoxFlat.new()
@@ -505,7 +506,7 @@ const TOOL_GROUPS := [
 	["MULTIMETER", [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"],
 		["Diode", "diode", "measure"], ["A", "amp", "measure"]]],
 	["PROBES", [["Logic probe", "logic", "probe"], ["Oscilloscope", "", ""]]],
-	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["Magnifier", "", ""]]],
+	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["Test harness", "", ""]]],
 	["VIEW", [["screen_panel", "", ""]]],
@@ -535,6 +536,17 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	for g in TOOL_GROUPS:
 		var box := _section(v, g[0])
 		for t in g[1]:
+			if t[0] == "magnifier":
+				ui.magnifier = Button.new()
+				ui.magnifier.toggle_mode = true
+				ui.magnifier.text = "Magnifier  ·%d" % costs.get("measure", 1)
+				ui.magnifier.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ui.magnifier.tooltip_text = ("A loupe follows the mouse. Click a part to look for visible\n"
+					+ "damage: cracked joints, bulging capacitors, scorch marks.")
+				ui.magnifier.toggled.connect(_on_magnifier)
+				box.add_child(ui.magnifier)
+				ui.tool_buttons["Magnifier"] = ui.magnifier
+				continue
 			if t[0] == "screen_panel":
 				ui.screen_toggle = Button.new()
 				ui.screen_toggle.toggle_mode = true
@@ -1298,9 +1310,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# nothing over it may move the camera or pick parts behind it.
 	if event is InputEventMouse and _over_panel(event.position):
 		_hover("")
+		if ui.has("loupe"):
+			ui.loupe.visible = false
 		return
 	if event is InputEventMouseMotion:
 		_hover(_part_at(event.position) if event.button_mask == 0 else "", event.position)
+		_move_loupe(event.position)
 		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
 			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
 		if pan:
@@ -1369,6 +1384,8 @@ func _pick(screen_pos: Vector2) -> String:
 	var d := _part_at(screen_pos)
 	if d != "":
 		_select(d)
+		if ui.magnifier.button_pressed:
+			_magnify(d)
 	return d
 
 
@@ -1381,6 +1398,74 @@ func _part_at(screen_pos: Vector2) -> String:
 	if hit and hit.collider.has_meta("designator"):
 		return hit.collider.get_meta("designator")
 	return ""
+
+
+# ------------------------------------------------------------ magnifier ----
+# #39: a loupe window at the mouse with a narrow camera along the same ray,
+# and a close look at the selected part for visible damage.
+const LOUPE_PX := 220
+const LOUPE_ZOOM := 4.0  # magnification against the main view
+var loupe_cam: Camera3D
+
+
+func _build_loupe(layer: CanvasLayer) -> void:
+	var frame := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.05, 0.05)
+	sb.set_corner_radius_all(LOUPE_PX / 2)
+	sb.set_border_width_all(4)
+	sb.border_color = Color(0.25, 0.25, 0.28)
+	sb.set_content_margin_all(4)
+	frame.add_theme_stylebox_override("panel", sb)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.visible = false
+	frame.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	layer.add_child(frame)
+	var view := SubViewportContainer.new()
+	view.stretch = true
+	view.custom_minimum_size = Vector2(LOUPE_PX, LOUPE_PX)
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(view)
+	var vp := SubViewport.new()
+	vp.world_3d = get_world_3d()
+	view.add_child(vp)
+	loupe_cam = Camera3D.new()
+	vp.add_child(loupe_cam)
+	ui.loupe = frame
+
+
+func _on_magnifier(on: bool) -> void:
+	ui.loupe.visible = false
+	if on and selected != "":
+		_magnify(selected)
+
+
+func _move_loupe(pos: Vector2) -> void:
+	if not ui.magnifier.button_pressed:
+		return
+	ui.loupe.visible = true
+	ui.loupe.position = pos - Vector2(LOUPE_PX, LOUPE_PX) * 0.5 - Vector2(4, 4)
+	loupe_cam.fov = _loupe_fov()
+	var origin := camera.project_ray_origin(pos)
+	var dir := camera.project_ray_normal(pos)
+	loupe_cam.global_transform = Transform3D(Basis.looking_at(dir, camera.global_basis.y), origin)
+
+
+## Vertical fov that shows LOUPE_PX of the main view's pixels LOUPE_ZOOM times larger.
+func _loupe_fov() -> float:
+	var view_h: float = maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	var half := tan(deg_to_rad(camera.fov) * 0.5) * LOUPE_PX / view_h / LOUPE_ZOOM
+	return rad_to_deg(2.0 * atan(half))
+
+
+func _magnify(d: String) -> void:
+	var lines: PackedStringArray = bench.inspect(d)
+	var r := "%s under the loupe: %s" % [d, "nothing unusual" if lines.is_empty() else "; ".join(lines)]
+	ui.reading.text = r
+	readings.push_front(r)
+	readings.resize(mini(readings.size(), 6))
+	ui.history.text = "\n".join(readings.slice(1))
+	_refresh()
 
 
 # --------------------------------------------------------- screen panel ----

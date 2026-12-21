@@ -194,6 +194,12 @@ elektrolyt rybinou (elektrolyt); díl nad 90 °C horkým plastem, nad 55 °C
 teplým prachem. Čichá se u vybraného dílu; pach souseda do 25 mm je cítit
 slabě („from a neighbour“).
 
+Lupa (#39): kulaté okno u myši se 4× zvětšením (druhá kamera ve stejném
+světě, úzké fov podél paprsku myši). Kliknutí na díl s lupou ukáže viditelné
+vady (`sim/inspect.rs`): prasklý spoj u pinu, vyboulený elektrolyt s
+usazeninou, propálená pojistka, spálené místo na zkratovaném čipu, díl
+zabarvený teplem (>150 °C). Mrtvý čip vypadá jako dobrý. 1 bod.
+
 Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F2 zapne plovoucí
 panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
