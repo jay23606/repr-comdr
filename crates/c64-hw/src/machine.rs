@@ -442,9 +442,9 @@ impl C64Bus {
         if n == 0 {
             // A pressed key connects column line PA c to row line PB r:
             // a column driven low pulls the row low (and vice versa).
-            for c in 0..8 {
+            for (c, &rows) in self.keys.iter().enumerate() {
                 for r in 0..8 {
-                    if self.keys[c] & (1 << r) != 0 {
+                    if rows & (1 << r) != 0 {
                         let (pa, pb) = (1u16 << c, 1u16 << (8 + r));
                         if lines & pa == 0 || lines & pb == 0 {
                             lines &= !(pa | pb);
