@@ -303,8 +303,9 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 
 1. **Dokončit data desky 250469:** ~~elektrolyty C43, C45, C63, C66~~
    (hotovo; pozice zatím odhad, ověřit na fotce; C66 schéma 330 µF vs.
-   rozpiska 470 µF), zbylé blokovací kondenzátory (C30, C34, C47, C48)
-   a signálové filtry (C28, C29, C79, C84), pozice nových dílů z fotky, kompletní pinouty z datasheetů a pasivní součástky
+   rozpiska 470 µF), ~~zbylé keramické 0,1 µF (C28–C30, C34, C47, C79,
+   C84) a R17 + C59~~ (hotovo ze schématu Rev B, pozice zatím odhad; C30 je
+   na skenu popsaný „C70“; C48 na schématu není, R19 nejasný), pozice nových dílů z fotky, kompletní pinouty z datasheetů a pasivní součástky
    ze schématu 252312. Hotovo: logické čipy U3, U18, U21, U22, U23 (druh
    `logic`) a obvod resetu; C58 (+5 V), motor kazetofonu (Q1/Q2/CR1: P5
    v 1 = motor stojí, otevřený Q2 nebo mrtvé CPU = motor běží), TOD hodiny
@@ -323,8 +324,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    diod jsou rozpojené. Rezistory ze schématu Rev B: R1, R3, R5, R9, R12,
    R14, R16, R100 a odporové sítě (druh `resistor_network`, společný pin
    `C`) RP3, RP4 (A12-A15), RP5, RP6 (pull-upy RESET/EXTRES), R101 v
-   /CASRAM (logika bere CASRAM a CASRAM_D jako jeden signál). Chybí R17 a
-   R19 (sken neukazuje jasně druhý konec) a piny packů na sítích mimo model;
+   /CASRAM (logika bere CASRAM a CASRAM_D jako jeden signál), R17 (s C59
+   power-on RC u U23 pin 11). Chybí R19 (sken neukazuje jasně druhý konec) a piny packů na sítích mimo model;
    R2 a R8 se na 8580 neosazují.
    Diodový test „Diode“ (oba směry proti GND): přechody `Junction`
    (zenerky, B-E/B-C tranzistorů, můstek, nábojová pumpa), měřicí proud
@@ -360,6 +361,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    za posledních 100 ms na stejnosměrném posunu. Dál: logické průběhy z
    cyklové emulace.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
+   Hotovo napojení: `part_textures.gd`, seznam `game/textures/parts/parts.cfg`,
+   ořez `tools/part_photo.py`, postup v `docs/textures.md`. Chybí samotné fotky.
 6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export
    Godotu s GDExtension do webu (godot-rust `experimental-wasm`) ověřit zvlášť.
 

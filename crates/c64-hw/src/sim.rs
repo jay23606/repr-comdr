@@ -1735,6 +1735,7 @@ mod tests {
             6600.0
         ));
         assert!(near(s.measure_ohms(("C43", 1), ("U6", 6)).unwrap(), 3300.0)); // RP3
+        assert!(near(s.measure_ohms(("C59", 1), ("U6", 6)).unwrap(), 10e3)); // R17
         assert!(near(
             s.measure_ohms(("U8", 22), ("U10", 16)).unwrap(),
             100.0
@@ -2439,6 +2440,16 @@ mod tests {
         assert!(approx(dc(&s, "C63", 1), 11.38));
         assert!(approx(dc(&s, "C66", 1), 22.56));
         assert!(approx(dc(&s, "C43", 1), 5.05));
+    }
+
+    #[test]
+    fn r17_c59_power_on_rc_settles_at_5v() {
+        let s = sim(vec![]);
+        assert!(approx(dc(&s, "C59", 1), 5.05));
+        let s = sim(vec![Fault::Short {
+            component: "C59".into(),
+        }]);
+        assert!(dc(&s, "C59", 1) < 0.1);
     }
 
     #[test]

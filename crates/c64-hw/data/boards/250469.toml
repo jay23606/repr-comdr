@@ -883,8 +883,7 @@ pins = [
 # More 0.1 uF ceramic decoupling, read on the schematic (sch) and listed as
 # 0.1 uF 25 V in the sm parts list. Positions: C37 and C36 from the board
 # photo (next to U7); the others are placeholders in a row along the rear
-# edge (labels not readable on the photo). Still to place: C30,
-# C34, C47, C48 (and the signal filters C28, C29, C79, C84).
+# edge (labels not readable on the photo). The rest follows below.
 
 [[components]]
 designator = "C7"
@@ -998,14 +997,152 @@ pins = [
   { number = 2, name = "-", net = "GND", src = "sch" },
 ]
 
+# Remaining 0.1 uF ceramics (sm parts list: C1, 7, 28-30, 34, 35, 37, 39,
+# 40, 47, 48, 55, 61, 69, 79, 84 = 0.1 uF 25 V), read on the sch Rev B.
+# Positions: placeholders next to the related parts (not located on the
+# photo). C30: the left sheet labels the cap at CIA2 U2 VCC "C70", a
+# designator the right sheet uses for the SID filter cap; C30 is the only
+# 0.1 uF left on that sheet without a place, so it is taken as C30 (not
+# verified). C48: not found on either sheet, not modelled.
+# The 9 V AC pair is one net in the model, so C28 (9VAC1) and C29 (9VAC2)
+# both sit on 9VAC.
+[[components]]
+designator = "C47"
+part = "Ceramic 0.1 uF, +5V decoupling at DRAM U10 (pin 9)"
+kind = "capacitor"
+pos_mm = [84.0, 118.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C30"
+part = "Ceramic 0.1 uF, +5V decoupling at CIA2 U2 (pins 20/1; labelled C70 on the scan)"
+kind = "capacitor"
+pos_mm = [22.0, 52.0]
+size_mm = [5.0, 3.0]
+verified = false
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C34"
+part = "Ceramic 0.1 uF, VIC light pen input LP (U7 pin 9, control port 1 BTNA/LP) to GND"
+kind = "capacitor"
+pos_mm = [178.0, 72.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "LP", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C79"
+part = "Ceramic 0.1 uF, coupling A/V audio input (CN5 pin 5) to SID EXT IN (U9 pin 26)"
+kind = "capacitor"
+pos_mm = [226.0, 66.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "AUD_IN", src = "sch" },
+  { number = 2, name = "2", net = "SID_EXT_IN", src = "sch" },
+]
+
+[[components]]
+designator = "C84"
+part = "Ceramic 0.1 uF, cassette sense line (CN3 C/3) to GND"
+kind = "capacitor"
+pos_mm = [110.0, 2.2]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "CASS_SENSE", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C28"
+part = "Ceramic 0.1 uF, user port 9 V AC (CN2 pin 10, 9VAC1) to GND"
+kind = "capacitor"
+pos_mm = [8.0, 110.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "9VAC", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "C29"
+part = "Ceramic 0.1 uF, user port 9 V AC (CN2 pin 11, 9VAC2) to GND"
+kind = "capacitor"
+pos_mm = [14.0, 110.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.1, v_rated = 25.0 }
+pins = [
+  { number = 1, name = "1", net = "9VAC", src = "sch" },
+  { number = 2, name = "2", net = "GND", src = "sch" },
+]
+
+# R17 10 k + C59 4.7 uF/25 V (sm): power-on RC from +5 V into the U23
+# Schmitt inverter pin 11 (sch, left sheet, next to EXTRES). U23 pin 11
+# is not wired in the model yet; the net only carries the RC.
+[[components]]
+designator = "R17"
+part = "Resistor 10 k, +5 V to the power-on RC at U23 pin 11 (with C59)"
+kind = "resistor"
+pos_mm = [120.0, 40.0]
+size_mm = [6.5, 2.5]
+verified = false
+sources = ["sch"]
+params = { ohms = 10000.0 }
+pins = [
+  { number = 1, name = "1", net = "+5V",       src = "sch" },
+  { number = 2, name = "2", net = "EXTRES_RC", src = "sch" },
+]
+
+[[components]]
+designator = "C59"
+part = "Electrolytic 4.7 uF/25 V, power-on RC with R17 at U23 pin 11"
+kind = "capacitor"
+pos_mm = [120.0, 44.0]
+size_mm = [5.0, 5.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 4.7, v_rated = 25.0, pullup_ohms = 10000.0 }
+pins = [
+  { number = 1, name = "+", net = "EXTRES_RC", src = "sch" },
+  { number = 2, name = "-", net = "GND", src = "sch" },
+]
+
 # --- Resistors (sch Rev B, values cross-checked with the sm parts list) -------
 # Only resistors whose both ends sit on nets the model already has (or on a
 # new, clearly readable net) are listed. Not yet modelled:
 # - R2 20 ohm 5 W: France version only (sch note 7), not fitted here.
 # - R8 1 k: removed on 8580 boards (sch note 8).
-# - R17 10 k (+5V, 4.7 uF to GND, near U22/U23) and R19 10 ohm (across the
-#   +5 V pole of SW1, next to C58): the scan does not show clearly where
-#   their other ends go.
+# - R19 10 ohm 1/2 W (sm; drawn beside the +5 V pole of SW1, next to C58):
+#   the scan does not show clearly where its right end goes. (R17 is with
+#   C59 above.)
 # - RP3 pins other than 3 (serial bus, user port, CIA), RP4 pins 2, 6, 8
 #   (cartridge lines), RP5 pins 2, 3, 5, 8: nets not modelled yet.
 # Positions: placeholders next to the related parts (not located on the photo).
@@ -1020,6 +1157,18 @@ name = "LED_A"
 kind = "logic"
 [[nets]]
 name = "AUD_IN"
+kind = "logic"
+[[nets]]
+name = "SID_EXT_IN"
+kind = "logic"
+[[nets]]
+name = "LP"
+kind = "logic"
+[[nets]]
+name = "CASS_SENSE"
+kind = "logic"
+[[nets]]
+name = "EXTRES_RC"
 kind = "logic"
 [[nets]]
 name = "LORAM"

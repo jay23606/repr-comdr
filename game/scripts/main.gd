@@ -51,6 +51,8 @@ var _noise_t := 0.0
 var _emu_t := 0.0
 var _tv_judge_t := 0.0
 var tv_texture: ImageTexture
+var part_textures := PartTextures.new()
+var photo_nodes := {}  # designator -> photo quad on top of the board part
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
 
@@ -171,6 +173,7 @@ func _build_board() -> void:
 	for c in board_root.get_children():
 		c.queue_free()
 	component_nodes.clear()
+	photo_nodes.clear()
 	footprint_nodes.clear()
 	component_data.clear()
 	hovered = ""
@@ -206,6 +209,13 @@ func _build_board() -> void:
 		var mi := _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
 		mi.set_meta("designator", d)
 		component_nodes[d] = mi
+		var tex := part_textures.texture_for(c)
+		if tex != null:
+			var q := PartTextures.top_quad(tex, Vector2(sz.x, sz.y) * MM, h / 2.0,
+				part_textures.rotation_for(d, sz))
+			q.visible = not thermal_on
+			mi.add_child(q)
+			photo_nodes[d] = q
 		# Empty holes after desoldering, or a socket once one is fitted.
 		var pads := _box(place, Vector3(sz.x * MM, 0.0004, sz.y * MM), Vector3(0, 0.0002, 0),
 			Color(0.42, 0.41, 0.38))
@@ -232,6 +242,12 @@ func _build_board() -> void:
 		label.rotation_degrees = Vector3(-90, 0, 0)
 		label.position = Vector3(0, h + 0.0005, 0)
 		label.modulate = Color(0.9, 0.9, 0.9) if d != "F1" else Color(0.1, 0.1, 0.1)
+		if photo_nodes.has(d):
+			# Like silkscreen: next to the part, so the photo stays readable.
+			label.position = Vector3(0, 0.0003, (sz.y / 2.0 + 1.5) * MM) if sz.x >= sz.y \
+				else Vector3((sz.x / 2.0 + 1.5) * MM, 0.0003, 0)
+			if sz.x < sz.y:
+				label.rotation_degrees = Vector3(-90, 90, 0)
 		place.add_child(label)
 		_show_place(d)
 
@@ -706,7 +722,7 @@ func _show_in_hand(d: String) -> void:
 	var leads: int = c.get("leads", 0)
 	var biggest := maxf(sz.x, sz.y) * MM
 	if leads > 0:
-		_build_dip_model(hand_root, c)
+		_build_dip_model(hand_root, c, part_textures.texture_for(c))
 	else:
 		var h := 0.05 if d == "PSU" else minf(sz.x, sz.y) * MM * 0.6
 		var body := _box(hand_root, Vector3(sz.x * MM, h, sz.y * MM), Vector3.ZERO,
@@ -720,7 +736,8 @@ func _show_in_hand(d: String) -> void:
 
 
 ## A DIP chip: plastic body, two rows of legs bent down, notch at pin 1 end.
-func _build_dip_model(parent: Node3D, c: Dictionary) -> void:
+## With a photo the top is the photo and the drawn notch, dot and print go.
+func _build_dip_model(parent: Node3D, c: Dictionary, photo: Texture2D = null) -> void:
 	var sz: Vector2 = c.size_mm
 	var length := maxf(sz.x, sz.y) * MM
 	var width := minf(sz.x, sz.y) * MM
@@ -760,6 +777,11 @@ func _build_dip_model(parent: Node3D, c: Dictionary) -> void:
 	dot.position = Vector3(-length / 2.0 + 0.0025, h / 2.0, width / 2.0 - 0.0018)
 	dot.material_override = _mat(Color(0.03, 0.03, 0.03))
 	parent.add_child(dot)
+	if photo != null:
+		notch.visible = false
+		dot.visible = false
+		body.add_child(PartTextures.top_quad(photo, Vector2(length, width), h / 2.0, 0.0))
+		return
 	_marking(body, "%s\n%s" % [c_part(c.designator), c.designator], h / 2.0 + 0.0002, length)
 
 
@@ -1763,6 +1785,8 @@ func _on_wait() -> void:
 
 func _on_thermal(on: bool) -> void:
 	thermal_on = on
+	for d in photo_nodes:
+		photo_nodes[d].visible = not on
 	if on:
 		bench.use_thermal_camera()
 		_paint_thermal()
@@ -1823,17 +1847,20 @@ func _hover(d: String, pos := Vector2.ZERO) -> void:
 func _glow(d: String) -> void:
 	if d == "" or not component_nodes.has(d):
 		return
-	var m: StandardMaterial3D = component_nodes[d].material_override
-	if d == selected:
-		m.emission_enabled = true
-		m.emission = Color(0.9, 0.6, 0.1)
-		m.emission_energy_multiplier = 0.6
-	elif d == hovered:
-		m.emission_enabled = true
-		m.emission = Color(0.6, 0.8, 1.0)
-		m.emission_energy_multiplier = 0.25
-	else:
-		m.emission_enabled = false
+	var mats: Array[StandardMaterial3D] = [component_nodes[d].material_override]
+	if photo_nodes.has(d):
+		mats.append(photo_nodes[d].material_override)
+	for m in mats:
+		if d == selected:
+			m.emission_enabled = true
+			m.emission = Color(0.9, 0.6, 0.1)
+			m.emission_energy_multiplier = 0.6
+		elif d == hovered:
+			m.emission_enabled = true
+			m.emission = Color(0.6, 0.8, 1.0)
+			m.emission_energy_multiplier = 0.25
+		else:
+			m.emission_enabled = false
 
 
 ## Double click (#38): glide the camera so it looks straight down at the part,
