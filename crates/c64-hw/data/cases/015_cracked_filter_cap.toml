@@ -1,0 +1,25 @@
+id = "015_cracked_filter_cap"
+board = "250469"
+title = "The music lost its bite"
+customer = "It boots and plays, but the music in my games sounds wrong: flat and buzzy, the bass sweeps and 'wah' effects are gone. My friend's C64 sounds much better with the same disks."
+difficulty = 3
+# C71 (22 nF filter capacitor on SID pins 3/4) cracked open: the SID's
+# filter loses one integrator, filtered voices no longer sweep. The SID
+# test cartridge's FILTER step stays flat; the magnifier shows the crack.
+faults = [ { kind = "open", component = "C71" } ]
+background = """
+The SID's filter needs two external capacitors (C70 on CAP1A/CAP1B, C71
+on CAP2A/CAP2B; 22 nF for the 8580 on 250469, 470 pF for the 6581). They
+set the filter's cutoff: a missing or wrong one makes filtered sound thin,
+buzzy or silent while unfiltered voices are fine. Here C71 has a hairline
+crack (board flex) and is open. The SID chip is fine; replacing it does
+not help. Wrong or failed filter capacitors are a known cause of a "broken
+filter" (SID synth builders, 6581/8580 swaps with unchanged caps); this
+particular cracked C71 is made up for the game.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/250469-rev.B-right-corrected2.gif (C70/C71 on SID CAP1A/B, CAP2A/B; 22000 pF for 8580)",
+  "https://www.zimmers.net/anonftp/pub/cbm/schematics/computers/c64/servicemanuals/ (C64/C64C Service Manual 314001-03, parts list 250469-01: C70,71 ceramic 22000 pF)",
+  "https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html (filter capacitors depend on the SID type)",
+  "https://midibox.org/forums/topic/3561-mbsid-with-faulty-filter-what-caps-to-use (faulty filter traced to the filter caps)",
+]

@@ -471,6 +471,10 @@ size_mm = [15.8, 39.6]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
+  { number = 1, name = "CAP1A", net = "SID_CAP1A", src = "sch" },
+  { number = 2, name = "CAP1B", net = "SID_CAP1B", src = "sch" },
+  { number = 3, name = "CAP2A", net = "SID_CAP2A", src = "sch" },
+  { number = 4, name = "CAP2B", net = "SID_CAP2B", src = "sch" },
   { number = 14, name = "GND", net = "GND" },
   { number = 25, name = "VCC", net = "+5V" },
   { number = 27, name = "AUDIO OUT", net = "AUDIO", src = "sch" },
@@ -1048,6 +1052,38 @@ pins = [
   { number = 2, name = "2", net = "GND", src = "sch" },
 ]
 
+# SID filter capacitors (sch Rev B: C70 on CAP1A/CAP1B pins 1/2, C71 on
+# CAP2A/CAP2B pins 3/4, note "C70,71: 22000pF for 8580, 470pF for 6581";
+# sm parts list 250469-01: C70,71 ceramic 22000 pF 50 V). They set the
+# cutoff of the SID filter (crate::sid). Positions: placeholders next to U9.
+[[components]]
+designator = "C70"
+part = "Ceramic 22 nF, SID filter capacitor (U9 CAP1A/CAP1B; 470 pF on 6581 boards)"
+kind = "capacitor"
+pos_mm = [205.5, 64.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.022, v_rated = 50.0 }
+pins = [
+  { number = 1, name = "1", net = "SID_CAP1A", src = "sch" },
+  { number = 2, name = "2", net = "SID_CAP1B", src = "sch" },
+]
+
+[[components]]
+designator = "C71"
+part = "Ceramic 22 nF, SID filter capacitor (U9 CAP2A/CAP2B; 470 pF on 6581 boards)"
+kind = "capacitor"
+pos_mm = [205.5, 70.0]
+size_mm = [5.0, 3.0]
+verified = true
+sources = ["sm", "sch"]
+params = { uf = 0.022, v_rated = 50.0 }
+pins = [
+  { number = 1, name = "1", net = "SID_CAP2A", src = "sch" },
+  { number = 2, name = "2", net = "SID_CAP2B", src = "sch" },
+]
+
 [[components]]
 designator = "C79"
 part = "Ceramic 0.1 uF, coupling A/V audio input (CN5 pin 5) to SID EXT IN (U9 pin 26)"
@@ -1160,6 +1196,18 @@ name = "AUD_IN"
 kind = "logic"
 [[nets]]
 name = "SID_EXT_IN"
+kind = "logic"
+[[nets]]
+name = "SID_CAP1A"
+kind = "logic"
+[[nets]]
+name = "SID_CAP1B"
+kind = "logic"
+[[nets]]
+name = "SID_CAP2A"
+kind = "logic"
+[[nets]]
+name = "SID_CAP2B"
 kind = "logic"
 [[nets]]
 name = "LP"
