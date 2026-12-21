@@ -1,0 +1,25 @@
+id = "010_flood_damage"
+board = "250469"
+title = "Out of a damp cellar"
+customer = "It sat in the cellar for years, the box was wet. Black screen, no sound. Some chips look corroded, you can't read what's on them."
+difficulty = 5
+# Three faults: an aged electrolytic in the SID supply, a DRAM data bit and
+# corroded markings on the RAM and the PLA.
+faults = [
+  { kind = "short", component = "C66" },
+  { kind = "stuck_pin", component = "U11", pin = 17, level = "low" },
+]
+unreadable = ["U10", "U11", "U8"]
+background = """
+A board stored damp: the SID supply reservoir C66 has shorted (no SID
++9 V, fuse holds thanks to C45), and the 41464 U11 has a stuck data bit 7
+(black screen, the KERNAL crashes on the stack). Markings on U10, U11 and
+U8 are corroded. Each fault follows a documented 250469 failure; the
+combination is made up for the Wizard level. Work it out: the black screen
+first (diagnostic cartridge, data bit 7 = U11), then the silence (9 V chain).
+"""
+sources = [
+  "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #2 and #5: 41464)",
+  "https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide (250469 electrolytics incl. C66)",
+  "https://ist.uwaterloo.ca/~schepers/MJK/no_sound.html (no sound flowchart)",
+]

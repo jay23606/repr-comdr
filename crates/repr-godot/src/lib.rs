@@ -112,7 +112,15 @@ impl RepairBench {
         d
     }
 
-    /// Components of the loaded board, for building the 3D scene.
+    /// The case scraped or corroded this part's marking off (#21).
+    fn unreadable(&self, designator: &str) -> bool {
+        self.case
+            .as_ref()
+            .is_some_and(|c| c.unreadable.iter().any(|u| u == designator))
+    }
+
+    /// Components of the loaded board, for building the 3D scene. A part
+    /// with an unreadable marking comes with an empty "part".
     #[func]
     fn components(&self) -> Array<VarDictionary> {
         let mut out = Array::new();
@@ -120,7 +128,9 @@ impl RepairBench {
         for c in &sim.board().components {
             let mut d = VarDictionary::new();
             d.set("designator", c.designator.as_str());
-            d.set("part", c.part.as_str());
+            let unreadable = self.unreadable(&c.designator);
+            d.set("part", if unreadable { "" } else { c.part.as_str() });
+            d.set("unreadable", unreadable);
             d.set("off_board", c.off_board);
             d.set("pos_mm", Vector2::new(c.pos_mm[0], c.pos_mm[1]));
             d.set("size_mm", Vector2::new(c.size_mm[0], c.size_mm[1]));
@@ -679,6 +689,7 @@ impl RepairBench {
             .sim
             .as_ref()
             .and_then(|s| s.board().component(&designator.to_string()))
+            .filter(|c| !self.unreadable(&c.designator))
             .map(|c| self.docs.for_component(c))
             .unwrap_or_default();
         link_dicts(&links)

@@ -1,0 +1,23 @@
+id = "009_nephew_repair"
+board = "250469"
+title = "After the nephew's repair"
+customer = "My nephew tried to fix the sound. Now the screen is full of junk and it is still silent. He also scraped the labels off some chips to \"read them better\"."
+difficulty = 4
+# Two independent faults: the original one (blown fuse) and a character ROM
+# the nephew damaged. The ROM's marking is gone.
+faults = [
+  { kind = "open", component = "F1" },
+  { kind = "dead", component = "U5" },
+]
+unreadable = ["U5", "U4"]
+background = """
+Two faults at once: F1 blew (no 9 V AC, so no SID supply, picture still
+fine), then the character ROM U5 failed during the amateur repair (garbage
+characters). Each fault alone is a documented 250469 failure; the
+combination and the scraped labels make the job harder: U5 must be told
+apart from the KERNAL ROM U4 by its place on the board and the schematic.
+"""
+sources = [
+  "https://retrorepairsandrefurbs.com/2021/08/01/commodore-64-assy-250469-board-repairs/ (boards #1, #3: fuse)",
+  "https://www.breadbox64.com/c64-repair-logs/commodore64c/assy-250469-rev-4-1 (character ROM)",
+]

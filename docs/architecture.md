@@ -157,6 +157,14 @@ vyšší, která nějaké případy má). Název a id případu jsou skryté, hr
 popis od zákazníka; po opravě se případ odhalí. Rozbalovací seznam případů
 zůstává pro trénink. Zařazení stávajících případů do úrovní je zatím odhad.
 
+Těžší úrovně (#21): případ může mít víc závad najednou (`faults` je seznam;
+úroveň 5 Wizard musí mít aspoň dvě, hlídá test) a pole `unreadable` se
+seznamem dílů s nečitelným popiskem. Takový díl ukazuje jen označení na desce
+(U5), bez typu čipu a bez odkazů na datasheet; hráč ho určí podle schématu a
+pozice. Případy 009 (F1 + U5, Expert) a 010 (C66 + U11, Wizard). Zbývá z #21:
+závady na konkrétních signálech (přerušená cesta, studený spoj), které nejde
+opravit výměnou dílu.
+
 ## Panel nástrojů
 
 Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) ukazuje všechny

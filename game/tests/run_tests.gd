@@ -293,6 +293,15 @@ func _initialize() -> void:
 		"fixed random job reveals the case: " + scene.ui.title.text)
 	check(scene.ui.log.text.contains(job.get("id", "?")), "log names the case: " + scene.ui.log.text)
 
+	# Harder levels (#21): worn markings hide the part number and its docs.
+	scene._load_case("009_nephew_repair")
+	check(scene.component_data["U5"].unreadable and scene.c_part("U5") == "", "U5 marking unreadable")
+	check(scene.c_part("U7") != "", "other parts still readable")
+	scene._select("U5")
+	check(scene.ui.selected.text.contains("unreadable") and scene.bench.docs("U5").is_empty()
+		and not scene.bench.docs("U7").is_empty(),
+		"no part number, no datasheet: " + scene.ui.selected.text)
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
