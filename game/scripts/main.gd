@@ -42,8 +42,11 @@ var hand_part := ""
 const DIP_REST := 0.00485  # centre of a DIP model over the tips of its legs
 var table_parts := {}  # designator -> {node, body, spot}: parts out of the board
 const MAT := Vector2(0.5, 0.34)  # the ESD mat
-const TABLE_FROM := 0.09  # z of the first row, in front of the board
-const TABLE_TO := 0.4
+# Where parts out of the board land (x, z in metres): behind it, then the
+# whole back of the table.
+const TABLE_BEHIND := Rect2(-0.3, -0.24, 0.52, 0.145)
+const TABLE_BACK := Rect2(-0.62, -0.42, 1.2, 0.325)
+const TV_SPOT := Rect2(-0.18, -0.505, 0.36, 0.25)
 
 # Random job ("New Repair"): the case id and title stay hidden until fixed.
 var job_hidden := false
@@ -951,12 +954,13 @@ func _sync_table(d: String) -> void:
 	var node := Node3D.new()
 	var model := _part_model(node, d)
 	var sz: Vector2 = component_data[d].size_mm * MM
-	# Long side along the board's front edge; DIP models are built that way.
-	if component_data[d].get("leads", 0) == 0 and sz.y > sz.x:
-		node.rotation.y = PI / 2.0
-	var size := Vector2(maxf(sz.x, sz.y), minf(sz.x, sz.y))
-	var spot := _free_spot(size)
-	var on_mat: bool = spot.end.y <= MAT.y / 2.0 and spot.position.x >= -MAT.x / 2.0
+	# Put down as it comes (#101): anywhere behind the board, at any angle.
+	# DIP models have their long side along X.
+	var size := Vector2(maxf(sz.x, sz.y), minf(sz.x, sz.y)) \
+		if component_data[d].get("leads", 0) > 0 else sz
+	node.rotation.y = randf_range(-PI, PI)
+	var spot := _free_spot(size, node.rotation.y)
+	var on_mat := Rect2(-MAT / 2.0, MAT).intersects(spot)
 	var at := spot.get_center()
 	node.position = Vector3(at.x, (0.042 if on_mat else 0.04) + model.rest, at.y)
 	offboard_root.add_child(node)
@@ -967,9 +971,7 @@ func _sync_table(d: String) -> void:
 	var shape := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	# In the turned frame of the node; small parts get a finger-sized box.
-	var grab := Vector2(maxf(size.x, 0.008), maxf(size.y, 0.008))
-	bs.size = Vector3(grab.x, model.rest * 2.0, grab.y) if node.rotation.y == 0.0 \
-		else Vector3(grab.y, model.rest * 2.0, grab.x)
+	bs.size = Vector3(maxf(size.x, 0.008), model.rest * 2.0, maxf(size.y, 0.008))
 	shape.shape = bs
 	body.add_child(shape)
 	node.add_child(body)
@@ -986,25 +988,28 @@ func _sync_table(d: String) -> void:
 	table_parts[d] = {"node": node, "body": model.body, "spot": spot}
 
 
-## The first free rectangle (x, z in metres) for a part of this size: rows
-## from left to right in front of the board, then further towards the player.
-func _free_spot(size: Vector2) -> Rect2:
-	var gap := 0.008  # room for the label and the fingers
-	var z := TABLE_FROM
-	while z + size.y < TABLE_TO:
-		var x := -MAT.x / 2.0 + 0.012
-		while x + size.x < MAT.x / 2.0 - 0.012:
-			var r := Rect2(Vector2(x, z), size)
-			var hit := false
-			for t in table_parts.values():
-				if t.spot.grow(gap / 2.0).intersects(r.grow(gap / 2.0)):
-					x = t.spot.end.x + gap + 0.0001
-					hit = true
-					break
-			if not hit:
+## A free place (x, z in metres) for a part of this size turned by `angle`:
+## dropped at random behind the board, beside the TV when it gets crowded.
+func _free_spot(size: Vector2, angle: float) -> Rect2:
+	var turned := Vector2(size.x * absf(cos(angle)) + size.y * absf(sin(angle)),
+		size.x * absf(sin(angle)) + size.y * absf(cos(angle)))
+	var taken: Array[Rect2] = [TV_SPOT]
+	for d in component_nodes:
+		if component_data[d].get("off_board", false):  # the power supply
+			var sz: Vector2 = component_data[d].size_mm * MM
+			var at: Vector3 = component_nodes[d].global_position
+			taken.append(Rect2(Vector2(at.x, at.z) - sz / 2.0, sz))
+	for t in table_parts.values():
+		taken.append(t.spot)
+	var r := Rect2(Vector2.ZERO, turned)
+	for area in [TABLE_BEHIND, TABLE_BACK]:
+		for i in 80:
+			r.position = Vector2(randf_range(area.position.x, area.end.x - turned.x),
+				randf_range(area.position.y, area.end.y - turned.y))
+			# Room for the label and the fingers.
+			if not taken.any(func(t: Rect2) -> bool: return t.grow(0.008).intersects(r)):
 				return r
-		z += 0.006
-	return Rect2(Vector2(-size.x / 2.0, TABLE_TO), size)  # full: on the pile
+	return r  # full: on the pile
 
 
 ## The photo top for a part in hand (long side along X), or null: its own

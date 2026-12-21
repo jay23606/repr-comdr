@@ -355,6 +355,8 @@ func _initialize() -> void:
 	var spots: Array = scene.table_parts.values().map(func(t: Dictionary) -> Rect2: return t.spot)
 	check(not spots[0].intersects(spots[1]) and not spots[0].intersects(spots[2])
 		and not spots[1].intersects(spots[2]), "they do not lie on each other")
+	check(spots.all(func(s: Rect2) -> bool: return s.end.y < -0.07), "they lie behind the board: %s" % [spots])
+	check(scene.table_parts["U7"].node.rotation.y != scene.table_parts["U10"].node.rotation.y, "each at its own angle")
 	await physics_frame
 	await physics_frame
 	var lies: Vector3 = scene.table_parts["U7"].node.global_position
