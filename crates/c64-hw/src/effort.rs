@@ -63,6 +63,8 @@ pub fn replace_cost(c: &ComponentDef) -> u32 {
     match c.kind {
         // External brick: unplug, plug in a known good one.
         ComponentKind::PowerSupply => 2,
+        // Likewise on a plug.
+        ComponentKind::Keyboard => 2,
         ComponentKind::Fuse => 5,
         // Rocker switch: desolder six legs, unclip from the case.
         ComponentKind::Switch => 10,
@@ -84,6 +86,14 @@ pub fn takes_socket(c: &ComponentDef) -> bool {
     pin_count(c.kind).is_some()
 }
 
+/// Hangs on a plug, not on solder: the power brick and the keyboard.
+pub fn is_plugged(c: &ComponentDef) -> bool {
+    matches!(c.kind, ComponentKind::PowerSupply | ComponentKind::Keyboard)
+}
+
+/// Opening the keyboard (its many small screws) and cleaning the contacts.
+pub const COST_CLEAN_KEYS: u32 = 4;
+
 /// Pulling a chip from its socket with an IC puller, or plugging one in.
 pub const COST_SOCKET_SWAP: u32 = 1;
 /// Extra over soldering the pins: cutting and seating a new socket.
@@ -93,7 +103,7 @@ pub const COST_FIT_SOCKET: u32 = 2;
 /// power brick is unplugged; anything else is desoldered and the holes
 /// cleaned, which is about half of a full replacement.
 pub fn remove_cost(c: &ComponentDef, socketed: bool) -> u32 {
-    if socketed || c.kind == ComponentKind::PowerSupply {
+    if socketed || is_plugged(c) {
         return COST_SOCKET_SWAP;
     }
     replace_cost(c).div_ceil(2)
@@ -103,7 +113,7 @@ pub fn remove_cost(c: &ComponentDef, socketed: bool) -> u32 {
 /// in the brick, or solder it in. Fitting a socket costs the soldering of its
 /// pins plus seating it, and then the chip plugs in.
 pub fn install_cost(c: &ComponentDef, socketed: bool, fit_socket: bool) -> u32 {
-    if c.kind == ComponentKind::PowerSupply {
+    if is_plugged(c) {
         return COST_SOCKET_SWAP;
     }
     let solder = replace_cost(c) - replace_cost(c).div_ceil(2);
@@ -268,7 +278,7 @@ mod tests {
     fn remove_and_install_cost_what_a_replacement_costs() {
         let b = crate::builtin::board("250469").unwrap();
         for c in &b.components {
-            if c.kind == ComponentKind::PowerSupply {
+            if is_plugged(c) {
                 continue;
             }
             assert_eq!(

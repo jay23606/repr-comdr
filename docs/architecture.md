@@ -111,6 +111,17 @@ cokoli). Vyhodnocení opravy běží vždy s naším firmwarem. Cartridge (.crt 
 nebo 8/16KB obraz) jde vybrat také a zapojit tlačítkem „Own cart“. Klávesy
 PC převádí `c64_keys.gd` podle napsaného znaku.
 
+**Klávesnice a case (#10).** Klávesnice je součástka `KB1` (druh `keyboard`,
+mimo desku, na zástrčce jako zdroj); piny odpovídají CN1. Závady: `dead_key`
+(jeden kontakt, spraví ho vyčištění nebo jiná klávesnice) a `cold_joint` na
+pinu zástrčky (utržený vodič = celá řada nebo sloupec, spraví ho připájení).
+Test harness sedí na stejném konektoru, takže rozliší klávesnici od CIA
+(zakázky 020 a 021 proti 012). `game/scripts/keyboard.gd` kreslí 66 kláves, na
+které jde klikat; SHIFT, CTRL a C= drží do další klávesy. `c64c_case.gd` kreslí
+C64C: „Put the case on“ složí desku, klávesnici a LED do case, do zavřeného
+počítače se dá dostat jen přes porty. Tvar je odhad podle vnějších rozměrů,
+bez fotek a bez loga výrobce.
+
 **Disketová jednotka 1541-II (#106).** Stojí vlevo od desky; kabel do CN4 ji
 i zapne (self test: červená LED asi na 1,2 s). Sběrnice je skutečná: CIA 2 PA3–PA5
 přes U22 (7406) táhne ATN, CLK a DATA, PA6/PA7 je čtou, vše jako wired-AND po

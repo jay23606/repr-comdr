@@ -169,6 +169,7 @@ impl RepairBench {
             d.set("part", if unreadable { "" } else { c.part.as_str() });
             d.set("unreadable", unreadable);
             d.set("off_board", c.off_board);
+            d.set("plugged", effort::is_plugged(c));
             d.set("connector", c.kind == c64_hw::ComponentKind::Connector);
             d.set("pos_mm", Vector2::new(c.pos_mm[0], c.pos_mm[1]));
             d.set("size_mm", Vector2::new(c.size_mm[0], c.size_mm[1]));
@@ -668,6 +669,20 @@ impl RepairBench {
         GString::new()
     }
 
+    /// Open the keyboard and clean its contacts (machine off). "" or the
+    /// reason.
+    #[func]
+    fn clean_keyboard(&mut self) -> GString {
+        match self.sim.as_mut().map(Simulation::clean_keyboard) {
+            None => GString::from("no case loaded"),
+            Some(Ok(_)) => {
+                self.charge("Clean KB1 contacts", effort::COST_CLEAN_KEYS);
+                GString::new()
+            }
+            Some(Err(e)) => GString::from(e.as_str()),
+        }
+    }
+
     /// Hold or let go of the RESTORE key (not in the keyboard matrix).
     #[func]
     fn restore_key(&mut self, down: bool) {
@@ -1140,6 +1155,7 @@ impl RepairBench {
         d.set("reflow", i64::from(effort::COST_REFLOW));
         d.set("bridge", i64::from(effort::COST_BRIDGE));
         d.set("hint", i64::from(effort::COST_HINT));
+        d.set("clean_keys", i64::from(effort::COST_CLEAN_KEYS));
         d
     }
 

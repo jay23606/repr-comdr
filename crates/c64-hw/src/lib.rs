@@ -66,6 +66,8 @@ pub mod builtin {
         include_str!("../data/cases/017_char_rom_address.toml"),
         include_str!("../data/cases/018_cold_vic_leg.toml"),
         include_str!("../data/cases/019_fuse_blows_again.toml"),
+        include_str!("../data/cases/020_space_bar.toml"),
+        include_str!("../data/cases/021_keyboard_wire.toml"),
     ];
 
     pub fn board(id: &str) -> Option<Board> {

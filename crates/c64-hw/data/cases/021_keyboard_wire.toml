@@ -1,0 +1,28 @@
+id = "021_keyboard_wire"
+board = "250469"
+title = "The left hand is on strike"
+customer = "My cousin had it open to look inside. Since then W, A, S, E, Z, 3, 4 and the left SHIFT do nothing. He swears he touched nothing!"
+difficulty = 2
+# The wire of matrix column PA1 (plug pin 19) has broken off.
+faults = [ { kind = "cold_joint", component = "KB1", pin = 19 } ]
+background = """
+W, A, S, E, Z, 3, 4 and the left SHIFT share column PA1 of the keyboard
+matrix. Eight keys at once mean one line, and the line has two ends: the
+keyboard with its cable, or the CIA U1. The test harness takes the keyboard's
+place on the connector: the diagnostic cartridge finds the port good, so the
+fault is on the keyboard's side. A wire broken off at the plug is a classic
+after somebody pulled the plug by its cable. This one is made up for the game.
+"""
+sources = [
+  "https://www.c64-wiki.com/wiki/Keyboard (keyboard matrix: 3 W A 4 Z S E and left SHIFT share PA1)",
+]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "KB1"
+done = ["Plug test harness"]
+say = "Eight keys at once are one line of the matrix. Either the CIA or the keyboard: put the test harness in the keyboard's place, run the diagnostic cartridge and read the KEYBOARD PORT line."
+
+[[hints]]
+to = "KB1"
+say = "If the port is good with the harness, the board is innocent. Those keys hang on column 1, pin 19 of the plug: resolder the wire on KB1 pin 19."

@@ -419,7 +419,7 @@ func _initialize() -> void:
 		"random job title hidden: " + scene.ui.title.text)
 	check(scene.ui.case_select.selected == -1, "case dropdown hides the random job")
 	check(scene.ui.customer.text.length() > 5, "customer story shown")
-	for f in ["002_blown_fuse:F1", "004_char_rom:U5"]:
+	for f in ["002_blown_fuse:F1", "004_char_rom:U5", "020_space_bar:KB1"]:
 		if job.get("id", "") == f.get_slice(":", 0):
 			scene._select(f.get_slice(":", 1))
 			scene._on_replace()
@@ -1074,6 +1074,50 @@ func _initialize() -> void:
 	check(scene.bench.drive_state().disk == drive.disk and st.result_text() != "", "not a disk: " + st.result_text())
 	st.set_path("disk", "")
 	DirAccess.remove_absolute("user://test_disk.d64")
+
+	# Keyboard and case (#10).
+	scene._load_case("020_space_bar")
+	var all_keys := 0
+	var lines := {}
+	for id in scene.key_nodes:
+		all_keys += scene.key_nodes[id].size()
+		lines[id] = true
+	check(all_keys == 66 and lines.size() == 65, "66 keys, SHIFT LOCK shares a contact: %d, %d" % [all_keys, lines.size()])
+	for kc in 8:
+		for kr in 8:
+			check(lines.has("%d,%d" % [kc, kr]), "matrix %d,%d has a key" % [kc, kr])
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	check(scene.bench.keyboard() == "dead_keys", "the space bar is dead")
+	var key_a: Node3D = scene.key_nodes["1,2"][0]
+	var rest_y: float = key_a.position.y
+	scene._press_key([1, 2], true)
+	check(key_a.position.y < rest_y, "the key goes down")
+	for i in 5:
+		scene.bench.run_frame()
+	scene._press_key([1, 2], false)
+	for i in 5:
+		scene.bench.run_frame()
+	check(key_a.position.y == rest_y, "and up again")
+	check("\n".join(scene.bench.screen_text()).contains("\nA"), "A is on the screen")
+	check(not scene._case_item().why.is_empty(), "no case with the power on")
+	scene.ui.power.button_pressed = false
+	scene._on_clean_keys()
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	check(scene.bench.keyboard() == "ok", "clean contacts: every key works")
+	scene.ui.power.button_pressed = false
+	check(scene.keyboard_cable != null, "the ribbon goes to CN1")
+	scene._set_case(true, false)
+	check(scene.keyboard_cable == null and scene.case_lower.position == scene.CASE_HOME, "closed around the board")
+	var keyboard_y: float = scene.component_nodes.KB1.global_position.y
+	check(keyboard_y > 0.06 and keyboard_y < 0.1, "keyboard in the upper shell: %.3f" % keyboard_y)
+	scene._on_flip(true)
+	check(not scene.board_flipped, "a closed computer's board does not turn over")
+	scene.ui.harness.button_pressed = true
+	check(not scene.bench.has_harness(), "no harness inside the case")
+	scene._set_case(false, false)
+	check(scene.keyboard_cable != null and scene.case_lower.position == scene.CASE_OFF, "open again")
 
 	# Escape (#103) puts every tool down, but unplugs nothing.
 	var esc := InputEventKey.new()

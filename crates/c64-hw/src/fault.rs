@@ -42,6 +42,14 @@ pub enum Fault {
     /// Electrolytic capacitor that conducts DC: a leakage resistance of
     /// `ohms` in parallel with the capacitance.
     Leaky { component: String, ohms: f32 },
+    /// One key of the keyboard makes no contact: its conductive pad is worn
+    /// or dirty. Cleaning the contacts or another keyboard fixes it.
+    DeadKey {
+        component: String,
+        /// Matrix position: column = CIA 1 PA line, row = PB line.
+        column: u8,
+        row: u8,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -73,7 +81,8 @@ impl Fault {
             | Fault::ColdJoint { component, .. }
             | Fault::OpenTrace { component, .. }
             | Fault::Dried { component, .. }
-            | Fault::Leaky { component, .. } => component,
+            | Fault::Leaky { component, .. }
+            | Fault::DeadKey { component, .. } => component,
         }
     }
 }
