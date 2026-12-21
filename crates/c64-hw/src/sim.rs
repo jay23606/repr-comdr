@@ -465,6 +465,8 @@ impl Simulation {
             let (dm, dv) = self.stuck_bits(cpu, |n| data_bit(n).filter(|b| *b < 8));
             w.cpu_data_stuck = (dm as u8, dv as u8);
         }
+        let (bm, bv) = self.io_data_stuck();
+        w.bus_data_stuck = (bm as u8, bv as u8);
         for c in self.board.components_of(ComponentKind::Cia) {
             for (n, prefix) in ["CIA1_P", "CIA2_P"].iter().enumerate() {
                 let (m, v) = self.stuck_bits(c, |net| cia_port_bit(net, prefix));
@@ -694,6 +696,46 @@ impl Simulation {
     pub fn is_dead(&self, designator: &str) -> bool {
         self.is_removed(designator)
             || self.has_fault(designator, |f| matches!(f, Fault::Dead { .. }))
+    }
+
+    /// Data bus lines (D0-D7) held by a stuck output pin of an I/O chip
+    /// (VIC-II, SID, CIA). Unlike a memory chip, which only corrupts its
+    /// own reads, a shorted output stage holds the shared line all the time.
+    /// Mask and level. (An open data leg on these chips is not modelled yet.)
+    fn io_data_stuck(&self) -> (u32, u32) {
+        let mut mask = 0u32;
+        let mut val = 0u32;
+        for k in [ComponentKind::Vic, ComponentKind::Sid, ComponentKind::Cia] {
+            for c in self.board.components_of(k) {
+                if self.is_removed(&c.designator) {
+                    continue;
+                }
+                for f in &self.faults {
+                    let Fault::StuckPin {
+                        component,
+                        pin,
+                        level,
+                    } = f
+                    else {
+                        continue;
+                    };
+                    if *component != c.designator {
+                        continue;
+                    }
+                    if let Some(b) = c
+                        .pin(*pin)
+                        .and_then(|p| data_bit(&p.net))
+                        .filter(|b| *b < 8)
+                    {
+                        if mask & (1 << b) == 0 && *level == PinLevel::High {
+                            val |= 1 << b;
+                        }
+                        mask |= 1 << b;
+                    }
+                }
+            }
+        }
+        (mask, val)
     }
 
     fn has_stuck_pin(&self, kind: ComponentKind) -> bool {
@@ -1154,7 +1196,8 @@ impl Simulation {
             ComponentKind::Dram,
         ]
         .into_iter()
-        .any(|k| self.has_stuck_pin(k));
+        .any(|k| self.has_stuck_pin(k))
+            || self.io_data_stuck().0 != 0;
         self.cpu_running()
             && self.pla_ok()
             && !stuck
@@ -2491,6 +2534,55 @@ mod tests {
         tap(&mut s, 1, 3); // 4: dead
         tap(&mut s, 3, 5); // H: works
         assert!(kernal_text(&s)[6].starts_with("H"), "{:?}", kernal_text(&s));
+    }
+
+    #[test]
+    fn shorted_sid_data_pin_holds_the_whole_bus() {
+        let fault = || {
+            vec![Fault::StuckPin {
+                component: "U9".into(),
+                pin: 18, // D3
+                level: PinLevel::Low,
+            }]
+        };
+        let s = sim(fault());
+        assert_eq!(s.wiring().bus_data_stuck, (0x08, 0x00));
+        assert_eq!(s.screen(), Screen::Black);
+        // The probe finds D3 held low on every chip, its neighbours alive.
+        assert_eq!(s.probe_logic("U6", 34).unwrap(), LogicLevel::Low);
+        assert_eq!(s.probe_logic("U4", 15).unwrap(), LogicLevel::Low);
+        assert_eq!(s.probe_logic("U6", 35).unwrap(), LogicLevel::Pulsing);
+        // Even the diagnostic cartridge cannot run.
+        let d = with_diag(fault(), 150);
+        assert!(!diag_row(&d, 3).ends_with("OK"));
+        // Without the SID the machine boots; with a new one it is healthy.
+        let mut s = off(fault());
+        s.remove("U9").unwrap();
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.screen(), Screen::Ready);
+        let mut s = off(fault());
+        s.replace("U9").unwrap();
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn port_pin_fault_does_not_hold_the_data_bus() {
+        let s = sim(vec![Fault::StuckPin {
+            component: "U1".into(),
+            pin: 13,
+            level: PinLevel::High,
+        }]);
+        assert_eq!(s.wiring().bus_data_stuck, (0, 0));
+        // An open data leg just stops the chip talking, nothing is held.
+        let s = sim(vec![Fault::ColdJoint {
+            component: "U2".into(),
+            pin: 30,
+        }]);
+        assert_eq!(s.wiring().bus_data_stuck, (0, 0));
+        assert_eq!(s.screen(), Screen::Ready);
     }
 
     #[test]
