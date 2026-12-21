@@ -314,6 +314,18 @@ func _initialize() -> void:
 	check(scene.ui.log.text.contains("Case closed"),
 		"cold joint fixed by resoldering: " + scene.ui.log.text)
 
+	# Hover highlight (#42): soft glow and a name tag, selection stays amber.
+	scene._select("U7")
+	scene._hover("U9", Vector2(300, 300))
+	var u9: StandardMaterial3D = scene.component_nodes["U9"].material_override
+	check(u9.emission_enabled and scene.ui.hover_label.visible and scene.ui.hover_label.text.begins_with("U9"),
+		"hovered part glows and names itself: " + scene.ui.hover_label.text)
+	scene._hover("U7")
+	check(not u9.emission_enabled, "glow follows the mouse")
+	check(scene.component_nodes["U7"].material_override.emission == Color(0.9, 0.6, 0.1), "selected stays amber")
+	scene._hover("")
+	check(not scene.ui.hover_label.visible, "no tag off the board")
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)

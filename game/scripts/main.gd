@@ -173,6 +173,7 @@ func _build_board() -> void:
 	component_nodes.clear()
 	footprint_nodes.clear()
 	component_data.clear()
+	hovered = ""
 
 	var size_mm: Vector2 = bench.board_size_mm()
 	var origin := Vector3(-size_mm.x * MM / 2.0, BOARD_TOP, -size_mm.y * MM / 2.0)
@@ -473,6 +474,15 @@ func _build_ui() -> void:
 	help.offset_left = PANEL_W + 32
 
 	_build_tools_panel(layer)
+	ui.hover_label = Label.new()
+	ui.hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hsb := StyleBoxFlat.new()
+	hsb.bg_color = Color(0.08, 0.08, 0.1, 0.85)
+	hsb.set_corner_radius_all(3)
+	hsb.set_content_margin_all(4)
+	ui.hover_label.add_theme_stylebox_override("normal", hsb)
+	ui.hover_label.visible = false
+	layer.add_child(ui.hover_label)
 	_build_hand_view(layer)
 
 
@@ -807,9 +817,9 @@ func _load_case(id: String, hidden := false) -> void:
 
 
 func _select(d: String) -> void:
-	if selected != "" and component_nodes.has(selected):
-		component_nodes[selected].material_override.emission_enabled = false
+	var old := selected
 	selected = d
+	_glow(old)
 	ui.pin_select.clear()
 	if d == "":
 		ui.selected.text = "Click a part on the board."
@@ -818,10 +828,7 @@ func _select(d: String) -> void:
 		_update_part_buttons()
 		return
 	var c: Dictionary = component_data[d]
-	var m: StandardMaterial3D = component_nodes[d].material_override
-	m.emission_enabled = true
-	m.emission = Color(0.9, 0.6, 0.1)
-	m.emission_energy_multiplier = 0.6
+	_glow(d)
 	ui.selected.text = "%s  %s" % [d, c.part if not c.unreadable else "(marking unreadable)"]
 	if c.unreadable:
 		ui.verified.text = "? Marking worn off: identify it from the schematic and its place."
@@ -1237,8 +1244,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# The left panel lets wheel events through when it has nothing to scroll;
 	# nothing over it may move the camera or pick parts behind it.
 	if event is InputEventMouse and _over_panel(event.position):
+		_hover("")
 		return
 	if event is InputEventMouseMotion:
+		_hover(_part_at(event.position) if event.button_mask == 0 else "", event.position)
 		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
 			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
 		if pan:
@@ -1302,15 +1311,58 @@ func _physics_process(delta: float) -> void:
 
 ## Select the part under the cursor; returns its designator or "".
 func _pick(screen_pos: Vector2) -> String:
+	var d := _part_at(screen_pos)
+	if d != "":
+		_select(d)
+	return d
+
+
+## The part under the mouse, or "".
+func _part_at(screen_pos: Vector2) -> String:
 	var from := camera.project_ray_origin(screen_pos)
 	var to := from + camera.project_ray_normal(screen_pos) * 5.0
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(from, to))
 	if hit and hit.collider.has_meta("designator"):
-		var d: String = hit.collider.get_meta("designator")
-		_select(d)
-		return d
+		return hit.collider.get_meta("designator")
 	return ""
+
+
+# ---------------------------------------------------------------- hover ----
+# #42: the part under the mouse lights up softly and names itself.
+var hovered := ""
+
+
+func _hover(d: String, pos := Vector2.ZERO) -> void:
+	if d != hovered:
+		var old := hovered
+		hovered = d
+		_glow(old)
+		_glow(d)
+	if not ui.has("hover_label"):
+		return
+	ui.hover_label.visible = d != ""
+	if d != "":
+		var part := c_part(d)
+		ui.hover_label.text = d if part == "" else "%s  %s" % [d, part]
+		ui.hover_label.position = pos + Vector2(16, 12)
+
+
+## Emission of a part's body: selected = amber, under the mouse = soft.
+func _glow(d: String) -> void:
+	if d == "" or not component_nodes.has(d):
+		return
+	var m: StandardMaterial3D = component_nodes[d].material_override
+	if d == selected:
+		m.emission_enabled = true
+		m.emission = Color(0.9, 0.6, 0.1)
+		m.emission_energy_multiplier = 0.6
+	elif d == hovered:
+		m.emission_enabled = true
+		m.emission = Color(0.6, 0.8, 1.0)
+		m.emission_energy_multiplier = 0.25
+	else:
+		m.emission_enabled = false
 
 
 ## Double click (#38): glide the camera so it looks straight down at the part,
