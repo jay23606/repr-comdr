@@ -358,7 +358,11 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    ~~zaseknuté adresní piny ROM~~ (hotovo: U4 A0-A12 podle 23128, U5 A0-A11
    podle 2332; vadný vstup čte ROM z jiné adresy, `ChipLink.line_mask`;
    KERNAL spadne, znaková ROM kreslí sousední znaky, zakázka 017 „SEAEY/“).
-   Dál: rozpojená datová nožička I/O čipů, pin A13 u U4 (síť neověřena); ~~zvuk ze SID~~
+   ~~rozpojená datová nožička I/O čipů~~ (hotovo: `Wiring.io_data_open`;
+   čip ten bit nebudí, jeho vstup čte 1 při zápisu i u VIC-II při každém
+   načtení z paměti; diagnostická cartridge hlásí CIA/SID BAD, u VIC-II
+   kreslí špatné znaky; zakázka 018 studený spoj U7 D3).
+   Dál: pin A13 u U4 (síť neověřena); ~~zvuk ze SID~~
    (hotovo), ~~filtr SID, ring modulace a hard sync~~ (hotovo: stavově
    proměnný filtr se dvěma integrátory, jejichž zisk určují kondenzátory
    C70/C71 na pinech CAP1A/B a CAP2A/B, 22 nF podle schématu Rev B a

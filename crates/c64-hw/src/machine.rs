@@ -133,6 +133,11 @@ pub struct Wiring {
     /// the bus (VIC-II, SID, CIA): forced on every CPU access and every
     /// VIC-II fetch until that chip is out of the circuit.
     pub bus_data_stuck: (u8, u8),
+    /// Data legs of VIC-II, SID, CIA 1 and CIA 2 (in that order) that do
+    /// not reach the bus (cold joint, broken trace): the chip never drives
+    /// that bit (the CPU reads what the bus last held) and the chip's open
+    /// NMOS input reads 1 on writes.
+    pub io_data_open: [u8; 4],
     /// Port pins of CIA 1 and CIA 2 stuck (mask, value): PA in the low
     /// byte, PB in the high byte.
     pub cia_port_stuck: [(u16, u16); 2],
@@ -160,6 +165,7 @@ impl Wiring {
             cpu_addr_stuck: (0, 0),
             cpu_data_stuck: (0, 0),
             bus_data_stuck: (0, 0),
+            io_data_open: [0; 4],
             cia_port_stuck: [(0, 0); 2],
             harness: false,
             sid_filter: [crate::sid::FilterCap::NOMINAL; 2],
@@ -632,6 +638,25 @@ impl C64Bus {
     }
 
     fn io_read(&mut self, addr: u16) -> (u8, u8) {
+        let (v, driven) = self.io_read_chip(addr);
+        // A leg that never reaches the bus leaves that bit undriven.
+        let open = self.io_open(addr);
+        (v, driven & !open)
+    }
+
+    /// Data bits of the I/O chip at `addr` whose leg is open.
+    fn io_open(&self, addr: u16) -> u8 {
+        let o = self.wiring.io_data_open;
+        match addr {
+            0xD000..=0xD3FF => o[0],
+            0xD400..=0xD7FF => o[1],
+            0xDC00..=0xDCFF => o[2],
+            0xDD00..=0xDDFF => o[3],
+            _ => 0,
+        }
+    }
+
+    fn io_read_chip(&mut self, addr: u16) -> (u8, u8) {
         let w = self.wiring.clone();
         match addr {
             0xD000..=0xD3FF => {
@@ -734,6 +759,8 @@ impl C64Bus {
 
     fn io_write(&mut self, addr: u16, val: u8) {
         let now = self.now;
+        let open = self.io_open(addr);
+        let val = val | open;
         match addr {
             0xD000..=0xD3FF => {
                 self.select(Some(Sig::Io));
@@ -775,7 +802,8 @@ impl C64Bus {
     /// What the VIC-II reads at a 14-bit address in its current bank.
     fn vic_fetch(&self, va: u16) -> u8 {
         let (m, v) = self.wiring.bus_data_stuck;
-        (self.vic_fetch_raw(va) & !m) | (v & m)
+        // A VIC-II data leg off the bus: its open input reads 1.
+        ((self.vic_fetch_raw(va) & !m) | (v & m)) | self.wiring.io_data_open[0]
     }
 
     fn vic_fetch_raw(&self, va: u16) -> u8 {

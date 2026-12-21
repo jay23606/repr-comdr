@@ -410,6 +410,24 @@ impl Simulation {
         };
         w.cia1 = cia("CIA1_CS", 0);
         w.cia2 = cia("CIA2_CS", 1);
+        // Open data legs of the I/O chips, CIAs by chip select as above.
+        let open_data = |c: Option<&ComponentDef>| {
+            c.map_or(0, |c| {
+                self.open_legs(c, |n| data_bit(n).filter(|b| *b < 8)) as u8
+            })
+        };
+        let cia_def = |sel: &str, idx: usize| {
+            cias.iter()
+                .find(|c| c.pins.iter().any(|p| p.net == sel))
+                .or(cias.get(idx))
+                .copied()
+        };
+        w.io_data_open = [
+            open_data(self.board.components_of(ComponentKind::Vic).next()),
+            open_data(self.board.components_of(ComponentKind::Sid).next()),
+            open_data(cia_def("CIA1_CS", 0)),
+            open_data(cia_def("CIA2_CS", 1)),
+        ];
 
         // DRAM: each chip drives the data bits its pins are wired to.
         let drams: Vec<ChipLink> = self
@@ -578,6 +596,24 @@ impl Simulation {
             })
     }
 
+    /// Bits whose leg on `c` is cut off its net (cold joint, broken trace).
+    fn open_legs(&self, c: &ComponentDef, bit: impl Fn(&str) -> Option<u8>) -> u32 {
+        if self.is_removed(&c.designator) {
+            return 0;
+        }
+        self.faults
+            .iter()
+            .filter_map(|f| match f {
+                Fault::ColdJoint { component, pin } | Fault::OpenTrace { component, pin }
+                    if *component == c.designator =>
+                {
+                    c.pin(*pin).and_then(|p| bit(&p.net))
+                }
+                _ => None,
+            })
+            .fold(0, |m, b| m | (1 << b))
+    }
+
     /// Mask and value of the bits stuck by StuckPin faults on `c`, where
     /// `bit` maps the pin's net to a bit number.
     fn stuck_bits(&self, c: &ComponentDef, bit: impl Fn(&str) -> Option<u8>) -> (u32, u32) {
@@ -705,7 +741,7 @@ impl Simulation {
     /// Data bus lines (D0-D7) held by a stuck output pin of an I/O chip
     /// (VIC-II, SID, CIA). Unlike a memory chip, which only corrupts its
     /// own reads, a shorted output stage holds the shared line all the time.
-    /// Mask and level. (An open data leg on these chips is not modelled yet.)
+    /// Mask and level. (Open data legs: `Wiring::io_data_open`.)
     fn io_data_stuck(&self) -> (u32, u32) {
         let mut mask = 0u32;
         let mut val = 0u32;
@@ -2618,7 +2654,38 @@ mod tests {
             pin: 30,
         }]);
         assert_eq!(s.wiring().bus_data_stuck, (0, 0));
+        assert_eq!(s.wiring().io_data_open, [0, 0, 0, 0x08]);
         assert_eq!(s.screen(), Screen::Ready);
+        let d = with_diag(
+            vec![Fault::ColdJoint {
+                component: "U2".into(),
+                pin: 30,
+            }],
+            150,
+        );
+        assert!(diag_row(&d, 9).ends_with("BAD"), "{}", diag_row(&d, 9));
+        assert!(diag_row(&d, 8).ends_with("OK"));
+    }
+
+    #[test]
+    fn cold_vic_data_leg_garbles_the_picture_and_its_registers() {
+        let cold = || {
+            vec![Fault::ColdJoint {
+                component: "U7".into(),
+                pin: 4, // D3
+            }]
+        };
+        let s = sim(cold());
+        assert_eq!(s.wiring().io_data_open, [0x08, 0, 0, 0]);
+        assert_ne!(s.screen(), Screen::Ready);
+        // The diagnostic cartridge runs, but the VIC-II draws it garbled.
+        let d = with_diag(cold(), 150);
+        assert!(!diag_row(&d, 0).contains("DIAGNOSTIC"));
+        let mut s = off(cold());
+        s.reflow("U7", 4).unwrap();
+        s.set_power(true);
+        s.settle();
+        assert_eq!(s.symptoms(), Symptoms::HEALTHY);
     }
 
     #[test]

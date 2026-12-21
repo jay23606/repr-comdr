@@ -1,0 +1,24 @@
+id = "018_cold_vic_leg"
+board = "250469"
+title = "Black when warm"
+customer = "It used to flicker after half an hour of playing, now it stays black from the start. The power light is on. A friend plugged in a test cartridge and the screen filled with funny wrong letters."
+difficulty = 4
+# VIC-II data leg D3 (pin 4) cracked off its pad: the VIC never drives D3
+# when the CPU reads its registers, its open input reads every write and
+# every memory fetch with D3 = 1.
+faults = [ { kind = "cold_joint", component = "U7", pin = 4 } ]
+background = """
+The VIC-II runs hot, and years of heating and cooling crack the solder
+around its legs. A leg on the data bus that loses contact is worse than it
+sounds: the VIC-II reads every character code, every character shape and
+every register write through those eight lines. With D3 always reading 1
+the KERNAL's setup values land wrong (the picture stays black) and with a
+diagnostic cartridge the text is drawn from the wrong characters. The CPU
+side is fine: memory tests on the cartridge still pass. The magnifier shows
+a ring crack around the leg; resoldering it fixes the machine. This
+specific pin is made up for the game.
+"""
+sources = [
+  "https://www.zimmers.net/anonftp/pub/cbm/documents/chipdata/6567.zip (6567 pin configuration: pin 4 = DB3; 8565 pin compatible)",
+  "board 250469 data: U7 = 8565 VIC-II (rr, moc, bb sources there)",
+]
