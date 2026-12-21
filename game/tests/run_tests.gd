@@ -913,6 +913,11 @@ func _initialize() -> void:
 		var over_it: Vector3 = scene.instruments[t].global_position + Vector3(0, 0.3, 0)
 		check(scene._hit_ray(over_it, over_it - Vector3(0, 0.4, 0)).get("instrument", "") == t,
 			"on the table: " + t)
+	scene._use_instrument("brush")
+	check(scene.clean_tool == "brush" and not scene.instruments.brush.visible, "the brush is in hand, not on the table")
+	scene._use_instrument("magnifier")
+	scene._put_tools_away()
+	check(scene.clean_tool == "" and scene.instruments.brush.visible and scene.instruments.magnifier.visible, "and back")
 	var met: int = spent.call()
 	scene._click(scene.camera.unproject_position(scene.instruments.meter.global_position + Vector3(0, 0.02, 0)), false)
 	check(scene.ui.meter_panel.visible and spent.call() == met, "a click on the meter opens its view for free")

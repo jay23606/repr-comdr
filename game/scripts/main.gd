@@ -671,6 +671,9 @@ func _build_ui() -> void:
 	_build_tools_panel(layer)
 	_build_screen_panel(layer)
 	_build_loupe(layer)
+	for name in TOOL_SPOTS:
+		if name != "nose":
+			_tool_state(name).toggled.connect(func(_on: bool) -> void: _show_tools())
 	_build_scope_panel(layer)
 	_build_meter_panel(layer)
 	ui.menu = RadialMenu.new()
@@ -689,17 +692,24 @@ func _build_ui() -> void:
 	ui.menu_result.add_theme_stylebox_override("normal", hsb)
 	ui.hover_label.visible = false
 	layer.add_child(ui.hover_label)
+	# What the tool in use has to say, bottom left over the scene.
+	var notes := VBoxContainer.new()
+	notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notes.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	notes.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	notes.position = Vector2(PANEL_W + 40, -48)
+	layer.add_child(notes)
+	ui.clean_state = _label(notes, "")
+	ui.clean_state.add_theme_stylebox_override("normal", hsb)
+	ui.clean_state.visible = false
 	ui.smells = RichTextLabel.new()
 	ui.smells.bbcode_enabled = true
 	ui.smells.fit_content = true
 	ui.smells.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ui.smells.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.smells.add_theme_stylebox_override("normal", hsb)
-	ui.smells.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	ui.smells.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	ui.smells.position = Vector2(PANEL_W + 40, -48)
 	ui.smells.visible = false
-	layer.add_child(ui.smells)
+	notes.add_child(ui.smells)
 	_build_hand_view(layer)
 	ui.settings = RomSettings.new()
 	layer.add_child(ui.settings)
@@ -714,7 +724,8 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------- tools ----
 # Right panel: every tool the game has, also the ones a job does not need, so
 # the player picks the right one instead of being told which. The multimeter,
-# the scope and the logic probe stand on the table instead (#79).
+# the scope, the logic probe and the hand tools lie on the table instead (#79):
+# the groups in ON_TABLE have no buttons to see, only their on/off state.
 # Tools that are not in the game yet are listed greyed out.
 const TOOLS_W := 180
 const TOOL_GROUPS := [
@@ -724,6 +735,9 @@ const TOOL_GROUPS := [
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
 	["VIEW", [["screen_panel", "", ""], ["type", "", ""], ["flip", "", ""], ["settings", "", ""]]],
 ]
+
+
+const ON_TABLE := ["SENSES", "CAMERAS", "CLEANING"]
 
 
 func _build_tools_panel(layer: CanvasLayer) -> void:
@@ -747,7 +761,10 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	scroll.add_child(v)
 	ui.tool_buttons = {}
 	for g in TOOL_GROUPS:
-		var box := _section(v, g[0])
+		var box: Control = _section(v, g[0]) if not g[0] in ON_TABLE else VBoxContainer.new()
+		if g[0] in ON_TABLE:
+			box.visible = false
+			v.add_child(box)
 		for t in g[1]:
 			if t[0] == "harness":
 				ui.harness = Button.new()
@@ -2099,6 +2116,7 @@ func _board_menu(pos: Vector2) -> void:
 		RadialMenu.item("Power off" if on else "Power on", 0 if on else costs.get("power_on", 1), "The machine's switch.",
 			flip.bind(ui.power)),
 		RadialMenu.item("Multimeter", -1, "Open the meter from the table.", _use_instrument.bind("meter")),
+		RadialMenu.item("Tools away", -1, "Put everything in your hands back on the table. Also Escape.", _put_tools_away),
 		RadialMenu.item("Turn over", -1, "Solder side up, or back.", flip.bind(ui.flip)),
 		RadialMenu.item("Thermal camera", 0 if thermal_on else m, "Colours by temperature.", flip.bind(ui.thermal)),
 		RadialMenu.item("Wait 30 s", 1, "Parts warm up or cool down.", _on_wait),
@@ -2589,11 +2607,28 @@ func _draw_trace(c: Control, ch: Dictionary, color: Color) -> void:
 const METER_POS := Vector3(-0.3, 0.04, 0.03)
 const SCOPE_POS := Vector3(-0.3, 0.04, -0.33)
 const SCOPE_SPOT := Rect2(-0.415, -0.4, 0.23, 0.14)
-const PEN_POS := Vector3(0.1, 0.042, 0.125)
+const PEN_POS := Vector3(0.115, 0.042, 0.108)
 const INSTRUMENT_TIPS := {
 	"meter": "Multimeter: click to use it",
 	"scope": "Oscilloscope: click to use it",
 	"logic": "Logic probe: click to pick it up",
+	"magnifier": "Magnifier: click to pick it up, then click parts",
+	"thermal": "Thermal camera: click to look through it",
+	"nose": "Nose: click to smell the whole board",
+	"air": "Compressed air: blows loose dust off",
+	"alcohol": "Isopropyl alcohol: spray it on before the brush or the swabs",
+	"brush": "Toothbrush: scrubs dirt off where it is wet with alcohol",
+	"swab": "Cotton swabs: small and thorough, where it is wet with alcohol",
+}
+## Hand tools: where they lie and how they are turned.
+const TOOL_SPOTS := {
+	"magnifier": [Vector3(-0.2, 0.042, 0.115), -0.15],
+	"brush": [Vector3(-0.13, 0.042, 0.158), 0.03],
+	"thermal": [Vector3(-0.03, 0.042, 0.115), 1.35],
+	"swab": [Vector3(0.21, 0.042, 0.105), 0.0],
+	"nose": [Vector3(0.215, 0.042, 0.15), -0.15],
+	"air": [Vector3(0.285, 0.04, 0.005), 0.0],
+	"alcohol": [Vector3(0.29, 0.04, 0.07), -0.7],
 }
 var instruments := {}  # name -> its node on the table
 var instrument_views := {}  # name -> SubViewport drawing its screen
@@ -2624,6 +2659,10 @@ func _build_instruments() -> void:
 	instruments.logic = Instruments.pen_on_table()
 	instruments.logic.position = PEN_POS
 	instruments.logic.rotation.y = 0.12
+	for name in TOOL_SPOTS:
+		instruments[name] = Instruments.tool(name)
+		instruments[name].position = TOOL_SPOTS[name][0]
+		instruments[name].rotation.y = TOOL_SPOTS[name][1]
 	for name in instruments:
 		add_child(instruments[name])
 
@@ -2697,6 +2736,28 @@ func _use_instrument(name: String) -> void:
 			_meter_take()
 		"logic":
 			_hold_lead("logic")
+		"nose":
+			_sniff_board()
+		_:
+			_tool_state(name).button_pressed = true
+
+
+## The on/off state of a hand tool.
+func _tool_state(name: String) -> Button:
+	match name:
+		"magnifier": return ui.magnifier
+		"thermal": return ui.thermal
+	return ui.tool_buttons[Cleaning.TOOLS[name].name]
+
+
+## A tool in use is in the player's hand, not on the table.
+func _show_tools() -> void:
+	for name in TOOL_SPOTS:
+		if name != "nose":
+			var here: bool = not _tool_state(name).button_pressed
+			instruments[name].visible = here
+			# A hidden body would still catch the mouse.
+			instruments[name].get_child(-1).process_mode = PROCESS_MODE_INHERIT if here else PROCESS_MODE_DISABLED
 
 
 ## Open a view over the TV, where it leaves the board free, or beside the other
@@ -3129,9 +3190,6 @@ func _build_cleaning_buttons(box: Node) -> void:
 				_take_clean_tool(key if on else ""))
 		box.add_child(b)
 		ui.tool_buttons[Cleaning.TOOLS[key].name] = b
-	ui.clean_state = _wrap(_label(box, "", 12))
-	ui.clean_state.custom_minimum_size.x = 0  # the narrow panel sets the width
-	ui.clean_state.visible = false
 
 
 func _take_clean_tool(key: String) -> void:

@@ -208,9 +208,8 @@ i sloupce, ale jen v tom jednom čipu: paměť se zrcadlí, test RAM skončí d�
 
 ## Panel nástrojů
 
-Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) ukazuje všechny
-nástroje hry ve skupinách (smysly, kamery, čištění, cartridge), i ty, které
-daný případ nepotřebuje: hráč má sám zvolit správný nástroj.
+Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) má jen
+cartridge, pohledy a nastavení. Nástroje leží na stole.
 
 Přístroje na stole (#79, `game/scripts/instruments.gd`): multimetr, osciloskop
 a logická sonda stojí na stole místo v panelu. Klik na multimetr otevře pohled
@@ -221,6 +220,10 @@ na GND, druhý klik na její zdířku ji tam vrátí). S černou na pinu ukazuj�
 pak je displej živý zdarma (`RepairBench::meter`). Měření z menu pinu nastaví
 i přístroj. Logickou sondu klik vezme do ruky, na pinu svítí podle úrovně.
 Displej na stole i obrazovka osciloskopu ukazují totéž co pohledy.
+Na podložce leží i lupa, termokamera, nos a čisticí nástroje (`TOOL_SPOTS`):
+klik je vezme do ruky (nos hned očichá desku), Escape nebo „Tools away“ v menu
+desky je vrátí. Skupiny `ON_TABLE` proto v panelu nejsou vidět, jejich tlačítka
+drží jen stav zapnuto/vypnuto. Dotyk je v menu dílu.
 
 Termokamera (#22) obarví všechny díly podle teploty (modrá 25 °C → azurová →
 žlutá → červená 90 °C → bílá 120 °C+), štítek pod myší ukáže °C. Teploty se
