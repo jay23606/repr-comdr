@@ -348,10 +348,19 @@ func _initialize() -> void:
 	check(scene.component_nodes["U1"].material_override.albedo_color == base, "colours restored")
 	scene.ui.power.button_pressed = false
 
+	# Nose (#29): the shorted reservoir cap smells of electrolyte.
+	scene._load_case("007_shorted_sid_supply_cap")
+	scene._select("C66")
+	scene._measure("nose")
+	check(scene.ui.reading.text.contains("electrolyte"), "nose: " + scene.ui.reading.text)
+	scene._select("U7")
+	scene._measure("nose")
+	check(scene.ui.reading.text.contains("nothing"), "nose far away: " + scene.ui.reading.text)
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
-	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera"]:
+	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
-	for t in ["Oscilloscope", "Magnifier", "Nose", "Test harness"]:
+	for t in ["Oscilloscope", "Magnifier", "Test harness"]:
 		check(scene.ui.tool_buttons.has(t) and scene.ui.tool_buttons[t].disabled, "tool listed, not yet: " + t)
 	check(scene.ui.cart.get_parent().get_parent().get_parent().get_parent().get_parent() == scene.ui.tools_panel,
 		"diagnostic cartridge sits in the tools panel")

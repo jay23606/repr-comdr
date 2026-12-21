@@ -209,6 +209,12 @@ impl Simulation {
             let tau = c.param("tau_s", tau_s(c.kind)).max(0.1);
             let t = self.temps.entry(c.designator.clone()).or_insert(AMBIENT_C);
             *t += (goal - *t) * (1.0 - (-seconds / tau).exp());
+            let now = *t;
+            let peak = self
+                .peak_temps
+                .entry(c.designator.clone())
+                .or_insert(AMBIENT_C);
+            *peak = peak.max(now);
         }
     }
 

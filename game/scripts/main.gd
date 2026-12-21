@@ -504,7 +504,7 @@ const TOOL_GROUPS := [
 	["MULTIMETER", [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"],
 		["Diode", "diode", "measure"], ["A", "amp", "measure"]]],
 	["PROBES", [["Logic probe", "logic", "probe"], ["Oscilloscope", "", ""]]],
-	["SENSES", [["Touch", "touch", "measure"], ["Magnifier", "", ""], ["Nose", "", ""]]],
+	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["Magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["Test harness", "", ""]]],
 ]
@@ -985,6 +985,8 @@ func _measure(tool: String) -> void:
 			r = "%s pin %d: %.3f A DC" % [selected, pin, a]
 		"touch":
 			r = "%s feels %s" % [selected, _feel(bench.touch(selected))]
+		"nose":
+			r = _smell_text(selected, bench.sniff(selected))
 	ui.reading.text = r
 	var state := "on" if bench.is_powered() else "off"
 	readings.push_front("%s  (power %s)" % [r, state])
@@ -994,6 +996,24 @@ func _measure(tool: String) -> void:
 
 
 # A fingertip on the part: no number, just how it feels.
+const SMELLS := {
+	"nothing": "nothing unusual",
+	"warm_dust": "warm dust and old flux",
+	"hot_plastic": "hot plastic, something runs very hot",
+	"electrolyte": "fishy: leaked electrolyte",
+	"burnt": "acrid, burnt",
+}
+
+
+func _smell_text(d: String, s: Dictionary) -> String:
+	var what: String = SMELLS.get(s.get("smell", "nothing"), "nothing unusual")
+	if s.get("smell", "nothing") == "nothing":
+		return "Near %s: %s" % [d, what]
+	if s.get("strong", false):
+		return "%s smells %s" % [d, what]
+	return "Near %s, faintly: %s (from a neighbour)" % [d, what]
+
+
 func _feel(celsius: float) -> String:
 	if celsius < 32.0:
 		return "cold"
