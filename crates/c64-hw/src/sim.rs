@@ -708,7 +708,8 @@ impl Simulation {
         if !self.removed.contains(designator) {
             return Err(format!("{designator} is still in the board"));
         }
-        if how.fit_socket && !self.is_socketed(designator) {
+        let was_socketed = self.is_socketed(designator);
+        if how.fit_socket && !was_socketed {
             if !crate::effort::takes_socket(c) {
                 return Err(format!("{designator} does not go in a socket"));
             }
@@ -716,14 +717,42 @@ impl Simulation {
             self.events.push(format!("socket fitted for {designator}"));
         }
         self.removed.remove(designator);
+        if !was_socketed {
+            // Every leg gets fresh solder.
+            self.faults
+                .retain(|f| f.component() != designator || !matches!(f, Fault::ColdJoint { .. }));
+        }
         if how.new_part {
-            self.faults.retain(|f| f.component() != designator);
+            self.faults
+                .retain(|f| f.component() != designator || f.in_board());
             self.events
                 .push(format!("known good part fitted as {designator}"));
         } else {
             self.events.push(format!("{designator} put back"));
         }
         Ok(())
+    }
+
+    /// Try a chip that is out of the board in another, working C64 of the
+    /// same kind (#87): what does that machine do with it? Only the chip's own
+    /// faults go along, not those of our board or of its joints.
+    pub fn try_in_good_machine(&self, designator: &str) -> Result<Symptoms, String> {
+        let Some(c) = self.board.component(designator) else {
+            return Err(format!("no component {designator}"));
+        };
+        if !crate::effort::takes_socket(c) {
+            return Err(format!("{designator} does not go in a socket"));
+        }
+        if !self.removed.contains(designator) {
+            return Err(format!("{designator} is still in the board"));
+        }
+        let own = self.faults.iter().filter(|f| {
+            f.component() == designator && !f.in_board() && !matches!(f, Fault::ColdJoint { .. })
+        });
+        let mut other = Simulation::new(self.board.clone(), own.cloned().collect());
+        other.set_power(true);
+        other.settle();
+        Ok(other.symptoms())
     }
 
     /// The part is out of the board.
@@ -2299,6 +2328,53 @@ mod tests {
         s.set_power(true);
         s.settle();
         assert_eq!(s.symptoms(), Symptoms::HEALTHY);
+    }
+
+    #[test]
+    fn another_c64_tells_a_bad_chip_from_a_good_one() {
+        // Two faults: the PLA is dead, the SID is fine but has no supply.
+        let mut s = sim(vec![
+            Fault::Dead {
+                component: "U8".into(),
+            },
+            Fault::Open {
+                component: "F1".into(),
+            },
+        ]);
+        assert!(s.try_in_good_machine("U8").is_err(), "still soldered in");
+        s.set_power(false);
+        for d in ["U8", "U9"] {
+            s.remove(d).unwrap();
+        }
+        assert_eq!(s.try_in_good_machine("U8").unwrap().screen, Screen::Black);
+        assert_eq!(s.try_in_good_machine("U9"), Ok(Symptoms::HEALTHY));
+        s.remove("F1").unwrap();
+        assert!(s.try_in_good_machine("F1").is_err(), "chips only");
+    }
+
+    #[test]
+    fn soldering_a_part_in_again_mends_its_joint_but_not_the_trace() {
+        let cold = Fault::ColdJoint {
+            component: "U11".into(),
+            pin: 17,
+        };
+        let trace = Fault::OpenTrace {
+            component: "U5".into(),
+            pin: 24,
+        };
+        let mut s = sim(vec![cold, trace.clone()]);
+        s.set_power(false);
+        for d in ["U11", "U5"] {
+            s.remove(d).unwrap();
+        }
+        assert_eq!(s.try_in_good_machine("U11"), Ok(Symptoms::HEALTHY));
+        let how = |new_part| Install {
+            new_part,
+            fit_socket: false,
+        };
+        s.install("U11", how(false)).unwrap();
+        s.install("U5", how(true)).unwrap();
+        assert_eq!(s.faults(), [trace]);
     }
 
     #[test]

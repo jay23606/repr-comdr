@@ -48,6 +48,25 @@ fn link_dicts(links: &[DocLink]) -> Array<VarDictionary> {
     out
 }
 
+fn screen_name(s: Screen) -> &'static str {
+    match s {
+        Screen::NoSignal => "no_signal",
+        Screen::Black => "black",
+        Screen::Garbage => "garbage",
+        Screen::Ready => "ready",
+        Screen::Emulated => "emulated",
+    }
+}
+
+fn audio_name(a: Audio) -> &'static str {
+    match a {
+        Audio::Silent => "silent",
+        Audio::Ok => "ok",
+        Audio::FilterFault => "filter",
+        Audio::Garbled => "garbled",
+    }
+}
+
 fn level_name(l: LogicLevel) -> &'static str {
     match l {
         LogicLevel::Low => "low",
@@ -206,15 +225,10 @@ impl RepairBench {
     /// ("emulated": a cartridge program runs, see `frame_rgba`).
     #[func]
     fn screen(&self) -> GString {
-        let s = match self.sim.as_ref().map(|s| (s.is_powered(), s.screen())) {
-            None | Some((false, _)) => "off",
-            Some((true, Screen::NoSignal)) => "no_signal",
-            Some((true, Screen::Black)) => "black",
-            Some((true, Screen::Garbage)) => "garbage",
-            Some((true, Screen::Ready)) => "ready",
-            Some((true, Screen::Emulated)) => "emulated",
-        };
-        GString::from(s)
+        GString::from(match &self.sim {
+            Some(s) if s.is_powered() => screen_name(s.screen()),
+            _ => "off",
+        })
     }
 
     /// Text lines on the screen while a program runs (for tests and hints).
@@ -283,14 +297,10 @@ impl RepairBench {
     /// | "garbled" (plays, but wrong notes)
     #[func]
     fn audio(&self) -> GString {
-        let s = match self.sim.as_ref().map(|s| (s.is_powered(), s.audio())) {
-            None | Some((false, _)) => "off",
-            Some((true, Audio::Silent)) => "silent",
-            Some((true, Audio::Ok)) => "ok",
-            Some((true, Audio::FilterFault)) => "filter",
-            Some((true, Audio::Garbled)) => "garbled",
-        };
-        GString::from(s)
+        GString::from(match &self.sim {
+            Some(s) if s.is_powered() => audio_name(s.audio()),
+            _ => "off",
+        })
     }
 
     /// DC volts at a pin, or NAN if the pin is not modelled.
@@ -814,6 +824,58 @@ impl RepairBench {
             }
             Err(e) => GString::from(e.as_str()),
         }
+    }
+
+    /// Effort points for `try_chip`: into the other machine's socket and out
+    /// again, plus desoldering and refitting when it sits in our board.
+    #[func]
+    fn try_chip_cost(&self, designator: GString) -> i64 {
+        let swaps = 2 * i64::from(effort::COST_SOCKET_SWAP);
+        if self.is_removed(designator.clone()) {
+            return swaps;
+        }
+        swaps + self.remove_cost(designator.clone()) + self.install_cost(designator, false)
+    }
+
+    /// Try a chip in another, working C64 (#87) and put it back where it was.
+    /// {error} or {screen, audio, keyboard, good}: how that machine behaved.
+    #[func]
+    fn try_chip(&mut self, designator: GString) -> VarDictionary {
+        let cost = self.try_chip_cost(designator.clone());
+        let d = designator.to_string();
+        let mut out = VarDictionary::new();
+        let Some(s) = self.sim.as_mut() else {
+            return out;
+        };
+        let was_in = !s.is_removed(&d);
+        let tried =
+            if was_in { s.remove(&d) } else { Ok(()) }.and_then(|()| s.try_in_good_machine(&d));
+        let back = Install {
+            new_part: false,
+            fit_socket: false,
+        };
+        if was_in && s.is_removed(&d) {
+            let _ = s.install(&d, back); // it came out a moment ago
+        }
+        match tried {
+            Ok(sym) => {
+                out.set("screen", screen_name(sym.screen));
+                out.set("audio", audio_name(sym.audio));
+                let keys = match (sym.screen, sym.keyboard) {
+                    (Screen::Ready, true) => "ok",
+                    (Screen::Ready, false) => "dead_keys",
+                    _ => "off",
+                };
+                out.set("keyboard", keys);
+                out.set("good", sym == c64_hw::Symptoms::HEALTHY);
+                self.charge(
+                    format!("Try {d} in another C64"),
+                    u32::try_from(cost).unwrap_or(0),
+                );
+            }
+            Err(e) => out.set("error", e.as_str()),
+        }
+        out
     }
 
     /// Effort points to take this part out of the board.

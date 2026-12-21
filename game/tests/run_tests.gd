@@ -355,6 +355,8 @@ func _initialize() -> void:
 	var spots: Array = scene.table_parts.values().map(func(t: Dictionary) -> Rect2: return t.spot)
 	check(not spots[0].intersects(spots[1]) and not spots[0].intersects(spots[2])
 		and not spots[1].intersects(spots[2]), "they do not lie on each other")
+	check(spots.all(func(s: Rect2) -> bool: return s.end.y < -0.07), "they lie behind the board: %s" % [spots])
+	check(scene.table_parts["U7"].node.rotation.y != scene.table_parts["U10"].node.rotation.y, "each at its own angle")
 	await physics_frame
 	await physics_frame
 	var lies: Vector3 = scene.table_parts["U7"].node.global_position
@@ -630,6 +632,21 @@ func _initialize() -> void:
 	scene.ui.petr.pressed.emit()
 	check(scene.ui.petr_says.text.contains("it is fixed"), "he sees that it is fixed")
 
+	# A chip on a visit in another C64 (#87).
+	scene._load_case("009_nephew_repair")
+	scene._select("U5")
+	scene._part_menu(Vector2(500, 400), "U5")
+	check(scene.ui.menu.items.any(func(it: Dictionary) -> bool: return it.label == "Try in another C64"),
+		"the menu offers another C64 for a chip")
+	scene.ui.menu.close()
+	var try_cost: int = scene.bench.try_chip_cost("U5")
+	scene._on_try_chip("U5")
+	check(scene.ui.log.text.contains("garbage") and scene.ui.log.text.contains("chip is bad"), scene.ui.log.text)
+	check(spent.call() == try_cost and not scene.bench.is_removed("U5"), "%d points, and it is back in the board" % try_cost)
+	scene._select("U9")
+	scene._on_try_chip("U9")
+	check(scene.ui.log.text.contains("chip is good"), "the SID is fine, only its supply is missing: " + scene.ui.log.text)
+
 	# Tools panel (#26): every instrument listed, the missing ones greyed out.
 	for t in ["DC V", "AC V", "Ω", "Diode", "A", "Logic probe", "Touch", "Thermal camera", "Nose", "Magnifier", "Test harness", "Oscilloscope"]:
 		check(scene.ui.tool_buttons.has(t) and not scene.ui.tool_buttons[t].disabled, "tool usable: " + t)
@@ -869,6 +886,28 @@ func _initialize() -> void:
 	check(scene.clean_tool == "", "the tool is put down")
 	for k in ["panel", "tools_panel"]:
 		scene.ui[k].visible = true
+
+	# Escape (#103) puts every tool down, but unplugs nothing.
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	scene.ui.power.button_pressed = false
+	scene.ui.harness.button_pressed = true
+	var plugged: bool = scene.ui.harness.button_pressed
+	scene.ui.tool_buttons["Compressed air"].button_pressed = true
+	scene.ui.magnifier.button_pressed = true
+	scene.ui.thermal.button_pressed = true
+	scene._on_scope()
+	scene.ui.type_toggle.button_pressed = true
+	scene._input(esc)
+	check(not scene.ui.type_toggle.button_pressed and scene.clean_tool == "air", "Escape first stops typing")
+	scene._input(esc)
+	check(scene.clean_tool == "" and scene.clean_node == null
+		and not scene.ui.tool_buttons["Compressed air"].button_pressed, "Escape puts the cleaning tool down")
+	check(not scene.ui.magnifier.button_pressed and not scene.thermal_on
+		and not scene.ui.scope_panel.visible, "Escape puts the magnifier, thermal camera and scope away")
+	check(plugged and scene.ui.harness.button_pressed, "Escape leaves the harness plugged in")
+	check(not scene._put_tools_away(), "nothing left to put away")
 
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

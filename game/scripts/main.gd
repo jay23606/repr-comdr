@@ -42,8 +42,11 @@ var hand_part := ""
 const DIP_REST := 0.00485  # centre of a DIP model over the tips of its legs
 var table_parts := {}  # designator -> {node, body, spot}: parts out of the board
 const MAT := Vector2(0.5, 0.34)  # the ESD mat
-const TABLE_FROM := 0.09  # z of the first row, in front of the board
-const TABLE_TO := 0.4
+# Where parts out of the board land (x, z in metres): behind it, then the
+# whole back of the table.
+const TABLE_BEHIND := Rect2(-0.3, -0.24, 0.52, 0.145)
+const TABLE_BACK := Rect2(-0.62, -0.42, 1.2, 0.325)
+const TV_SPOT := Rect2(-0.18, -0.505, 0.36, 0.25)
 
 # Random job ("New Repair"): the case id and title stay hidden until fixed.
 var job_hidden := false
@@ -783,7 +786,7 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				ui.type_toggle.text = "Type on the C64 (F3)"
 				ui.type_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				ui.type_toggle.tooltip_text = ("Your keyboard becomes the C64 keyboard (letters, digits,\n"
-					+ "space, RETURN, DEL). Camera keys are off meanwhile. F3 again to stop.")
+					+ "space, RETURN, DEL). Camera keys are off meanwhile. F3 or Escape to stop.")
 				box.add_child(ui.type_toggle)
 				continue
 			if t[0] == "thermal":
@@ -951,12 +954,13 @@ func _sync_table(d: String) -> void:
 	var node := Node3D.new()
 	var model := _part_model(node, d)
 	var sz: Vector2 = component_data[d].size_mm * MM
-	# Long side along the board's front edge; DIP models are built that way.
-	if component_data[d].get("leads", 0) == 0 and sz.y > sz.x:
-		node.rotation.y = PI / 2.0
-	var size := Vector2(maxf(sz.x, sz.y), minf(sz.x, sz.y))
-	var spot := _free_spot(size)
-	var on_mat: bool = spot.end.y <= MAT.y / 2.0 and spot.position.x >= -MAT.x / 2.0
+	# Put down as it comes (#101): anywhere behind the board, at any angle.
+	# DIP models have their long side along X.
+	var size := Vector2(maxf(sz.x, sz.y), minf(sz.x, sz.y)) \
+		if component_data[d].get("leads", 0) > 0 else sz
+	node.rotation.y = randf_range(-PI, PI)
+	var spot := _free_spot(size, node.rotation.y)
+	var on_mat := Rect2(-MAT / 2.0, MAT).intersects(spot)
 	var at := spot.get_center()
 	node.position = Vector3(at.x, (0.042 if on_mat else 0.04) + model.rest, at.y)
 	offboard_root.add_child(node)
@@ -967,9 +971,7 @@ func _sync_table(d: String) -> void:
 	var shape := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	# In the turned frame of the node; small parts get a finger-sized box.
-	var grab := Vector2(maxf(size.x, 0.008), maxf(size.y, 0.008))
-	bs.size = Vector3(grab.x, model.rest * 2.0, grab.y) if node.rotation.y == 0.0 \
-		else Vector3(grab.y, model.rest * 2.0, grab.x)
+	bs.size = Vector3(maxf(size.x, 0.008), model.rest * 2.0, maxf(size.y, 0.008))
 	shape.shape = bs
 	body.add_child(shape)
 	node.add_child(body)
@@ -986,25 +988,28 @@ func _sync_table(d: String) -> void:
 	table_parts[d] = {"node": node, "body": model.body, "spot": spot}
 
 
-## The first free rectangle (x, z in metres) for a part of this size: rows
-## from left to right in front of the board, then further towards the player.
-func _free_spot(size: Vector2) -> Rect2:
-	var gap := 0.008  # room for the label and the fingers
-	var z := TABLE_FROM
-	while z + size.y < TABLE_TO:
-		var x := -MAT.x / 2.0 + 0.012
-		while x + size.x < MAT.x / 2.0 - 0.012:
-			var r := Rect2(Vector2(x, z), size)
-			var hit := false
-			for t in table_parts.values():
-				if t.spot.grow(gap / 2.0).intersects(r.grow(gap / 2.0)):
-					x = t.spot.end.x + gap + 0.0001
-					hit = true
-					break
-			if not hit:
+## A free place (x, z in metres) for a part of this size turned by `angle`:
+## dropped at random behind the board, beside the TV when it gets crowded.
+func _free_spot(size: Vector2, angle: float) -> Rect2:
+	var turned := Vector2(size.x * absf(cos(angle)) + size.y * absf(sin(angle)),
+		size.x * absf(sin(angle)) + size.y * absf(cos(angle)))
+	var taken: Array[Rect2] = [TV_SPOT]
+	for d in component_nodes:
+		if component_data[d].get("off_board", false):  # the power supply
+			var sz: Vector2 = component_data[d].size_mm * MM
+			var at: Vector3 = component_nodes[d].global_position
+			taken.append(Rect2(Vector2(at.x, at.z) - sz / 2.0, sz))
+	for t in table_parts.values():
+		taken.append(t.spot)
+	var r := Rect2(Vector2.ZERO, turned)
+	for area in [TABLE_BEHIND, TABLE_BACK]:
+		for i in 80:
+			r.position = Vector2(randf_range(area.position.x, area.end.x - turned.x),
+				randf_range(area.position.y, area.end.y - turned.y))
+			# Room for the label and the fingers.
+			if not taken.any(func(t: Rect2) -> bool: return t.grow(0.008).intersects(r)):
 				return r
-		z += 0.006
-	return Rect2(Vector2(-size.x / 2.0, TABLE_TO), size)  # full: on the pile
+	return r  # full: on the pile
 
 
 ## The photo top for a part in hand (long side along X), or null: its own
@@ -1726,11 +1731,36 @@ func c64_key(keycode: int) -> Array:
 	return []
 
 
+## Escape (#103): stop typing, else put down every tool in use. What is plugged
+## into the machine (carts, harness) stays. False if there was nothing to do.
+func _put_tools_away() -> bool:
+	if not ui.has("type_toggle"):
+		return false
+	if ui.type_toggle.button_pressed:
+		ui.type_toggle.button_pressed = false
+		return true
+	var used := false
+	for b: Button in [ui.magnifier, ui.thermal]:
+		if b.button_pressed:
+			b.button_pressed = false
+			used = true
+	if clean_tool != "":
+		ui.tool_buttons[Cleaning.TOOLS[clean_tool].name].button_pressed = false
+		used = true
+	if ui.scope_panel.visible:
+		ui.scope_panel.visible = false
+		used = true
+	return used
+
+
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or event.echo:
 		return
 	if event.pressed and event.keycode == KEY_F3 and ui.has("type_toggle"):
 		ui.type_toggle.button_pressed = not ui.type_toggle.button_pressed
+		get_viewport().set_input_as_handled()
+		return
+	if event.pressed and event.keycode == KEY_ESCAPE and _put_tools_away():
 		get_viewport().set_input_as_handled()
 		return
 	if not ui.has("type_toggle") or not ui.type_toggle.button_pressed:
@@ -1863,6 +1893,8 @@ func _part_menu(pos: Vector2, d: String) -> void:
 			var hint := "Solder a socket in first: next time the chip comes out for %d." % costs.get("socket_swap", 1)
 			items.append(RadialMenu.item("Put back in a socket", with_socket, hint, _on_install.bind(false, true), live))
 			items.append(RadialMenu.item("Good one in a socket", with_socket, hint, _on_install.bind(true, true), live))
+		if component_data[d].get("takes_socket", false):
+			items.append(_try_item(d, ""))
 		if not psu:
 			items.append(RadialMenu.item("Take in hand", -1, "Look at it from all sides.", _show_in_hand.bind(d)))
 	else:
@@ -1876,11 +1908,34 @@ func _part_menu(pos: Vector2, d: String) -> void:
 				"Take it out to look at it, or to try the board without it.", _on_remove, live))
 			items.append(RadialMenu.item("Replace", bench.replace_cost(d),
 				"Take it out and fit a known good part in one go.", _on_replace, live))
+		if component_data[d].get("takes_socket", false):
+			items.append(_try_item(d, live))
 		items.append(RadialMenu.item("Touch", look, "How warm is it?", _measure.bind("touch")))
 		items.append(RadialMenu.item("Smell", look, "Burnt? Leaking?", _measure.bind("nose")))
 		items.append(RadialMenu.item("Magnifier", look, "Look for visible damage.", _magnify.bind(d)))
 	items.append(RadialMenu.item("Zoom in", -1, "Look straight down at it.", focus_on.bind(d)))
 	_show_menu(pos, d, items)
+
+
+func _try_item(d: String, why: String) -> Dictionary:
+	return RadialMenu.item("Try in another C64", bench.try_chip_cost(d),
+		"Does a working C64 still work with this chip? It comes back afterwards.", _on_try_chip.bind(d), why)
+
+
+## #87: the chip visits a working C64; say how that one behaved.
+func _on_try_chip(d: String) -> void:
+	var r: Dictionary = bench.try_chip(d)
+	if r.has("error"):
+		ui.log.text = r.error
+		return
+	var tv: String = {"ready": "READY on the TV", "black": "black screen", "garbage": "garbage on the screen",
+		"no_signal": "no picture at all"}.get(r.screen, r.screen)
+	var sound: String = {"ok": "sound fine", "silent": "no sound", "filter": "thin sound, no filter",
+		"garbled": "wrong notes"}.get(r.audio, r.audio)
+	var keys: String = {"ok": ", keyboard fine", "dead_keys": ", some keys dead"}.get(r.keyboard, "")
+	ui.log.text = "The other C64 with this %s: %s, %s%s.\n%s" % [d, tv, sound, keys,
+		"The chip is good, look elsewhere." if r.good else "The chip is bad."]
+	_after_part_change(d)
 
 
 ## Actions on one pin; it is the selected one by now.

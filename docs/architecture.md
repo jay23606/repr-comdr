@@ -226,6 +226,11 @@ Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F2 zapne plovoucí
 panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
 
+Escape (#103) odloží všechny nástroje v ruce: čisticí nástroj, lupu,
+termokameru a osciloskop (sondy zůstanou na pinech). V režimu psaní nejdřív
+ukončí psaní, otevřené kruhové menu jen zavře. Cartridge a harness zůstanou
+zapojené.
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
@@ -301,7 +306,7 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   nenaměříš) a drží si své závady: vrátit lze tentýž kus, nebo osadit nový
   dobrý; u DIP čipů volitelně do nové patice. Na 250469 jsou z výroby všechny
   čipy zapájené (podle fotky desky), patice osazuje až hráč.
-- Vypájené díly leží na stole před deskou, může jich tam být víc najednou
+- Vypájené díly leží na stole za deskou, náhodně pohozené (#101), může jich tam být víc najednou
   (#88, `_sync_table` v `main.gd`); klik na díl na stole ho vezme do ruky,
   „Put it down on the table“ ho vrátí. Klik na prázdné místo v desce vybere
   díl k osazení. Odpojený zdroj zůstává stát na svém místě.
@@ -321,6 +326,11 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   Jinde celá deska: vypínač, otočení, termokamera, cartridge. Akce, které
   zrovna nejdou, jsou šedé a řeknou proč; výsledek se ukáže na místě menu.
   Levý panel tyhle akce už nemá, nástroje vpravo zůstaly.
+- Čip v jiném C64 (#87, `Simulation::try_in_good_machine`): akce „Try in
+  another C64“ v menu čipu ho zkusí ve zdravém stroji a vypíše obraz, zvuk a
+  klávesnici. S čipem jdou jen jeho vlastní závady, ne studený spoj nebo
+  přerušená cesta. Stojí 2 body, u zapájeného čipu navíc vypájení a osazení.
+  Díl znovu zapájený do desky má čerstvé spoje, takže studený spoj zmizí.
 - Čištění (#97, `game/scripts/cleaning.gd`): stlačený vzduch odfoukne prach,
   isopropyl ve spreji smočí místo na 30 s, kartáček a vatové tyčinky pak na
   mokrém místě berou mastnotu, saze a zaschlý elektrolyt. Kartáček nechá tenký
