@@ -7,15 +7,21 @@ extends RefCounted
 ## Preloaded, not class_name (see main.gd).
 
 const PATH := "res://board/250469/pads.json"
+const COPPER_PATH := "res://board/250469/copper.json"
+## Copper under the green solder mask: a lighter, yellower green.
+const TRACE_COLOR := Color(0.12, 0.37, 0.15)
+const TRACE_LIFT := 0.000025  # over the board face, under the pads' tin
 const THICK := 0.0016  # board thickness, m
 const COPPER := 0.00004  # pad height over the mask, m
 
 var size_mm := Vector2.ZERO
 var outline: Array = []  # loops of [x, y] mm; [0] = the board edge
 var footprints := {}  # ref -> {ref, side, x, y, rot, body, pads: [...]}
+var copper_path := ""
 
 
-func _init(path := PATH) -> void:
+func _init(path := PATH, cu_path := COPPER_PATH) -> void:
+	copper_path = cu_path
 	if not FileAccess.file_exists(path):
 		return
 	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -123,6 +129,97 @@ func pads_node(origin: Vector3, mm: float, y_top: float) -> Node3D:
 	root.add_child(_multi(BoxMesh.new(), rect_t, tin, 0.35, 0.8))
 	root.add_child(_multi(_cyl(), hole_t, Color(0.03, 0.03, 0.03), 0.9, 0.0))
 	return root
+
+
+## Copper of both layers: tracks and filled zones merged into one mesh per
+## face, vias as multimeshes (tinned ring, hole). null without copper.json.
+func copper_node(origin: Vector3, mm: float, y_top: float) -> Node3D:
+	if not FileAccess.file_exists(copper_path):
+		return null
+	var cu = JSON.parse_string(FileAccess.get_file_as_string(copper_path))
+	if typeof(cu) != TYPE_DICTIONARY:
+		push_warning("board model: cannot read " + copper_path)
+		return null
+	var root := Node3D.new()
+	root.name = "Copper"
+	root.position = origin
+	var m := StandardMaterial3D.new()
+	m.albedo_color = TRACE_COLOR
+	m.roughness = 0.45
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for side in ["F.Cu", "B.Cu"]:
+		var top: bool = side == "F.Cu"
+		var y := y_top + TRACE_LIFT if top else y_top - THICK - TRACE_LIFT
+		var mi := MeshInstance3D.new()
+		mi.name = "Top" if top else "Bottom"
+		mi.mesh = _copper_mesh(cu.layers[side], mm, y, top)
+		mi.material_override = m
+		root.add_child(mi)
+	var ring: Array[Transform3D] = []
+	var hole: Array[Transform3D] = []
+	for v in cu.vias:
+		var at := Vector3(v[0] * mm, 0, v[1] * mm)
+		for y in [y_top + COPPER / 2.0, y_top - THICK - COPPER / 2.0]:
+			ring.append(Transform3D(Basis.from_scale(Vector3(v[2] * mm, COPPER, v[2] * mm)), at + Vector3(0, y, 0)))
+		for y in [y_top + COPPER * 1.5, y_top - THICK - COPPER * 1.5]:
+			hole.append(Transform3D(Basis.from_scale(Vector3(v[3] * mm, COPPER, v[3] * mm)), at + Vector3(0, y, 0)))
+	root.add_child(_multi(_cyl(), ring, Color(0.74, 0.74, 0.72), 0.35, 0.8))
+	root.add_child(_multi(_cyl(), hole, Color(0.03, 0.03, 0.03), 0.9, 0.0))
+	return root
+
+
+## One face of copper: every track a quad with round-ish ends (an octagon at
+## each end, so bends close up), every zone fill triangulated.
+static func _copper_mesh(layer: Dictionary, mm: float, y: float, top: bool) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var n := Vector3.UP if top else Vector3.DOWN
+	var oct: Array[Vector2] = []
+	for k in 8:
+		oct.append(Vector2.from_angle(TAU * k / 8.0))
+	for t in layer.tracks:
+		var a := Vector2(t[0], t[1]) * mm
+		var b := Vector2(t[2], t[3]) * mm
+		var r: float = t[4] * mm / 2.0
+		var d := b - a
+		var side := (Vector2(-d.y, d.x).normalized() if d.length() > 1e-9 else Vector2.RIGHT) * r
+		_tri(verts, a + side, b + side, b - side, y, top)
+		_tri(verts, a + side, b - side, a - side, y, top)
+		for c in [a, b]:
+			for k in 8:
+				_tri(verts, c, c + oct[k] * r, c + oct[(k + 1) % 8] * r, y, top)
+	for z in layer.zones:
+		var flat: Array = z[0]
+		var poly := PackedVector2Array()
+		for i in range(0, flat.size(), 2):
+			poly.append(Vector2(flat[i], flat[i + 1]) * mm)
+		var idx := Geometry2D.triangulate_polygon(poly)
+		for i in range(0, idx.size(), 3):
+			_tri(verts, poly[idx[i]], poly[idx[i + 1]], poly[idx[i + 2]], y, top)
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	normals.fill(n)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	if not verts.is_empty():
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## A triangle facing up (top) or down, whatever order the corners come in.
+static func _tri(verts: PackedVector3Array, a: Vector2, b: Vector2, c: Vector2, y: float, top: bool) -> void:
+	var cross := (b - a).cross(c - a)
+	# Godot front faces are clockwise seen from the front; seen from above
+	# (+y, z towards the viewer) that is a positive cross product in x/z.
+	if (cross < 0.0) == top:
+		var s := b
+		b = c
+		c = s
+	verts.append(Vector3(a.x, y, a.y))
+	verts.append(Vector3(b.x, y, b.y))
+	verts.append(Vector3(c.x, y, c.y))
 
 
 ## Legs above the board and solder joints under it for one part, in the

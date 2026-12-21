@@ -158,6 +158,80 @@ def outline_loop(pcb, ox, oy):
     return [[[r3(x - ox), r3(y - oy)] for x, y in l] for l in loops]
 
 
+def arc_points(a, m, b, max_step=0.5):
+    """Points along the circle through a, m, b (from a to b), about max_step mm apart."""
+    (ax, ay), (mx, my), (bx, by) = a, m, b
+    d = 2 * (ax * (my - by) + mx * (by - ay) + bx * (ay - my))
+    if abs(d) < 1e-9:
+        return [a, b]
+    ux = ((ax * ax + ay * ay) * (my - by) + (mx * mx + my * my) * (by - ay) + (bx * bx + by * by) * (ay - my)) / d
+    uy = ((ax * ax + ay * ay) * (bx - mx) + (mx * mx + my * my) * (ax - bx) + (bx * bx + by * by) * (mx - ax)) / d
+    r = math.hypot(ax - ux, ay - uy)
+    t0, tm, t1 = (math.atan2(y - uy, x - ux) for x, y in (a, m, b))
+    # Go the way that passes the mid point.
+    span = (t1 - t0) % (2 * math.pi)
+    if (tm - t0) % (2 * math.pi) > span:
+        span -= 2 * math.pi
+    n = max(2, int(abs(span) * r / max_step) + 1)
+    return [(ux + r * math.cos(t0 + span * i / n), uy + r * math.sin(t0 + span * i / n)) for i in range(n + 1)]
+
+
+def copper(pcb, ox, oy):
+    """Tracks (arcs cut into straight pieces), filled zones and vias.
+
+    Per layer: tracks = [x1, y1, x2, y2, width, net index], zones = [[x, y, ...]
+    flat outline, net index]; vias = [x, y, size, drill, net index]."""
+    nets = [""]
+    index = {"": 0}
+
+    def net_of(node):
+        n = first(node, "net")
+        name = ""
+        if n and len(n) > 2:
+            name = n[2]
+        elif n:
+            name = net_names.get(n[1], "")
+        if name not in index:
+            index[name] = len(nets)
+            nets.append(name)
+        return index[name]
+
+    net_names = {n[1]: n[2] for n in items(pcb, "net") if len(n) > 2}
+    layers = {"F.Cu": {"tracks": [], "zones": []}, "B.Cu": {"tracks": [], "zones": []}}
+    for seg in items(pcb, "segment"):
+        lay = first(seg, "layer")[1]
+        if lay not in layers:
+            continue
+        a, b = first(seg, "start"), first(seg, "end")
+        layers[lay]["tracks"].append([r3(num(a[1]) - ox), r3(num(a[2]) - oy), r3(num(b[1]) - ox),
+                                      r3(num(b[2]) - oy), r3(num(first(seg, "width")[1])), net_of(seg)])
+    for arc in items(pcb, "arc"):
+        lay = first(arc, "layer")[1]
+        if lay not in layers:
+            continue
+        pts = arc_points(*((num(first(arc, k)[1]), num(first(arc, k)[2])) for k in ("start", "mid", "end")))
+        w, n = r3(num(first(arc, "width")[1])), net_of(arc)
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            layers[lay]["tracks"].append([r3(x1 - ox), r3(y1 - oy), r3(x2 - ox), r3(y2 - oy), w, n])
+    for zone in items(pcb, "zone"):
+        n = None
+        for fp in items(zone, "filled_polygon"):
+            lay = first(fp, "layer")[1]
+            if lay not in layers:
+                continue
+            if n is None:
+                n = net_of(zone)
+            flat = []
+            for q in items(first(fp, "pts"), "xy"):
+                flat += [r3(num(q[1]) - ox), r3(num(q[2]) - oy)]
+            layers[lay]["zones"].append([flat, n])
+    vias = []
+    for v in items(pcb, "via"):
+        at, size, drill = first(v, "at"), first(v, "size"), first(v, "drill")
+        vias.append([r3(num(at[1]) - ox), r3(num(at[2]) - oy), r3(num(size[1])), r3(num(drill[1])), net_of(v)])
+    return {"nets": nets, "layers": layers, "vias": vias}
+
+
 def footprints(pcb, ox, oy):
     out = []
     for fp in items(pcb, "footprint"):
@@ -251,6 +325,12 @@ def main():
     (dst / "pads.json").write_text(json.dumps(data, separators=(",", ":")) + "\n")
     print(f"outline {x1 - x0:.2f} x {y1 - y0:.2f} mm, {len(fps)} footprints, "
           f"{sum(len(f['pads']) for f in fps)} pads")
+    cu = copper(pcb, x0, y0)
+    cu["source"] = data["source"]
+    (dst / "copper.json").write_text(json.dumps(cu, separators=(",", ":")) + "\n")
+    for name, lay in cu["layers"].items():
+        print(f"{name}: {len(lay['tracks'])} track pieces, {len(lay['zones'])} zone fills")
+    print(f"{len(cu['vias'])} vias, {len(cu['nets'])} nets")
     if "--toml" in sys.argv:
         update_toml(Path(sys.argv[sys.argv.index("--toml") + 1]), data)
 

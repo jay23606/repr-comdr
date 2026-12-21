@@ -1,7 +1,6 @@
 # Board data 250469: CERN Open Hardware Licence v1.2
 
-The files in this folder (`pads.json` and the files added later for copper
-traces and vias) are derived from **C64C 250469 KiCAD Replica** by **bwack**:
+The files in this folder (`pads.json`, `copper.json`) are derived from **C64C 250469 KiCAD Replica** by **bwack**:
 
 - Source: https://github.com/bwack/C64C-250469-KiCAD-Replica
   (`C64-250469-KiCad.kicad_pcb`, "Replica of 250469 REV.4", rev 1.1, 2023-05-17)
@@ -9,7 +8,8 @@ traces and vias) are derived from **C64C 250469 KiCAD Replica** by **bwack**:
   https://ohwr.org/cernohl (full text in the source repository's `LICENSE`)
 
 Modifications: geometry extracted with `tools/kicad_board.py` (board outline,
-footprint positions, pads with drills and net names; coordinates moved to the
+footprint positions, pads with drills and net names; copper tracks with arcs
+cut into straight pieces, filled zones, vias; coordinates moved to the
 game's board frame, origin at the top-left corner of the outline). No other
 change to the design.
 
