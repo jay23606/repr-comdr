@@ -4,6 +4,7 @@
 use c64_hw::case::{self, Case};
 use c64_hw::docs::{DocIndex, DocLink};
 use c64_hw::effort::{self, Ledger};
+use c64_hw::firmware::Firmware;
 use c64_hw::hints::{self, Advice};
 use c64_hw::machine::{CYCLES_PER_FRAME, Cartridge};
 use c64_hw::{Audio, CaseOutcome, Install, LogicLevel, Screen, Simulation, builtin};
@@ -23,6 +24,11 @@ pub struct RepairBench {
     effort: Option<Ledger>,
     /// Hints Petr has already given in this case (indices).
     hints_given: Vec<usize>,
+    /// ROM contents for the board, kept from job to job.
+    #[init(val = Firmware::open())]
+    firmware: std::sync::Arc<Firmware>,
+    /// The player's own cartridge image.
+    own_cart: Option<Cartridge>,
     #[init(val = DocIndex::builtin())]
     docs: DocIndex,
     base: Base<RefCounted>,
@@ -113,9 +119,10 @@ impl RepairBench {
         let Some(case) = builtin::case(&id.to_string()) else {
             return false;
         };
-        let Some(sim) = case.start() else {
+        let Some(mut sim) = case.start() else {
             return false;
         };
+        sim.set_firmware(self.firmware.clone());
         self.sim = Some(sim);
         self.effort = Some(Ledger::for_case(&case));
         self.hints_given.clear();
@@ -536,6 +543,10 @@ impl RepairBench {
         let cart = match kind.to_string().as_str() {
             "diag" => Cartridge::diagnostic(),
             "sid" => Cartridge::sid_test(),
+            "own" => match &self.own_cart {
+                Some(c) => c.clone(),
+                None => return GString::from("choose a cartridge image in the settings first"),
+            },
             k => return GString::from(format!("unknown cartridge {k}").as_str()),
         };
         let Some(s) = self.sim.as_mut() else {
@@ -551,21 +562,76 @@ impl RepairBench {
         }
     }
 
-    /// Which of our cartridges is plugged in: "diag", "sid" or "".
+    /// The player's ROM images, used from the next power-on; empty = our open
+    /// firmware (which has no BASIC). "" or what is wrong with them, then
+    /// nothing changes.
+    #[func]
+    fn set_roms(
+        &mut self,
+        basic: PackedByteArray,
+        kernal: PackedByteArray,
+        chargen: PackedByteArray,
+    ) -> GString {
+        match Firmware::from_images(basic.as_slice(), kernal.as_slice(), chargen.as_slice()) {
+            Ok(fw) => {
+                self.firmware = std::sync::Arc::new(fw);
+                if let Some(s) = self.sim.as_mut() {
+                    s.set_firmware(self.firmware.clone());
+                }
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// The ROMs hold a real KERNAL and BASIC.
+    #[func]
+    fn has_basic(&self) -> bool {
+        self.firmware.has_basic()
+    }
+
+    /// The player's cartridge image for `insert_cart("own")`; no data takes
+    /// it away. "" or the reason.
+    #[func]
+    fn set_own_cart(&mut self, name: GString, data: PackedByteArray) -> GString {
+        self.own_cart = None;
+        if data.is_empty() {
+            return GString::new();
+        }
+        match Cartridge::from_file(&name.to_string(), data.as_slice()) {
+            Ok(c) => {
+                self.own_cart = Some(c);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Hold or let go of the RESTORE key (not in the keyboard matrix).
+    #[func]
+    fn restore_key(&mut self, down: bool) {
+        if let Some(s) = self.sim.as_mut() {
+            s.set_restore(down);
+        }
+    }
+
+    /// Which cartridge is plugged in: "diag", "sid", "own" or "".
     #[func]
     fn cart_kind(&self) -> GString {
-        let name = self
+        let Some(name) = self
             .sim
             .as_ref()
             .and_then(|s| s.cartridge())
             .map(|c| c.name.clone())
-            .unwrap_or_default();
+        else {
+            return GString::new();
+        };
         GString::from(if name == Cartridge::diagnostic().name {
             "diag"
         } else if name == Cartridge::sid_test().name {
             "sid"
         } else {
-            ""
+            "own"
         })
     }
 

@@ -2,8 +2,8 @@
 //!
 //! Implemented from the documented banking table (Commodore 64 Programmer's
 //! Reference Guide, memory map; LORAM/HIRAM/CHAREN from the 6510 port,
-//! GAME/EXROM from the expansion port), not from the PLA fuse map. Cartridge
-//! modes beyond "no cartridge" are a TODO.
+//! GAME/EXROM from the expansion port), not from the PLA fuse map. The Ultimax
+//! map is in machine.rs.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -12,6 +12,9 @@ pub enum Target {
     KernalRom,
     CharRom,
     Io,
+    /// Cartridge ROM at $8000 and at $A000.
+    RomL,
+    RomH,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,13 +35,20 @@ impl Lines {
         game: true,
         exrom: true,
     };
+
+    /// /GAME low alone: only 4 KB of RAM, I/O and the cartridge.
+    pub fn ultimax(self) -> bool {
+        !self.game && self.exrom
+    }
 }
 
 /// What a CPU read at `addr` selects. Writes to ROM areas always go to RAM
 /// underneath; callers handle that.
 pub fn cpu_read_target(addr: u16, l: Lines) -> Target {
-    assert!(l.game && l.exrom, "cartridge modes not implemented yet");
+    debug_assert!(!l.ultimax(), "Ultimax has its own map");
     match addr {
+        0x8000..=0x9FFF if !l.exrom && l.loram && l.hiram => Target::RomL,
+        0xA000..=0xBFFF if !l.game && !l.exrom && l.hiram => Target::RomH,
         0xA000..=0xBFFF if l.loram && l.hiram => Target::BasicRom,
         0xD000..=0xDFFF if l.loram || l.hiram => {
             if l.charen {
@@ -93,6 +103,23 @@ mod tests {
             cpu_read_target(0xD000, l(true, false, false)),
             Target::CharRom
         );
+    }
+
+    #[test]
+    fn cartridge_8k_and_16k() {
+        let cart8 = Lines {
+            exrom: false,
+            ..Lines::DEFAULT
+        };
+        assert_eq!(cpu_read_target(0x8000, cart8), Target::RomL);
+        assert_eq!(cpu_read_target(0xA000, cart8), Target::BasicRom);
+        let cart16 = Lines {
+            game: false,
+            ..cart8
+        };
+        assert_eq!(cpu_read_target(0x8000, cart16), Target::RomL);
+        assert_eq!(cpu_read_target(0xA000, cart16), Target::RomH);
+        assert_eq!(cpu_read_target(0xE000, cart16), Target::KernalRom);
     }
 
     #[test]

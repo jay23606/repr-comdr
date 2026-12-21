@@ -95,9 +95,21 @@ a píše znaky na obrazovku od 7. řádku (písmena, číslice, mezera, RETURN, 
 Ve hře klávesa F3 (nebo „Type on the C64“ v panelu VIEW) udělá z klávesnice PC
 klávesnici C64. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
 Referenční deska klávesy nedostává, proto se po psaní obraz porovnává jen nad
-oblastí psaní. BASIC a přerušení zatím nejsou. V U5 je **vlastní znaková ROM**: náš font
+oblastí psaní. BASIC v něm není. V U5 je **vlastní znaková ROM**: náš font
 5×7, malá písmena, vlastní grafické znaky a inverzní poloviny jako na skutečném
 čipu. Obě se sestaví naším assemblerem při startu.
+
+**Vlastní ROM hráče (#104).** Skutečný BASIC a KERNAL hráč vybere v okně
+Settings (`game/scripts/rom_settings.gd`); ukládá se jen cesta k souboru
+(`user://settings.cfg`). `Firmware::from_images` bere 8KB BASIC a KERNAL, nebo
+16KB ROM 251913 pro obojí, a 4KB znakovou ROM. Platí od dalšího zapnutí.
+Originální KERNAL potřebuje přerušení: CIA 1 (časovače A/B, i B počítající A)
+a raster VIC-II táhnou /IRQ, CIA 2 a klávesa RESTORE /NMI. TOD, sprity, bitmapa
+a kolize zatím chybí. S vlastním BASICem se obraz posuzuje jen do prvního
+stisku klávesy, pak platí poslední verdikt (program si s obrazem může dělat
+cokoli). Vyhodnocení opravy běží vždy s naším firmwarem. Cartridge (.crt typu 0
+nebo 8/16KB obraz) jde vybrat také a zapojit tlačítkem „Own cart“. ROM 1541 se
+zatím jen pamatuje. Klávesy PC převádí `c64_keys.gd` podle napsaného znaku.
 
 **Co ukazuje TV** se posuzuje proti **zdravé desce běžící v souběhu**
 (stejný firmware, stejný čas): jednobarevný obraz = černá obrazovka, shoda se

@@ -15,9 +15,11 @@
 //! See docs/architecture.md.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
 use crate::fault::{Fault, PinLevel};
+use crate::firmware::Firmware;
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 use crate::network::{self, Element, Junction, Network};
 use crate::sid::FilterCap;
@@ -208,6 +210,11 @@ pub struct Simulation {
     /// Keys were typed since power-on: the reference (which gets no keys)
     /// is then compared only above the typing area.
     typed: bool,
+    /// What sits in the ROM chips: our open firmware or the player's own.
+    firmware: Arc<Firmware>,
+    /// With a real BASIC the player's program may do anything to the screen:
+    /// the verdict from before the first key stays until power off.
+    verdict: Option<Screen>,
 }
 
 /// How a part goes back into the board.
@@ -242,6 +249,8 @@ impl Simulation {
             socketed,
             reference: None,
             typed: false,
+            firmware: Firmware::open(),
+            verdict: None,
         }
     }
 
@@ -265,10 +274,14 @@ impl Simulation {
         if on && !self.powered {
             self.powered = true;
             self.typed = false;
+            self.verdict = None;
             self.apply_power_on_damage();
             if self.cpu_running() {
-                self.machine = Some(Machine::new(self.wiring(), self.cartridge.clone()));
-                self.reference = Some(Machine::new(self.healthy_wiring(), self.cartridge.clone()));
+                let boot =
+                    |w| Machine::with_firmware(w, self.cartridge.clone(), self.firmware.clone());
+                let (machine, reference) = (boot(self.wiring()), boot(self.healthy_wiring()));
+                self.machine = Some(machine);
+                self.reference = Some(reference);
             }
         } else if !on {
             self.powered = false;
@@ -280,7 +293,14 @@ impl Simulation {
     /// Run long enough for the machine to boot (2 s), as a customer would
     /// wait before judging the screen.
     pub fn settle(&mut self) {
-        self.run(BOOT_FRAMES * crate::machine::CYCLES_PER_FRAME);
+        // The original KERNAL's RAM test takes longer than ours.
+        let slow = if self.firmware.has_basic() { 2 } else { 1 };
+        self.run(slow * BOOT_FRAMES * crate::machine::CYCLES_PER_FRAME);
+    }
+
+    /// Put other contents into the ROM chips, from the next power-on.
+    pub fn set_firmware(&mut self, firmware: Arc<Firmware>) {
+        self.firmware = firmware;
     }
 
     fn healthy_wiring(&self) -> Wiring {
@@ -302,8 +322,25 @@ impl Simulation {
     /// Press or release a key on the keyboard (matrix `column`, `row`).
     /// Only the real machine sees it; does nothing while it is off.
     pub fn set_key(&mut self, column: usize, row: usize, down: bool) {
+        self.before_typing();
         if let Some(m) = &mut self.machine {
             m.set_key(column, row, down);
+        }
+    }
+
+    /// Hold or let go of the RESTORE key.
+    pub fn set_restore(&mut self, down: bool) {
+        self.before_typing();
+        if let Some(m) = &mut self.machine {
+            m.set_restore(down);
+        }
+    }
+
+    fn before_typing(&mut self) {
+        if self.machine.is_some() && !self.typed {
+            if self.firmware.has_basic() {
+                self.verdict = Some(self.screen());
+            }
             self.typed = true;
         }
     }
@@ -1305,6 +1342,9 @@ impl Simulation {
             if self.cartridge.is_some() {
                 return Screen::Emulated;
             }
+            if let Some(v) = self.verdict {
+                return v;
+            }
             let f = m.frame();
             let first = &f.rgba[..4];
             if f.rgba.chunks_exact(4).all(|p| p == first) {
@@ -1312,7 +1352,7 @@ impl Simulation {
             }
             let same = match &self.reference {
                 // Typing area starts at text row 6 (below READY.).
-                Some(r) if self.typed => {
+                Some(r) if self.typed || self.firmware.has_basic() => {
                     let n = crate::machine::TYPING_TOP * crate::machine::FRAME_W * 4;
                     r.frame().rgba[..n] == f.rgba[..n]
                 }

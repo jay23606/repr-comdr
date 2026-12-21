@@ -19,6 +19,8 @@ use mos6502::cpu::CPU;
 use mos6502::instruction::Nmos6502;
 use mos6502::memory::Bus;
 
+use std::sync::Arc;
+
 use crate::firmware::{self, Firmware};
 use crate::pla::{self, Lines, Target};
 use crate::sid::Sid;
@@ -179,7 +181,9 @@ pub struct Cartridge {
     pub name: String,
     /// Ultimax mode: /GAME low, /EXROM high; ROMH at $E000.
     pub ultimax: bool,
-    /// 8 KB at $E000 (Ultimax) or $A000.
+    /// 8 KB at $8000, empty = not fitted.
+    pub roml: Vec<u8>,
+    /// 8 KB at $E000 (Ultimax) or $A000, empty = not fitted.
     pub romh: Vec<u8>,
 }
 
@@ -189,6 +193,7 @@ impl Cartridge {
         Cartridge {
             name: "repr-comdr diagnostic cartridge".into(),
             ultimax: true,
+            roml: Vec::new(),
             romh: firmware::diag_romh().to_vec(),
         }
     }
@@ -199,7 +204,82 @@ impl Cartridge {
         Cartridge {
             name: "repr-comdr SID test cartridge".into(),
             ultimax: true,
+            roml: Vec::new(),
             romh: firmware::sidtest_romh().to_vec(),
+        }
+    }
+
+    /// A cartridge image: a .crt file of a plain cartridge (8 KB, 16 KB or
+    /// Ultimax, no bank switching) or a raw dump of $8000 with 8 or 16 KB.
+    pub fn from_file(name: &str, data: &[u8]) -> Result<Cartridge, String> {
+        let mut cart = Cartridge {
+            name: name.into(),
+            ultimax: false,
+            roml: Vec::new(),
+            romh: Vec::new(),
+        };
+        if !data.starts_with(b"C64 CARTRIDGE   ") {
+            match data.len() {
+                0x2000 => cart.roml = data.to_vec(),
+                0x4000 => {
+                    cart.roml = data[..0x2000].to_vec();
+                    cart.romh = data[0x2000..].to_vec();
+                }
+                n => return Err(format!("{n} bytes: not a .crt file, nor 8 or 16 KB of ROM")),
+            }
+            return Ok(cart);
+        }
+        let short = || "the .crt file is cut short".to_string();
+        let be16 = |at: usize| {
+            data.get(at..at + 2)
+                .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+                .ok_or_else(short)
+        };
+        let be32 = |at: usize| Ok::<_, String>((be16(at)? << 16) | be16(at + 2)?);
+        if be16(0x16)? != 0 {
+            return Err("cartridges with bank switching are not supported yet".into());
+        }
+        let lines = data.get(0x18..0x1A).ok_or_else(short)?;
+        cart.ultimax = lines[0] != 0 && lines[1] == 0;
+        let mut at = be32(0x10)?;
+        while at < data.len() {
+            let (len, load, size) = (be32(at + 4)?, be16(at + 0x0C)?, be16(at + 0x0E)?);
+            let rom = data.get(at + 0x10..at + 0x10 + size).ok_or_else(short)?;
+            if data[at..at + 4] != *b"CHIP" || size == 0 || size > 0x4000 {
+                return Err("the .crt file is damaged".into());
+            }
+            // Smaller ROMs repeat inside their 8 KB window.
+            let window = |r: &[u8]| r.iter().copied().cycle().take(0x2000).collect::<Vec<u8>>();
+            match load {
+                0x8000 => {
+                    cart.roml = window(&rom[..size.min(0x2000)]);
+                    if size > 0x2000 {
+                        cart.romh = window(&rom[0x2000..]);
+                    }
+                }
+                0xA000 | 0xE000 => cart.romh = window(&rom[..size.min(0x2000)]),
+                // A 4 KB Ultimax ROM at the very top.
+                0xF000 => cart.romh = window(&rom[..size.min(0x1000)]),
+                a => {
+                    return Err(format!(
+                        "the cartridge has a ROM at ${a:04X}, not supported"
+                    ));
+                }
+            }
+            at += len.max(0x10);
+        }
+        if cart.roml.is_empty() && cart.romh.is_empty() {
+            return Err("the .crt file has no ROM in it".into());
+        }
+        Ok(cart)
+    }
+
+    /// /GAME and /EXROM as the cartridge ties them (true = high).
+    fn game_exrom(&self) -> (bool, bool) {
+        if self.ultimax {
+            (false, true)
+        } else {
+            (self.romh.is_empty(), false)
         }
     }
 
@@ -355,17 +435,87 @@ impl Timer {
         self.value = self.now(cycles);
         self.since = cycles;
     }
+
+    /// Bring the timer up to `cycles`; how often it ran through zero.
+    fn advance(&mut self, cycles: u64) -> u64 {
+        let elapsed = cycles.saturating_sub(self.since);
+        let v = u64::from(self.value);
+        if !self.running || elapsed <= v {
+            return 0; // nothing happened: keep counting from `since`
+        }
+        let times = if self.one_shot {
+            1
+        } else {
+            1 + (elapsed - v - 1) / (u64::from(self.latch) + 1)
+        };
+        self.freeze(cycles);
+        self.running &= !self.one_shot;
+        times
+    }
 }
 
-/// MOS 6526: data registers, data direction, timers A/B. No TOD, no IRQs.
+/// MOS 6526: data registers, data direction, timers A/B with their
+/// interrupts. No TOD, no serial register.
 #[derive(Debug, Clone, Default)]
 struct Cia {
     regs: [u8; 16],
     ta: Timer,
     tb: Timer,
+    /// Interrupt flags (timer A bit 0, timer B bit 1) and which of them pull
+    /// the /IRQ pin.
+    flags: u8,
+    mask: u8,
 }
 
 impl Cia {
+    /// Timer B counts the underflows of timer A instead of clock cycles.
+    fn cascaded(&self) -> bool {
+        self.regs[0x0F] & 0x60 == 0x40
+    }
+
+    /// Let the timers catch up with the clock and raise their flags.
+    fn sync(&mut self, cycles: u64) {
+        let a = self.ta.advance(cycles);
+        if a > 0 {
+            self.flags |= 1;
+            if !self.ta.running {
+                self.regs[0x0E] &= !1;
+            }
+        }
+        let b = if self.cascaded() {
+            self.count_a(a)
+        } else {
+            self.tb.advance(cycles)
+        };
+        if b > 0 {
+            self.flags |= 2;
+            if self.tb.one_shot {
+                self.regs[0x0F] &= !1;
+            }
+        }
+    }
+
+    /// Timer B in cascade: `a` more underflows of timer A.
+    fn count_a(&mut self, a: u64) -> u64 {
+        if self.regs[0x0F] & 1 == 0 || a == 0 {
+            return 0;
+        }
+        let v = u64::from(self.tb.value);
+        if a <= v {
+            self.tb.value -= a as u16;
+            return 0;
+        }
+        let period = u64::from(self.tb.latch) + 1;
+        let over = if self.tb.one_shot { 0 } else { a - v - 1 };
+        self.tb.value = (period - 1 - over % period) as u16;
+        1 + over / period
+    }
+
+    /// The /IRQ pin is pulled low.
+    fn irq(&self) -> bool {
+        self.flags & self.mask != 0
+    }
+
     /// What the CIA drives on its ports: outputs at their register value,
     /// inputs released (high through the pull-ups). PA low byte, PB high.
     fn driven(&self) -> u16 {
@@ -375,7 +525,8 @@ impl Cia {
     }
 
     /// `ports` = the levels on the port pins (PA low byte, PB high byte).
-    fn read(&self, reg: u8, cycles: u64, ports: u16) -> u8 {
+    fn read(&mut self, reg: u8, cycles: u64, ports: u16) -> u8 {
+        self.sync(cycles);
         match reg {
             0x00 => ports as u8,
             0x01 => (ports >> 8) as u8,
@@ -383,13 +534,27 @@ impl Cia {
             0x05 => (self.ta.now(cycles) >> 8) as u8,
             0x06 => self.tb.now(cycles) as u8,
             0x07 => (self.tb.now(cycles) >> 8) as u8,
-            0x0D => 0,
+            0x0D => {
+                // Reading tells which timers fired and clears the flags.
+                let v = self.flags | (u8::from(self.irq()) << 7);
+                self.flags = 0;
+                v
+            }
             r => self.regs[r as usize],
         }
     }
 
     fn write(&mut self, reg: u8, v: u8, cycles: u64) {
+        self.sync(cycles);
         let (timer, lo) = match reg {
+            0x0D => {
+                if v & 0x80 != 0 {
+                    self.mask |= v & 0x1F;
+                } else {
+                    self.mask &= !v;
+                }
+                return;
+            }
             0x04 | 0x05 => (&mut self.ta, reg == 0x04),
             0x06 | 0x07 => (&mut self.tb, reg == 0x06),
             0x0E | 0x0F => {
@@ -405,6 +570,9 @@ impl Cia {
                 t.running = v & 0x01 != 0;
                 t.one_shot = v & 0x08 != 0;
                 self.regs[reg as usize] = v & !0x10;
+                if self.cascaded() {
+                    self.tb.running = false; // not by the clock, see count_a
+                }
                 return;
             }
             r => {
@@ -436,13 +604,19 @@ fn noise(addr: u32) -> u8 {
 /// Everything the CPU sees.
 pub struct C64Bus {
     wiring: Wiring,
-    fw: &'static Firmware,
+    fw: Arc<Firmware>,
     cart: Option<Cartridge>,
     ram: Vec<u8>,
     color: [u8; 1024],
     /// Pressed keys: bit r of `keys[c]` = key at keyboard column c, row r.
     keys: [u8; 8],
+    /// RESTORE is held: it pulls /NMI, it is not in the matrix.
+    restore: bool,
     vic: [u8; 64],
+    /// VIC-II interrupt flags; only the raster compare (bit 0) is modelled.
+    vic_flags: u8,
+    /// Raster line at the last look, to see it reach the compare line.
+    last_line: u16,
     sid: [u8; 32],
     /// The SID's sound generator, clocked along with the bus.
     sound: SidSound,
@@ -494,7 +668,7 @@ impl C64Bus {
         (lines & !mask) | (val & mask)
     }
 
-    fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
+    fn new(wiring: Wiring, cart: Option<Cartridge>, fw: Arc<Firmware>) -> Self {
         // DRAM powers up with a stripe pattern, like real 4164/41464s.
         let ram = (0..0x10000)
             .map(|a| if a & 0x40 == 0 { 0x00 } else { 0xFF })
@@ -502,12 +676,15 @@ impl C64Bus {
         let sound = SidSound::new(wiring.sid_filter);
         C64Bus {
             wiring,
-            fw: Firmware::open(),
+            fw,
             cart,
             ram,
             color: [0; 1024],
             keys: [0; 8],
+            restore: false,
             vic: [0; 64],
+            vic_flags: 0,
+            last_line: 0,
             sid: [0; 32],
             sound,
             cia1: Cia::default(),
@@ -523,18 +700,35 @@ impl C64Bus {
     fn lines(&self) -> Lines {
         // Port pins that are inputs are pulled up.
         let p = self.port_data | !self.port_ddr;
-        let ultimax = self.cart.as_ref().is_some_and(|c| c.ultimax);
+        let (game, exrom) = self
+            .cart
+            .as_ref()
+            .map_or((true, true), Cartridge::game_exrom);
         Lines {
             loram: p & 1 != 0,
             hiram: p & 2 != 0,
             charen: p & 4 != 0,
-            game: !ultimax,
-            exrom: true,
+            game,
+            exrom,
         }
     }
 
     fn raster(&self) -> u16 {
         ((self.now / CYCLES_PER_LINE) % LINES_PER_FRAME) as u16
+    }
+
+    /// Raise the raster flag when the beam has reached the compare line.
+    fn sync_vic(&mut self) {
+        let line = self.raster();
+        if line != self.last_line {
+            self.last_line = line;
+            let compare = u16::from(self.vic[0x12]) | (u16::from(self.vic[0x11] & 0x80) << 1);
+            self.vic_flags |= u8::from(line == compare);
+        }
+    }
+
+    fn vic_irq(&self) -> bool {
+        self.vic_flags & self.vic[0x1A] & 0x0F != 0
     }
 
     /// Value of the RAM as the DRAM chips return it (CPU side).
@@ -588,8 +782,10 @@ impl C64Bus {
             return (0, 0);
         }
         let l = self.lines();
-        let ultimax = !l.game;
-        let romh = |s: &Self, a: u16| s.cart.as_ref().map(|c| c.romh[(a & 0x1FFF) as usize]);
+        let ultimax = l.ultimax();
+        let rom = |r: &[u8]| r.get((addr & 0x1FFF) as usize).copied();
+        let romh = |s: &Self| s.cart.as_ref().and_then(|c| rom(&c.romh));
+        let roml = |s: &Self| s.cart.as_ref().and_then(|c| rom(&c.roml));
         if ultimax {
             return match addr {
                 0x0000..=0x0FFF => {
@@ -599,7 +795,11 @@ impl C64Bus {
                 0xD000..=0xDFFF => self.io_read(addr),
                 0xE000..=0xFFFF => {
                     self.select(Some(Sig::Romh));
-                    (romh(self, addr).unwrap_or(0), 0xFF)
+                    (romh(self).unwrap_or(0), 0xFF)
+                }
+                0x8000..=0x9FFF if roml(self).is_some() => {
+                    self.select(Some(Sig::Roml));
+                    (roml(self).unwrap_or(0), 0xFF)
                 }
                 _ => {
                     self.select(None);
@@ -612,7 +812,14 @@ impl C64Bus {
                 self.select(Some(Sig::Casram));
                 self.dram_read(addr)
             }
-            // Our own open firmware sits in the board ROMs.
+            Target::RomL => {
+                self.select(Some(Sig::Roml));
+                roml(self).map_or((0, 0), |v| (v, 0xFF))
+            }
+            Target::RomH => {
+                self.select(Some(Sig::Romh));
+                romh(self).map_or((0, 0), |v| (v, 0xFF))
+            }
             Target::BasicRom => {
                 self.select(Some(Sig::Basic));
                 Self::rom_byte(self.wiring.rom, &self.fw.basic, addr)
@@ -666,10 +873,12 @@ impl C64Bus {
                 }
                 let r = (addr & 0x3F) as usize;
                 let raster = self.raster();
+                self.sync_vic();
                 let v = match r {
                     0x11 => (self.vic[r] & 0x7F) | (((raster >> 8) as u8) << 7),
                     0x12 => raster as u8,
-                    0x19 => self.vic[r] | 0x70,
+                    0x19 => self.vic_flags | 0x70 | (u8::from(self.vic_irq()) << 7),
+                    0x1A => self.vic[r] | 0xF0,
                     0x1E | 0x1F => 0,
                     0x20..=0x2E => self.vic[r] | 0xF0,
                     0x2F..=0x3F => 0xFF,
@@ -734,7 +943,7 @@ impl C64Bus {
             return;
         }
         let l = self.lines();
-        let target = if !l.game {
+        let target = if l.ultimax() {
             match addr {
                 0x0000..=0x0FFF => Some(Target::Ram),
                 0xD000..=0xDFFF => Some(Target::Io),
@@ -765,7 +974,11 @@ impl C64Bus {
             0xD000..=0xD3FF => {
                 self.select(Some(Sig::Io));
                 if self.wiring.vic {
-                    self.vic[(addr & 0x3F) as usize] = val;
+                    self.sync_vic();
+                    match addr & 0x3F {
+                        0x19 => self.vic_flags &= !val, // writing 1 clears
+                        r => self.vic[r as usize] = val,
+                    }
                 }
             }
             0xD400..=0xD7FF => {
@@ -815,7 +1028,7 @@ impl C64Bus {
             0
         };
         let full = (bank << 14) | va;
-        let ultimax = !self.lines().game;
+        let ultimax = self.lines().ultimax();
         if !self.wiring.pla {
             return noise(u32::from(full));
         }
@@ -823,7 +1036,8 @@ impl C64Bus {
             return self
                 .cart
                 .as_ref()
-                .map_or(0xFF, |c| c.romh[(0x1000 | (va & 0x0FFF)) as usize]);
+                .and_then(|c| c.romh.get((0x1000 | (va & 0x0FFF)) as usize).copied())
+                .unwrap_or(0xFF);
         }
         if !ultimax && bank & 1 == 0 && va & 0x3000 == 0x1000 {
             let c = self.wiring.char_rom;
@@ -856,6 +1070,19 @@ impl C64Bus {
 }
 
 impl Bus for C64Bus {
+    /// CIA 1 and the VIC-II share the /IRQ line.
+    fn irq_pending(&mut self) -> bool {
+        self.sync_vic();
+        self.cia1.sync(self.now);
+        (self.wiring.cia1 && self.cia1.irq()) || (self.wiring.vic && self.vic_irq())
+    }
+
+    /// CIA 2 and the RESTORE key share the /NMI line.
+    fn nmi_pending(&mut self) -> bool {
+        self.cia2.sync(self.now);
+        self.restore || (self.wiring.cia2 && self.cia2.irq())
+    }
+
     fn get_byte(&mut self, address: u16) -> u8 {
         let (am, av) = self.wiring.cpu_addr_stuck;
         let addr = (address & !am) | (av & am);
@@ -984,8 +1211,13 @@ pub const AUDIO_RATE: u32 = 44_100;
 const AUDIO_BUFFER: usize = AUDIO_RATE as usize / 2;
 
 impl Machine {
+    /// A machine with our open firmware in its ROMs.
     pub fn new(wiring: Wiring, cart: Option<Cartridge>) -> Self {
-        let mut cpu = CPU::new(C64Bus::new(wiring, cart), Nmos6502);
+        Self::with_firmware(wiring, cart, Firmware::open())
+    }
+
+    pub fn with_firmware(wiring: Wiring, cart: Option<Cartridge>, fw: Arc<Firmware>) -> Self {
+        let mut cpu = CPU::new(C64Bus::new(wiring, cart, fw), Nmos6502);
         cpu.reset();
         Machine {
             cpu,
@@ -1105,6 +1337,11 @@ impl Machine {
         } else {
             *k &= !bit;
         }
+    }
+
+    /// Hold or let go of RESTORE.
+    pub fn set_restore(&mut self, down: bool) {
+        self.cpu.memory.restore = down;
     }
 
     /// Colour RAM nibble at `index` (0-1023), as stored.
@@ -1484,6 +1721,141 @@ mod tests {
             let mut m = diag(w);
             m.run(20_000);
         }
+    }
+
+    /// A stand-in for the original ROMs that uses the hardware the way the
+    /// C64's KERNAL does: a 60 Hz interrupt from CIA 1 timer A, the raster
+    /// compare flag, RESTORE on /NMI, and a jump into the BASIC ROM.
+    /// Counters: $02 IRQs, $03 NMIs, $04 raster flag, $05 one-shot, $06 BASIC.
+    fn irq_firmware() -> Firmware {
+        let kernal = "
+        * = $E000
+reset:  sei
+        ldx #$FF
+        txs
+        lda #0
+        sta $02
+        sta $03
+        sta $05
+        lda #$1B                ; screen on, compare line 311 -> $D011 bit 7
+        ora #$80
+        sta $D011
+        lda #$37
+        sta $D012
+        lda #$01
+        sta $D019
+@high:  lda $D011               ; lines 256-311
+        bpl @high
+@low:   lda $D011               ; back at the top
+        bmi @low
+        lda $D019
+        and #$01
+        sta $04
+        lda #$08                ; timer B one-shot, polled like the serial bus
+        sta $DC06
+        lda #$00
+        sta $DC07
+        lda #$19
+        sta $DC0F
+@shot:  lda $DC0D
+        and #$02
+        beq @shot
+        inc $05
+        lda #$25                ; 16421 cycles: PAL 60 Hz
+        sta $DC04
+        lda #$40
+        sta $DC05
+        lda #$81
+        sta $DC0D
+        lda #$11
+        sta $DC0E
+        jmp ($A000)
+irq:    pha
+        lda $DC0D
+        inc $02
+        pla
+        rti
+nmi:    inc $03
+        rti
+        * = $FFFA
+        .word nmi, reset, irq
+";
+        let basic = "
+        * = $A000
+        .word start
+start:  lda #$42
+        sta $06
+        cli
+loop:   jmp loop
+";
+        let rom = |src: &str, at: u16| firmware::assemble_builtin("test", src).window(at, 0x2000);
+        Firmware::from_images(&rom(basic, 0xA000), &rom(kernal, 0xE000), &[]).unwrap()
+    }
+
+    #[test]
+    fn own_roms_get_their_interrupts() {
+        let fw = Arc::new(irq_firmware());
+        let mut m = Machine::with_firmware(Wiring::healthy(), None, fw.clone());
+        m.run_frames(10);
+        assert_eq!(m.ram(0x06), 0x42, "KERNAL jumped into BASIC");
+        assert_eq!(
+            (m.ram(0x04), m.ram(0x05)),
+            (1, 1),
+            "raster flag, one-shot timer"
+        );
+        let before = m.ram(0x02);
+        m.run_frames(100); // 2 s
+        let irqs = m.ram(0x02).wrapping_sub(before);
+        assert!((118..=121).contains(&irqs), "{irqs} interrupts in 2 s");
+        for n in 1..=2 {
+            m.set_restore(true);
+            m.run_frames(2);
+            assert_eq!(m.ram(0x03), n, "one NMI per press");
+            m.set_restore(false);
+            m.run_frames(1);
+        }
+
+        let dead = Wiring {
+            cia1: false,
+            ..Wiring::healthy()
+        };
+        let mut m = Machine::with_firmware(dead, None, fw);
+        m.run_frames(100);
+        assert_eq!(m.ram(0x02), 0, "no CIA 1, no interrupts");
+    }
+
+    #[test]
+    fn timer_b_counts_timer_a() {
+        let mut c = Cia::default();
+        for (reg, v) in [(4, 9), (5, 0), (6, 2), (7, 0), (0x0F, 0x51), (0x0E, 0x11)] {
+            c.write(reg, v, 0);
+        }
+        assert_eq!(c.read(0x0D, 25, 0), 1, "A fired twice, B not yet");
+        assert_eq!(c.read(6, 25, 0), 0);
+        assert_eq!(c.read(0x0D, 35, 0), 3, "the third time B fires");
+        assert_eq!(c.read(0x0D, 35, 0), 0, "reading clears the flags");
+    }
+
+    #[test]
+    fn cartridge_files() {
+        let rom = |v: u8| vec![v; 0x2000];
+        let c = Cartridge::from_file("8k", &rom(1)).unwrap();
+        assert_eq!((c.roml.len(), c.romh.len(), c.ultimax), (0x2000, 0, false));
+        let c = Cartridge::from_file("16k", &[rom(1), rom(2)].concat()).unwrap();
+        assert_eq!((c.roml[0], c.romh[0]), (1, 2));
+        // Our own .crt comes back as it was.
+        let diag = Cartridge::diagnostic();
+        let again = Cartridge::from_file(&diag.name, &diag.to_crt()).unwrap();
+        assert_eq!(again, diag);
+        assert!(Cartridge::from_file("cut", &diag.to_crt()[..100]).is_err());
+        assert!(Cartridge::from_file("text", b"hello").is_err());
+        let mut banked = diag.to_crt();
+        banked[0x17] = 5;
+        assert!(
+            Cartridge::from_file("ocean", &banked)
+                .unwrap_err()
+                .contains("bank")
+        );
     }
 
     #[test]

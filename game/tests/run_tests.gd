@@ -169,6 +169,8 @@ func _initialize() -> void:
 
 	# Main scene builds and runs a few frames.
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
+	scene.settings_path = "user://test_settings.cfg"  # not the player's own
+	DirAccess.remove_absolute(scene.settings_path)
 	root.add_child(scene)
 	await process_frame
 	await process_frame
@@ -971,6 +973,63 @@ func _initialize() -> void:
 	check(scene.leads.red.part == "", "a removed part drops the meter's probe")
 	for k in ["panel", "tools_panel"]:
 		scene.ui[k].visible = true
+
+	# Settings (#104): the player's own ROM images.
+	var C64Keys: GDScript = load("res://scripts/c64_keys.gd")
+	var key_for := func(unicode: String, code: int, shift := false) -> Array:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.unicode = unicode.unicode_at(0) if unicode != "" else 0
+		ev.shift_pressed = shift
+		return C64Keys.positions(ev)
+	check(key_for.call("\"", KEY_APOSTROPHE, true) == [[7, 3], [1, 7]], "a quote is SHIFT+2 on the C64")
+	check(key_for.call("+", KEY_1) == [[5, 0]] and key_for.call("1", KEY_1, true) == [[7, 0]], "characters go by the PC layout")
+	check(key_for.call("ě", KEY_2) == [[7, 3]], "a letter the C64 lacks goes by the key's place")
+	check(key_for.call("a", KEY_A) == [[1, 2]] and key_for.call("A", KEY_A, true) == [[1, 2], [1, 7]], "letters, and SHIFT with them")
+	check(key_for.call("", KEY_UP) == [[0, 7], [1, 7]], "cursor up")
+	var save := func(name: String, bytes: PackedByteArray) -> String:
+		var f := FileAccess.open("user://" + name, FileAccess.WRITE)
+		f.store_buffer(bytes)
+		return "user://" + name
+	# A stand-in: BASIC jumps to the KERNAL, which paints the border and
+	# waits. No Commodore code here.
+	var fake_basic := PackedByteArray()
+	fake_basic.resize(0x2000)
+	fake_basic[1] = 0xE1
+	var fake_kernal := PackedByteArray()
+	fake_kernal.resize(0x2000)
+	for i in 8:  # LDA #2, STA $D020, JMP $E005
+		fake_kernal[i] = [0xA9, 0x02, 0x8D, 0x20, 0xD0, 0x4C, 0x05, 0xE0][i]
+	fake_kernal[0x1FFD] = 0xE0
+	var st: Node = scene.ui.settings
+	st.set_path("basic", save.call("test_basic.bin", fake_basic))
+	check(st.result_text().contains("KERNAL") and not scene.bench.has_basic(), "BASIC alone: " + st.result_text())
+	st.set_path("kernal", save.call("test_kernal.bin", fake_kernal))
+	check(scene.bench.has_basic(), "both images: " + st.result_text())
+	scene._load_case("004_char_rom")
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	var px: PackedByteArray = scene.bench.frame_rgba()
+	check(px[0] > px[1] + 30 and px[0] > px[2] + 30, "the board runs the player's KERNAL: red border")
+	st.set_path("chargen", save.call("test_chargen.bin", fake_basic))
+	check(st.result_text().contains("4096"), "wrong size is refused: " + st.result_text())
+	st.set_path("chargen", "")
+	var again: Node = load("res://scripts/rom_settings.gd").new()
+	again.load_from(scene.settings_path)
+	check(again.data.kernal == fake_kernal, "the choice is remembered")
+	again.free()
+	scene.ui.power.button_pressed = false
+	scene.ui.own_cart.button_pressed = true
+	check(scene.bench.cart_kind() == "" and scene.ui.log.text.contains("settings"), scene.ui.log.text)
+	st.set_path("cart", save.call("test_cart.bin", fake_basic))
+	scene.ui.own_cart.button_pressed = true
+	check(scene.bench.cart_kind() == "own", "own cartridge plugged in")
+	scene.ui.own_cart.button_pressed = false
+	for slot in ["basic", "kernal", "cart"]:
+		st.set_path(slot, "")
+	check(not scene.bench.has_basic(), "cleared: our own KERNAL again")
+	for name in ["test_basic.bin", "test_kernal.bin", "test_chargen.bin", "test_cart.bin", "test_settings.cfg"]:
+		DirAccess.remove_absolute("user://" + name)
 
 	# Escape (#103) puts every tool down, but unplugs nothing.
 	var esc := InputEventKey.new()

@@ -54,6 +54,7 @@ var job_number := 0
 
 # UI
 var ui := {}
+var settings_path := "user://settings.cfg"
 
 var _noise_t := 0.0
 var _emu_t := 0.0
@@ -78,6 +79,8 @@ const Connectors = preload("res://scripts/connectors.gd")
 const Probes = preload("res://scripts/probes.gd")
 const Instruments = preload("res://scripts/instruments.gd")
 const MeterFace = preload("res://scripts/meter_face.gd")
+const C64Keys = preload("res://scripts/c64_keys.gd")
+const RomSettings = preload("res://scripts/rom_settings.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
 var _glance_t := 0.0
@@ -94,6 +97,7 @@ func _ready() -> void:
 	ui.panel.resized.connect(_update_camera)
 	ui.tools_panel.resized.connect(_update_camera)
 	_update_camera()
+	ui.settings.load_from(settings_path)
 	var ids: PackedStringArray = RepairBench.case_ids()
 	for id in ids:
 		ui.case_select.add_item(id)
@@ -683,6 +687,9 @@ func _build_ui() -> void:
 	ui.hover_label.visible = false
 	layer.add_child(ui.hover_label)
 	_build_hand_view(layer)
+	ui.settings = RomSettings.new()
+	layer.add_child(ui.settings)
+	ui.settings.changed.connect(_on_roms_changed)
 	layer.add_child(ui.menu)  # over everything
 
 
@@ -701,7 +708,7 @@ const TOOL_GROUPS := [
 	["CAMERAS", [["thermal", "", ""]]],
 	["CLEANING", [["cleaning", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
-	["VIEW", [["screen_panel", "", ""], ["type", "", ""], ["flip", "", ""]]],
+	["VIEW", [["screen_panel", "", ""], ["type", "", ""], ["flip", "", ""], ["settings", "", ""]]],
 ]
 
 
@@ -772,13 +779,22 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				ui.flip.toggled.connect(_on_flip)
 				box.add_child(ui.flip)
 				continue
+			if t[0] == "settings":
+				var b := Button.new()
+				b.text = "Settings"
+				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				b.tooltip_text = "Choose your own ROM images: BASIC, KERNAL, characters, 1541, a cartridge."
+				b.pressed.connect(func() -> void: ui.settings.visible = true)
+				box.add_child(b)
+				continue
 			if t[0] == "type":
 				ui.type_toggle = Button.new()
 				ui.type_toggle.toggle_mode = true
 				ui.type_toggle.text = "Type on the C64 (F3)"
 				ui.type_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				ui.type_toggle.tooltip_text = ("Your keyboard becomes the C64 keyboard (letters, digits,\n"
-					+ "space, RETURN, DEL). Camera keys are off meanwhile. F3 or Escape to stop.")
+				ui.type_toggle.tooltip_text = ("Your keyboard becomes the C64 keyboard. Camera keys are off meanwhile.\n"
+					+ "Tab: RUN/STOP   Page Up: RESTORE   Left Alt: C=   F3 or Escape to stop.")
+				ui.type_toggle.toggled.connect(_on_typing)
 				box.add_child(ui.type_toggle)
 				continue
 			if t[0] == "thermal":
@@ -797,6 +813,8 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 					"Our own diagnostic cartridge (like a Dead Test): it runs on the\n"
 					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM, CIAs,\n"
 					+ "reads back the SID (OSC3/ENV3) and plays a sound test.")
+				ui.own_cart = _cart_button(box, "own", "Own cart",
+					"Your own cartridge image, chosen in Settings (plain 8 KB, 16 KB or Ultimax).")
 				ui.sid_cart = _cart_button(box, "sid", "SID test cart",
 					"Our own SID test program: a scale on every voice and waveform,\n"
 					+ "then a volume sweep. Needs working RAM: run the diag cart first.")
@@ -1493,13 +1511,13 @@ func _on_cart(plug: bool, kind := "diag") -> void:
 
 
 func _cart_label(kind: String) -> String:
-	return (ui.cart if kind == "diag" else ui.sid_cart).get_meta("label")
+	return {"diag": ui.cart, "sid": ui.sid_cart, "own": ui.own_cart}[kind].get_meta("label")
 
 
 ## One expansion port: the buttons show which cartridge is in.
 func _show_carts() -> void:
 	var inside: String = bench.cart_kind()
-	for pair in [[ui.cart, "diag"], [ui.sid_cart, "sid"]]:
+	for pair in [[ui.cart, "diag"], [ui.sid_cart, "sid"], [ui.own_cart, "own"]]:
 		var b: Button = pair[0]
 		b.set_pressed_no_signal(inside == pair[1])
 		b.text = "%s: %s" % [b.get_meta("label"), "IN" if inside == pair[1] else "out"]
@@ -1720,34 +1738,14 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- input ----
 
-## C64 keyboard matrix: C64_KEYS[column][row] is the PC key there ("_" none).
-const C64_KEYS := ["\b\r______", "3WA4ZSE_", "5RD6CFTX", "7YG8BHUV",
-	"9IJ0MKON", "_PL-.__,", "__;__=_/", "1__2 _Q_"]
-
-
-## The C64 matrix position [column, row] of a PC key, or [] if none.
-func c64_key(keycode: int) -> Array:
-	var ch := ""
-	match keycode:
-		KEY_BACKSPACE: ch = "\b"
-		KEY_ENTER, KEY_KP_ENTER: ch = "\r"
-		_:
-			if keycode >= 32 and keycode < 128:
-				ch = char(keycode)
-	if ch == "" or ch == "_":
-		return []
-	for c in 8:
-		var r: int = C64_KEYS[c].find(ch)
-		if r >= 0:
-			return [c, r]
-	return []
-
-
 ## Escape (#103): stop typing, else put down every tool in use. What is plugged
 ## into the machine (carts, harness) stays. False if there was nothing to do.
 func _put_tools_away() -> bool:
 	if not ui.has("type_toggle"):
 		return false
+	if ui.settings.visible:
+		ui.settings.visible = false
+		return true
 	if ui.type_toggle.button_pressed:
 		ui.type_toggle.button_pressed = false
 		return true
@@ -1781,11 +1779,45 @@ func _input(event: InputEvent) -> void:
 		return
 	if not ui.has("type_toggle") or not ui.type_toggle.button_pressed:
 		return
-	var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
-	var k := c64_key(code)
-	if k.size() == 2:
-		bench.key(k[0], k[1], event.pressed)
+	_type_key(event)
 	get_viewport().set_input_as_handled()
+
+
+var _keys_down := {}  # PC key -> the C64 matrix positions it holds
+
+
+func _type_key(event: InputEventKey) -> void:
+	var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	if code == KEY_PAGEUP:
+		bench.restore_key(event.pressed)
+		return
+	for k in _keys_down.get(code, []):
+		_keys_down.erase(code)
+		# Another PC key may hold the same one (SHIFT most of all).
+		if not _keys_down.values().any(func(held: Array) -> bool: return held.has(k)):
+			bench.key(k[0], k[1], false)
+	if event.pressed:
+		_keys_down[code] = C64Keys.positions(event)
+		for k in _keys_down[code]:
+			bench.key(k[0], k[1], true)
+
+
+## Typing starts or stops: no key stays down behind the player's back.
+func _on_typing(on: bool) -> void:
+	for held in _keys_down.values():
+		for k in held:
+			bench.key(k[0], k[1], false)
+	_keys_down.clear()
+	bench.restore_key(false)
+	if on and not bench.has_basic():
+		ui.log.text = "The board runs our own small KERNAL without BASIC. Choose your ROM images in Settings to get READY for real."
+
+
+## New ROM images or cartridge from the settings; returns what is wrong.
+func _on_roms_changed() -> void:
+	var s: RomSettings = ui.settings
+	s.show_result(bench.set_roms(s.data.basic, s.data.kernal, s.data.chargen),
+		bench.set_own_cart("Own cartridge", s.data.cart), bench.has_basic(), bench.is_powered())
 
 
 func _unhandled_input(event: InputEvent) -> void:
