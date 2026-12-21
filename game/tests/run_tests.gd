@@ -457,5 +457,46 @@ func _initialize() -> void:
 		"diagnostic cartridge sits in the tools panel")
 	check(scene._over_panel(scene.ui.tools_panel.get_global_rect().get_center()), "tools panel swallows clicks")
 
+	# Part photos (#20): every photo in the shipped index exists and is licensed.
+	var shipped := PartTextures.new()
+	for pe in shipped.entries:
+		check(shipped.load_texture(pe) != null, "photo loads: " + pe.file)
+		check(pe.license != "" and pe.source != "", "photo has source and licence: " + pe.id)
+	# The pipeline with a made-up photo in user://.
+	var img := Image.create(64, 20, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.2, 0.2, 0.2))
+	img.save_png("user://test_vic.png")
+	var cfg := ConfigFile.new()
+	cfg.set_value("vic", "file", "test_vic.png")
+	cfg.set_value("vic", "match", ["8565"])
+	cfg.set_value("vic", "source", "test")
+	cfg.set_value("vic", "license", "MIT")
+	cfg.set_value("rotation", "U7", 270.0)
+	cfg.save("user://test_parts.cfg")
+	var pt := PartTextures.new("user://test_parts.cfg")
+	var u7: Dictionary = scene.component_data["U7"]
+	check(pt.texture_for(u7) != null, "photo found for U7 by part number")
+	check(pt.texture_for({"designator": "U7", "part": "", "unreadable": true}) == null,
+		"no photo for an unreadable marking")
+	check(pt.rotation_for("U7", u7.size_mm) == 270.0 and pt.rotation_for("U6", Vector2(10, 50)) == 90.0
+		and pt.rotation_for("U6", Vector2(50, 10)) == 0.0, "photo rotation: override, then footprint")
+	scene.part_textures = pt
+	scene._build_board()
+	check(scene.photo_nodes.has("U7") and not scene.photo_nodes.has("U6"), "board shows the photo on U7 only")
+	var q: MeshInstance3D = scene.photo_nodes["U7"]
+	var pm: PlaneMesh = q.mesh
+	check(pm.size.x > pm.size.y, "photo quad keeps the long side along the photo")
+	scene._on_thermal(true)
+	check(not q.visible, "thermal camera hides the photo")
+	scene._on_thermal(false)
+	check(q.visible, "photo back after the thermal camera")
+	scene._show_in_hand("U7")
+	await process_frame
+	var photo_in_hand := false
+	for n in scene.hand_root.get_children():
+		for m in n.get_children():
+			photo_in_hand = photo_in_hand or m.has_meta("photo")
+	check(photo_in_hand, "part in hand shows the photo")
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
