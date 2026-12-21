@@ -23,7 +23,9 @@
 ;     anything else non-empty answers "?". With it a technician can poke
 ;     RAM, VIC-II, SID and CIA registers by hand (W D020 02 = red border).
 ;
-; Not there yet: BASIC, interrupts, shift, scrolling, cartridge autostart.
+;     Past the last line the input area (rows 6-24) scrolls up one line;
+;     the banner above it stays put (the real KERNAL scrolls everything).
+; Not there yet: BASIC, interrupts, shift, cartridge autostart.
 
 VIC      = $D000
 BORDER   = $D020
@@ -53,6 +55,8 @@ lastkey  = $18          ; matrix index of the key held at the last scan, $FF non
 blink    = $19          ; frames to the next cursor blink
 line     = $1A          ; 2 bytes, start of the line RETURN was pressed on
 val      = $1C          ; parsed hex byte
+src      = $1D          ; 2 bytes, scroll source
+dest     = $1F          ; 2 bytes, scroll destination
 
 CURSOR   = SCREEN + 6*40
 
@@ -192,21 +196,80 @@ typed:  cmp #$FF
 @wrap:  jmp wrapcur
 @out:   rts
 
-; Past the last line: back to the first input line.
+; Past the last line: scroll the input area up, cursor and line (the start
+; of the line RETURN was pressed on) one line up with it.
 wrapcur:
         lda cur+1
         cmp #>[SCREEN + 1000]
         bcc @out
+        bne @scr
         lda cur
         cmp #<[SCREEN + 1000]
         bcc @out
-        lda #<CURSOR
+@scr:   jsr scroll
+        sec
+        lda cur
+        sbc #40
         sta cur
-        lda #>CURSOR
-        sta cur+1
+        bcs @c1
+        dec cur+1
+@c1:    sec
+        lda line
+        sbc #40
+        sta line
+        bcs @out
+        dec line+1
 @out:   rts
 
-; Blank the line at the cursor (no scrolling: old text is overwritten).
+; Move rows 7-24 of screen and colour RAM up to rows 6-23; row 24 blank.
+scroll: lda #>[SCREEN + 7*40]
+        ldx #>[SCREEN + 6*40]
+        jsr copyup
+        lda #>[COLRAM + 7*40]
+        ldx #>[COLRAM + 6*40]
+        jsr copyup
+        ldy #39
+@b:     lda #' '
+        sta SCREEN + 24*40,y
+        lda #LBLUE
+        sta COLRAM + 24*40,y
+        dey
+        bpl @b
+        rts
+
+; Copy 18 lines (720 bytes) from row 7 to row 6 of the page pair A (source
+; high byte) / X (destination high byte), lowest address first so the
+; overlap is safe.
+copyup: sta src+1
+        stx dest+1
+        lda #<[SCREEN + 7*40]
+        sta src
+        lda #<[SCREEN + 6*40]
+        sta dest
+        ldx #3
+@blk:   ldy #0
+@b:     lda (src),y
+        sta (dest),y
+        iny
+        cpy #240
+        bne @b
+        lda src
+        clc
+        adc #240
+        sta src
+        bcc @s
+        inc src+1
+@s:     lda dest
+        clc
+        adc #240
+        sta dest
+        bcc @d
+        inc dest+1
+@d:     dex
+        bne @blk
+        rts
+
+; Blank the line at the cursor.
 clrline:
         ldy #39
         lda #' '
