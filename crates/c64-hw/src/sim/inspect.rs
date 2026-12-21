@@ -55,6 +55,53 @@ impl Simulation {
     }
 }
 
+/// Damage that shows on the board without a loupe (#81): what the game
+/// paints on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Glance {
+    /// Brown-black soot on the board around a part that got very hot.
+    Scorch,
+    /// Dried electrolyte, a brown crust around a leaking capacitor.
+    Residue,
+}
+
+impl Glance {
+    pub fn name(self) -> &'static str {
+        match self {
+            Glance::Scorch => "scorch",
+            Glance::Residue => "residue",
+        }
+    }
+}
+
+impl Simulation {
+    /// Every part with damage visible at a glance, in board order. Free: no
+    /// tool needed, like a player looking at the board.
+    pub fn glance(&self) -> Vec<(String, Glance)> {
+        let mut out = Vec::new();
+        for c in &self.board.components {
+            let d = c.designator.as_str();
+            if c.off_board || self.is_removed(d) {
+                continue;
+            }
+            let peak = self.peak_temps.get(d).copied().unwrap_or(AMBIENT_C);
+            if peak >= 150.0 {
+                out.push((d.to_string(), Glance::Scorch));
+            }
+            let leaks = self.faults.iter().any(|f| {
+                f.component() == d
+                    && matches!(f, Fault::Short { .. } | Fault::Leaky { .. })
+                    && c.kind == ComponentKind::Capacitor
+                    && !is_ceramic(c)
+            });
+            if leaks {
+                out.push((d.to_string(), Glance::Residue));
+            }
+        }
+        out
+    }
+}
+
 fn is_ceramic(c: &ComponentDef) -> bool {
     c.kind == ComponentKind::Capacitor && c.param("uf", 0.0) < 1.0
 }
@@ -94,5 +141,29 @@ mod tests {
             component: "C71".into(),
         }]);
         assert!(s.inspect("C71")[0].contains("ceramic"));
+    }
+
+    #[test]
+    fn glance_shows_soot_and_electrolyte_only() {
+        let mut s = Simulation::new(
+            crate::builtin::board("250469").unwrap(),
+            vec![
+                Fault::Leaky {
+                    component: "C66".into(),
+                    ohms: 50.0,
+                },
+                Fault::Short {
+                    component: "U1".into(),
+                },
+            ],
+        );
+        assert_eq!(s.glance(), vec![("C66".to_string(), Glance::Residue)]);
+        s.peak_temps.insert("U1".into(), 180.0);
+        assert!(s.glance().contains(&("U1".to_string(), Glance::Scorch)));
+        s.remove("C66").ok();
+        assert!(
+            !s.glance().iter().any(|(d, _)| d == "C66"),
+            "pulled part takes its crust"
+        );
     }
 }
