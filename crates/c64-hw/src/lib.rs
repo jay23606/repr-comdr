@@ -14,12 +14,16 @@
 //! - [`case`]: a repair case = board + hidden faults + customer story.
 //! - [`effort`]: effort points the player spends, budget and rating.
 //! - [`hints`]: advice for a stuck player, following the work done so far.
+//! - [`drive`], [`d64`]: a disk drive on the serial bus and its disks.
 //! - [`docs`]: links to datasheets and schematics for each part.
 
 pub mod asm;
 pub mod board;
 pub mod case;
+pub mod d64;
+pub mod disk_tools;
 pub mod docs;
+pub mod drive;
 pub mod effort;
 pub mod fault;
 pub mod firmware;

@@ -108,8 +108,23 @@ a raster VIC-II táhnou /IRQ, CIA 2 a klávesa RESTORE /NMI. TOD, sprity, bitmap
 a kolize zatím chybí. S vlastním BASICem se obraz posuzuje jen do prvního
 stisku klávesy, pak platí poslední verdikt (program si s obrazem může dělat
 cokoli). Vyhodnocení opravy běží vždy s naším firmwarem. Cartridge (.crt typu 0
-nebo 8/16KB obraz) jde vybrat také a zapojit tlačítkem „Own cart“. ROM 1541 se
-zatím jen pamatuje. Klávesy PC převádí `c64_keys.gd` podle napsaného znaku.
+nebo 8/16KB obraz) jde vybrat také a zapojit tlačítkem „Own cart“. Klávesy
+PC převádí `c64_keys.gd` podle napsaného znaku.
+
+**Disketová jednotka 1541-II (#106).** Stojí vlevo od desky; kabel do CN4 ji
+i zapne (self test: červená LED asi na 1,2 s). Sběrnice je skutečná: CIA 2 PA3–PA5
+přes U22 (7406) táhne ATN, CLK a DATA, PA6/PA7 je čtou, vše jako wired-AND po
+jednotlivých instrukcích. Mrtvý U22 nebo CIA 2 = „device not present“. Počítač
+v jednotce emulovaný není, protože DOS ROM Commodore nedodáváme:
+`src/drive.rs` je vlastní implementace protokolu (LISTEN/TALK, EOI, kanály
+0–15, čtení, zápis, příkazy I, V, S, R, N, U). LOAD a SAVE tedy dělá KERNAL
+v C64, ale fastloadery, které nahrávají kód do jednotky, nefungují. Bez
+vlastních ROM hráče LOAD není, náš KERNAL ho nemá. Disketu (`src/d64.rs`,
+35 stop) lze v Settings vyměnit za vlastní `.d64`; zápisy zůstávají v paměti,
+soubor hráče se nemění. Výchozí disketu skládá `src/disk_tools.rs` z
+`rom/disk/*.s`: DEMO (Bach, tři hlasy a filtr), SID, KEY a RAM CHECK, COLOURS.
+Protokol testuje vlastní 6502 master s časováním podle dokumentace KERNALu;
+s originálními ROM ho musí vyzkoušet hráč.
 
 **Co ukazuje TV** se posuzuje proti **zdravé desce běžící v souběhu**
 (stejný firmware, stejný čas): jednobarevný obraz = černá obrazovka, shoda se
@@ -146,8 +161,7 @@ každém hlase s každým průběhem (12 kroků po ~0,8 s, právě hrající ř�
 bílý), pak sweep hlasitosti 15→0, a znovu. Na rozdíl od diagnostické cartridge
 věří RAM. V UI je v panelu nástrojů (CARTRIDGES); port je jeden, cartridge se
 navzájem nahrazují. Pro skutečný C64: `cargo run -p c64-hw --bin diagcart --
---sid sidtest.crt`. Další testovací programy půjdou stejnou cestou (vlastní
-Ultimax cartridge), dokud nebude 1541 nebo načítání PRG.
+--sid sidtest.crt`. Další testovací programy jsou na disketě 1541-II.
 
 **Zvuk ze SID** (`src/sid.rs`, vlastní kód pod MIT podle popisu registrů, nic
 z reSID): tři hlasy s 24bitovým akumulátorem, čtyři průběhy (kombinace = AND),

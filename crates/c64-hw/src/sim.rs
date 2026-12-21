@@ -18,6 +18,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
+use crate::d64::Disk;
+use crate::drive::{Drive, Pulls};
 use crate::fault::{Fault, PinLevel};
 use crate::firmware::Firmware;
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
@@ -215,6 +217,9 @@ pub struct Simulation {
     /// With a real BASIC the player's program may do anything to the screen:
     /// the verdict from before the first key stays until power off.
     verdict: Option<Screen>,
+    /// The disk drive, if plugged into the serial port. It is in here only
+    /// while the machine is off; the running machine has it on its bus.
+    drive: Option<Drive>,
 }
 
 /// How a part goes back into the board.
@@ -251,6 +256,7 @@ impl Simulation {
             typed: false,
             firmware: Firmware::open(),
             verdict: None,
+            drive: None,
         }
     }
 
@@ -280,12 +286,19 @@ impl Simulation {
                 let boot =
                     |w| Machine::with_firmware(w, self.cartridge.clone(), self.firmware.clone());
                 let (machine, reference) = (boot(self.wiring()), boot(self.healthy_wiring()));
-                self.machine = Some(machine);
+                let machine = self.machine.insert(machine);
                 self.reference = Some(reference);
+                // The C64's reset line resets the drive too.
+                if let Some(mut d) = self.drive.take() {
+                    d.reset();
+                    *machine.drive_mut() = Some(d);
+                }
             }
         } else if !on {
             self.powered = false;
-            self.machine = None;
+            if let Some(mut m) = self.machine.take() {
+                self.drive = m.drive_mut().take();
+            }
             self.reference = None;
         }
     }
@@ -374,6 +387,41 @@ impl Simulation {
         self.cartridge.as_ref()
     }
 
+    /// Plug the drive's cable into the serial port; that also switches the
+    /// drive on. Works with the C64 on or off.
+    pub fn connect_drive(&mut self, disk: Option<Disk>) {
+        *self.drive_slot() = Some(Drive::new(disk));
+        self.events.push("disk drive plugged in".into());
+    }
+
+    /// Pull the cable; the disk stays with the caller.
+    pub fn disconnect_drive(&mut self) -> Option<Disk> {
+        let drive = self.drive_slot().take()?;
+        self.events.push("disk drive unplugged".into());
+        drive.disk().cloned()
+    }
+
+    fn drive_slot(&mut self) -> &mut Option<Drive> {
+        match &mut self.machine {
+            Some(m) => m.drive_mut(),
+            None => &mut self.drive,
+        }
+    }
+
+    pub fn drive(&self) -> Option<&Drive> {
+        match &self.machine {
+            Some(m) => m.drive(),
+            None => self.drive.as_ref(),
+        }
+    }
+
+    /// Change the disk in a connected drive.
+    pub fn insert_disk(&mut self, disk: Option<Disk>) {
+        if let Some(d) = self.drive_slot() {
+            d.insert(disk);
+        }
+    }
+
     /// The running machine, if the CPU runs a cartridge program.
     pub fn machine(&self) -> Option<&Machine> {
         self.machine.as_ref()
@@ -387,6 +435,9 @@ impl Simulation {
             .flatten()
         {
             m.run(cycles);
+        }
+        if let Some(d) = &mut self.drive {
+            d.step(cycles, Pulls::default());
         }
         self.heat_cycles += cycles;
         while self.heat_cycles >= HEAT_STEP_CYCLES {
@@ -536,6 +587,16 @@ impl Simulation {
                 w.cia_port_stuck[n] = ((om as u32 | m) as u16, (ov as u32 | v) as u16);
             }
         }
+        // The serial bus drivers share a chip with the reset output.
+        w.serial = self
+            .board
+            .components_of(ComponentKind::Logic)
+            .find(|c| {
+                c.pins
+                    .iter()
+                    .any(|p| p.name.ends_with('Y') && p.net == "EXTRES")
+            })
+            .is_none_or(alive);
         w.harness = self.harness;
         w.sid_filter = self.sid_filter_caps();
         w

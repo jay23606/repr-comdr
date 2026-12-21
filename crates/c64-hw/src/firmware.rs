@@ -33,6 +33,7 @@ fn includes(name: &str) -> Option<String> {
         "font.s" => Some(FONT.to_string()),
         "font_lower.s" => Some(FONT_LOWER.to_string()),
         "font_gfx.s" => Some(FONT_GFX.to_string()),
+        "lib.s" => Some(include_str!("../rom/disk/lib.s").to_string()),
         _ => None,
     }
 }

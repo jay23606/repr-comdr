@@ -103,7 +103,7 @@ Odsouhlaseno Honzou 20. 12. 2026.
 - **Pouze C64 s krátkou deskou (short board), ASSY 250469** (C64C a pozdní „breadbin“).
   Modelujeme poslední revizi krátké desky. Konkrétní revizi a osazení
   (čipy, hodnoty součástek) je při implementaci potřeba ověřit podle schémat a fotek desky.
-- Disková jednotka 1541 přijde až v další fázi.
+- Disková jednotka 1541-II je ve hře od #106 (vlastní implementace, bez DOS ROM).
 - Cartridge Nordic Power a Retro Replay jsou přesunuté do další fáze. Jejich firmware
   se do repozitáře neukládá (stejně jako ROM Commodore).
 

@@ -1048,6 +1048,33 @@ func _initialize() -> void:
 	for name in ["test_basic.bin", "test_kernal.bin", "test_chargen.bin", "test_cart.bin", "test_settings.cfg"]:
 		DirAccess.remove_absolute("user://" + name)
 
+	# The 1541-II (#106): the cable switches it on, the light shows the self test.
+	scene._load_case("004_char_rom")
+	var drive: Dictionary = scene.bench.drive_state()
+	check(not drive.connected and drive.files >= 5, "drive unplugged, %d files on %s" % [drive.files, drive.disk])
+	var lamp: StandardMaterial3D = scene.floppy.get_node("Light").material_override
+	var green: StandardMaterial3D = scene.floppy.get_node("Power").material_override
+	check(not lamp.emission_enabled and not green.emission_enabled, "drive lights off")
+	var drive_paid: int = scene.bench.effort().spent
+	scene._use_instrument("drive_cable")
+	scene._show_drive()
+	check(scene.bench.drive_state().connected and lamp.emission_enabled and green.emission_enabled,
+		"plugged in: power and self test lights on")
+	check(scene.bench.effort().spent == drive_paid + 1, "plugging the drive in costs a point")
+	var plug_at: Vector3 = scene.floppy.get_node("Cable").get_child(0).global_position
+	check(plug_at.distance_to(scene.component_nodes.CN4.global_position) < 0.03, "the plug sits in CN4")
+	for i in 75:
+		scene.bench.run_frame()
+	scene._show_drive()
+	check(not lamp.emission_enabled and green.emission_enabled, "self test over: red light off")
+	check(scene.bench.drive_state().status.begins_with("73"), scene.bench.drive_state().status)
+	scene._load_case("001_dead_pla")
+	check(not scene.bench.drive_state().connected and not green.emission_enabled, "a new job starts unplugged")
+	st.set_path("disk", save.call("test_disk.d64", fake_basic))
+	check(scene.bench.drive_state().disk == drive.disk and st.result_text() != "", "not a disk: " + st.result_text())
+	st.set_path("disk", "")
+	DirAccess.remove_absolute("user://test_disk.d64")
+
 	# Escape (#103) puts every tool down, but unplugs nothing.
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE

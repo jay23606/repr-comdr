@@ -19,8 +19,8 @@ var component_data := {}  # designator -> Dictionary from Rust
 var camera: Camera3D
 var cam_yaw := 0.0
 var cam_pitch := -0.9
-var cam_dist := 0.7
-const CAM_TARGET_HOME := Vector3(0, BOARD_TOP + 0.05, -0.1)
+var cam_dist := 0.84
+const CAM_TARGET_HOME := Vector3(-0.09, BOARD_TOP + 0.05, -0.08)
 var cam_target := CAM_TARGET_HOME
 const CAM_PITCH_TOP := -1.5  # steepest view, just short of straight down
 const CAM_DIST_MIN := 0.12
@@ -82,6 +82,7 @@ const MeterFace = preload("res://scripts/meter_face.gd")
 const C64Keys = preload("res://scripts/c64_keys.gd")
 const SmellMap = preload("res://scripts/smell_map.gd")
 const RomSettings = preload("res://scripts/rom_settings.gd")
+const Floppy = preload("res://scripts/floppy.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
 var _glance_t := 0.0
@@ -443,6 +444,7 @@ func _on_flip(on: bool) -> void:
 	_place_board()
 	_place_probes()
 	_place_leads()
+	_place_drive_cable()
 
 
 ## Show the part, its empty holes, or its socket, as the bench says.
@@ -1044,7 +1046,7 @@ func _sync_table(d: String) -> void:
 func _free_spot(size: Vector2, angle: float) -> Rect2:
 	var turned := Vector2(size.x * absf(cos(angle)) + size.y * absf(sin(angle)),
 		size.x * absf(sin(angle)) + size.y * absf(cos(angle)))
-	var taken: Array[Rect2] = [TV_SPOT, SCOPE_SPOT]
+	var taken: Array[Rect2] = [TV_SPOT, SCOPE_SPOT, DRIVE_SPOT]
 	for d in component_nodes:
 		if component_data[d].get("off_board", false):  # the power supply
 			var sz: Vector2 = component_data[d].size_mm * MM
@@ -1264,6 +1266,8 @@ func _load_case(id: String, hidden := false) -> void:
 	_show_in_hand("")
 	_fill_links(ui.board_docs, bench.board_docs(), 1)
 	_build_board()
+	_place_drive_cable()
+	_show_drive()
 	_select("")
 	_refresh()
 
@@ -1798,6 +1802,8 @@ func _process(delta: float) -> void:
 		if _meter_t >= 0.25:
 			_meter_t = 0.0
 			_meter_tick()
+		if n > 0:
+			_show_drive()
 		_glance_t += n * EMU_FRAME
 		if _glance_t >= 1.0:
 			_glance_t = 0.0
@@ -1907,8 +1913,12 @@ func _on_typing(on: bool) -> void:
 ## New ROM images or cartridge from the settings; returns what is wrong.
 func _on_roms_changed() -> void:
 	var s: RomSettings = ui.settings
-	s.show_result(bench.set_roms(s.data.basic, s.data.kernal, s.data.chargen),
-		bench.set_own_cart("Own cartridge", s.data.cart), bench.has_basic(), bench.is_powered())
+	var problems: Array[String] = [bench.set_roms(s.data.basic, s.data.kernal, s.data.chargen),
+		bench.set_own_cart("Own cartridge", s.data.cart)]
+	if s.data.disk != _own_disk:  # else what was saved on it would be lost
+		_own_disk = s.data.disk
+		problems.append(bench.set_own_disk(_own_disk))
+	s.show_result(problems, bench.has_basic(), bench.is_powered())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2057,6 +2067,8 @@ func _part_menu(pos: Vector2, d: String) -> void:
 		items.append(RadialMenu.item("Touch", look, "How warm is it?", _measure.bind("touch")))
 		items.append(RadialMenu.item("Smell", look, "Burnt? Leaking?", _measure.bind("nose")))
 		items.append(RadialMenu.item("Magnifier", look, "Look for visible damage.", _magnify.bind(d)))
+	if d == "CN4":
+		items.append(_drive_item())
 	items.append(RadialMenu.item("Zoom in", -1, "Look straight down at it.", focus_on.bind(d)))
 	_show_menu(pos, d, items)
 
@@ -2604,7 +2616,7 @@ func _draw_trace(c: Control, ch: Dictionary, color: Color) -> void:
 # In the meter's view the player turns the switch and takes a lead; the next
 # clicks on pins put that probe there. A reading costs 1 point when a probe or
 # the switch moved; the display then stays live for free.
-const METER_POS := Vector3(-0.3, 0.04, 0.03)
+const METER_POS := Vector3(-0.305, 0.04, 0.175)
 const SCOPE_POS := Vector3(-0.3, 0.04, -0.33)
 const SCOPE_SPOT := Rect2(-0.415, -0.4, 0.23, 0.14)
 const PEN_POS := Vector3(0.115, 0.042, 0.108)
@@ -2612,6 +2624,8 @@ const INSTRUMENT_TIPS := {
 	"meter": "Multimeter: click to use it",
 	"scope": "Oscilloscope: click to use it",
 	"logic": "Logic probe: click to pick it up",
+	"drive": "1541-II disk drive",
+	"drive_cable": "Serial cable of the disk drive: click to plug it into the C64",
 	"magnifier": "Magnifier: click to pick it up, then click parts",
 	"thermal": "Thermal camera: click to look through it",
 	"nose": "Nose: click to smell the whole board",
@@ -2645,6 +2659,9 @@ static func _new_lead() -> Dictionary:
 
 
 func _build_instruments() -> void:
+	floppy = Floppy.build()
+	floppy.position = DRIVE_POS
+	add_child(floppy)
 	var face := MeterFace.new()
 	ui.meter_top = face
 	instruments.meter = Instruments.meter(_instrument_view("meter", face, MeterFace.FACE))
@@ -2738,8 +2755,67 @@ func _use_instrument(name: String) -> void:
 			_hold_lead("logic")
 		"nose":
 			_sniff_board()
+		"drive":
+			_drive_menu(get_viewport().get_mouse_position())
+		"drive_cable":
+			_on_drive(not bench.drive_state().connected)
 		_:
 			_tool_state(name).button_pressed = true
+
+
+# The 1541-II (#106) stands left of the board. Its cable goes into the serial
+# port; that switches it on.
+const DRIVE_POS := Vector3(-0.375, 0.04, -0.06)
+const DRIVE_SPOT := Rect2(-0.4665, -0.2, 0.183, 0.28)
+var floppy: Node3D
+var _own_disk := PackedByteArray()  # the .d64 from the settings, as last read
+
+
+func _on_drive(on: bool) -> void:
+	var problem: String = bench.connect_drive(on)
+	if problem != "":
+		ui.log.text = problem
+	elif not on:
+		ui.log.text = "The disk drive is unplugged."
+	elif bench.has_basic():
+		ui.log.text = "The disk drive is plugged in and on. Type LOAD\"$\",8 and LIST, or LOAD\"DEMO*\",8,1 and RUN."
+	else:
+		ui.log.text = "The disk drive is plugged in and on. LOAD needs a real BASIC: choose your ROM images in Settings."
+	_place_drive_cable()
+	_show_drive()
+	_refresh_effort()
+
+
+## Actions on the drive, also from the serial port it plugs into.
+func _drive_item() -> Dictionary:
+	if bench.drive_state().connected:
+		return RadialMenu.item("Unplug the drive", -1, "Pull its cable out of the serial port.", _on_drive.bind(false))
+	return RadialMenu.item("Plug in the drive", costs.get("cartridge", 1),
+		"Its cable goes into the serial port. That switches it on.", _on_drive.bind(true))
+
+
+func _drive_menu(pos: Vector2) -> void:
+	var s: Dictionary = bench.drive_state()
+	var title := "1541-II\n%s, %d files" % [s.disk, s.files]
+	if s.connected:
+		title += "\n" + s.status
+	var items: Array[Dictionary] = [_drive_item(),
+		RadialMenu.item("Other disk", -1, "Choose a .d64 image in the settings.",
+			func() -> void: ui.settings.visible = true)]
+	_show_menu(pos, title, items)
+
+
+func _show_drive() -> void:
+	var s: Dictionary = bench.drive_state()
+	Floppy.show_lights(floppy, s.connected, s.light)
+
+
+## The cable hangs into the serial port or lies by the drive.
+func _place_drive_cable() -> void:
+	var port: Variant = null
+	if bench.drive_state().connected and component_nodes.has("CN4"):
+		port = component_nodes.CN4.global_transform
+	Floppy.lay_cable(floppy, port)
 
 
 ## The on/off state of a hand tool.

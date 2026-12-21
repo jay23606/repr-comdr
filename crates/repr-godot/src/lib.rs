@@ -2,6 +2,8 @@
 //! `c64-hw`, this crate only converts to/from Variants.
 
 use c64_hw::case::{self, Case};
+use c64_hw::d64::Disk;
+use c64_hw::disk_tools;
 use c64_hw::docs::{DocIndex, DocLink};
 use c64_hw::effort::{self, Ledger};
 use c64_hw::firmware::Firmware;
@@ -29,6 +31,10 @@ pub struct RepairBench {
     firmware: std::sync::Arc<Firmware>,
     /// The player's own cartridge image.
     own_cart: Option<Cartridge>,
+    /// The disk for the 1541-II: our tools or the player's own image. While
+    /// the drive is plugged in, the disk is in there.
+    #[init(val = disk_tools::disk())]
+    disk: Disk,
     #[init(val = DocIndex::builtin())]
     docs: DocIndex,
     base: Base<RefCounted>,
@@ -123,6 +129,7 @@ impl RepairBench {
             return false;
         };
         sim.set_firmware(self.firmware.clone());
+        self.take_disk();
         self.sim = Some(sim);
         self.effort = Some(Ledger::for_case(&case));
         self.hints_given.clear();
@@ -605,6 +612,60 @@ impl RepairBench {
             }
             Err(e) => GString::from(e.as_str()),
         }
+    }
+
+    /// Plug the 1541-II into the serial port, which switches it on, or pull
+    /// it out. The disk keeps what was saved on it. "" or the reason.
+    #[func]
+    fn connect_drive(&mut self, on: bool) -> GString {
+        self.take_disk();
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        if on {
+            s.connect_drive(Some(self.disk.clone()));
+            self.charge("Plug in the disk drive", effort::COST_CARTRIDGE);
+        } else {
+            s.disconnect_drive();
+        }
+        GString::new()
+    }
+
+    /// The drive: connected, light, motor (turning), status (what channel 15
+    /// says), disk (its name), files.
+    #[func]
+    fn drive_state(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let drive = self.sim.as_ref().and_then(Simulation::drive);
+        d.set("connected", drive.is_some());
+        d.set("light", drive.is_some_and(|x| x.light()));
+        d.set("motor", drive.is_some_and(|x| x.motor()));
+        let status = drive.map(|x| x.status_text()).unwrap_or_default();
+        d.set("status", &GString::from(status.as_str()));
+        let disk = drive.and_then(|x| x.disk()).unwrap_or(&self.disk);
+        let name = String::from_utf8_lossy(disk.name()).trim_end().to_string();
+        d.set("disk", &GString::from(name.as_str()));
+        d.set("files", disk.entries().len() as i64);
+        d
+    }
+
+    /// The player's own .d64 for the drive; no data brings our tools disk
+    /// back. "" or the reason, then the disk stays.
+    #[func]
+    fn set_own_disk(&mut self, data: PackedByteArray) -> GString {
+        let disk = if data.is_empty() {
+            disk_tools::disk()
+        } else {
+            match Disk::from_file(data.as_slice()) {
+                Ok(d) => d,
+                Err(e) => return GString::from(e.as_str()),
+            }
+        };
+        self.disk = disk.clone();
+        if let Some(s) = self.sim.as_mut() {
+            s.insert_disk(Some(disk));
+        }
+        GString::new()
     }
 
     /// Hold or let go of the RESTORE key (not in the keyboard matrix).
@@ -1190,6 +1251,14 @@ impl RepairBench {
 }
 
 impl RepairBench {
+    /// Bring the disk back from the drive with what was saved on it.
+    fn take_disk(&mut self) {
+        let disk = self.sim.as_ref().and_then(|s| s.drive()?.disk());
+        if let Some(d) = disk {
+            self.disk = d.clone();
+        }
+    }
+
     fn charge(&mut self, action: impl Into<String>, cost: u32) {
         if let Some(l) = &mut self.effort {
             l.charge(action, cost);

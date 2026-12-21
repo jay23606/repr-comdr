@@ -9,7 +9,7 @@ const SLOTS := [
 	["basic", "BASIC", "8 KB, or the 16 KB BASIC+KERNAL ROM of the C64C (251913)"],
 	["kernal", "KERNAL", "8 KB, or the same 16 KB file"],
 	["chargen", "Characters", "4 KB"],
-	["dos1541", "1541 DOS", "16 KB; kept for later, the drive is not in the game yet"],
+	["disk", "Disk in the 1541-II", ".d64; without one, the disk with our test programs. Your file is never changed"],
 	["cart", "Cartridge", ".crt, or an 8 or 16 KB dump, without bank switching"],
 ]
 const GOOD := Color("9fe870")
@@ -93,17 +93,15 @@ func set_path(slot: String, path: String) -> void:
 	changed.emit()
 
 
-## What the bench said to the images.
-func show_result(roms: String, cart: String, basic: bool, powered: bool) -> void:
+## What the bench said to the images ("" = fine).
+func show_result(problems: Array[String], basic: bool, powered: bool) -> void:
 	var bad: Array[String] = []
-	for problem in [roms, cart]:
+	for problem in problems:
 		if problem != "":
 			bad.append(problem)
 	for s in SLOTS:
 		if paths[s[0]] != "" and data[s[0]].is_empty():
 			bad.append("%s: cannot read %s" % [s[1], paths[s[0]].get_file()])
-	if not data.dos1541.is_empty() and data.dos1541.size() != 0x4000:
-		bad.append("1541 DOS: %d bytes, expected 16384" % data.dos1541.size())
 	if not bad.is_empty():
 		_result.text = "\n".join(bad)
 		_result.add_theme_color_override("font_color", BAD)

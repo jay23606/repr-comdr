@@ -21,6 +21,7 @@ use mos6502::memory::Bus;
 
 use std::sync::Arc;
 
+use crate::drive::{Drive, Pulls};
 use crate::firmware::{self, Firmware};
 use crate::pla::{self, Lines, Target};
 use crate::sid::Sid;
@@ -149,6 +150,9 @@ pub struct Wiring {
     pub harness: bool,
     /// The SID's filter capacitors (CAP1A/B, CAP2A/B) as the chip sees them.
     pub sid_filter: [crate::sid::FilterCap; 2],
+    /// The open collector drivers between CIA 2 and the serial bus work
+    /// (U22 on 250469); without them the C64 cannot pull any line low.
+    pub serial: bool,
 }
 
 impl Wiring {
@@ -171,6 +175,7 @@ impl Wiring {
             cia_port_stuck: [(0, 0); 2],
             harness: false,
             sid_filter: [crate::sid::FilterCap::NOMINAL; 2],
+            serial: true,
         }
     }
 }
@@ -622,6 +627,8 @@ pub struct C64Bus {
     sound: SidSound,
     cia1: Cia,
     cia2: Cia,
+    /// The disk drive on the serial bus, if its cable is plugged in.
+    drive: Option<Drive>,
     port_ddr: u8,
     port_data: u8,
     /// Last byte on the data bus: what a read of an undriven bus returns.
@@ -664,8 +671,38 @@ impl C64Bus {
                 }
             }
         }
+        if n == 1 {
+            // PA6 and PA7 watch CLK and DATA, whoever pulls them.
+            let (c64, drive) = (self.serial_pulls(), self.drive_pulls());
+            if c64.clk || drive.clk {
+                lines &= !0x40;
+            }
+            if c64.data || drive.data {
+                lines &= !0x80;
+            }
+        }
         let (mask, val) = self.wiring.cia_port_stuck[n];
         (lines & !mask) | (val & mask)
+    }
+
+    /// Serial lines the C64 pulls low: CIA 2 PA3 (ATN), PA4 (CLK) and PA5
+    /// (DATA) through inverting open collector drivers.
+    fn serial_pulls(&self) -> Pulls {
+        if !(self.wiring.serial && self.wiring.cia2) {
+            return Pulls::default();
+        }
+        let (mask, val) = self.wiring.cia_port_stuck[1];
+        let out = self.cia2.regs[0] & self.cia2.regs[2];
+        let out = (out & !(mask as u8)) | (val & mask) as u8;
+        Pulls {
+            atn: out & 0x08 != 0,
+            clk: out & 0x10 != 0,
+            data: out & 0x20 != 0,
+        }
+    }
+
+    fn drive_pulls(&self) -> Pulls {
+        self.drive.as_ref().map(Drive::pulls).unwrap_or_default()
     }
 
     fn new(wiring: Wiring, cart: Option<Cartridge>, fw: Arc<Firmware>) -> Self {
@@ -689,6 +726,7 @@ impl C64Bus {
             sound,
             cia1: Cia::default(),
             cia2: Cia::default(),
+            drive: None,
             port_ddr: 0,
             port_data: 0,
             open_bus: 0xFF,
@@ -1245,6 +1283,11 @@ impl Machine {
                 // Defensive: never spin without time passing.
                 self.cpu.cycles += 1;
             }
+            let bus = &mut self.cpu.memory;
+            let pulls = bus.serial_pulls();
+            if let Some(d) = &mut bus.drive {
+                d.step(self.cpu.cycles - before, pulls);
+            }
             if self.cpu.cycles - self.frame_start >= CYCLES_PER_FRAME {
                 self.frame_start += CYCLES_PER_FRAME;
                 self.end_frame();
@@ -1328,6 +1371,20 @@ impl Machine {
         self.cpu.memory.ram[addr as usize]
     }
 
+    #[cfg(test)]
+    pub(crate) fn ram_mut(&mut self) -> &mut [u8] {
+        &mut self.cpu.memory.ram
+    }
+
+    /// Put a program file (load address first) into RAM and run it at
+    /// `entry`: what LOAD and SYS do, for tests without the player's BASIC.
+    #[cfg(test)]
+    pub(crate) fn start_program(&mut self, prg: &[u8], entry: u16) {
+        let at = usize::from(u16::from_le_bytes([prg[0], prg[1]]));
+        self.ram_mut()[at..at + prg.len() - 2].copy_from_slice(&prg[2..]);
+        self.cpu.registers.program_counter = entry;
+    }
+
     /// Press (`down`) or release the key at keyboard matrix `column`, `row`.
     pub fn set_key(&mut self, column: usize, row: usize, down: bool) {
         let bit = 1u8 << (row & 7);
@@ -1337,6 +1394,15 @@ impl Machine {
         } else {
             *k &= !bit;
         }
+    }
+
+    /// The disk drive on the serial port: plug it in, pull it out, look.
+    pub fn drive_mut(&mut self) -> &mut Option<Drive> {
+        &mut self.cpu.memory.drive
+    }
+
+    pub fn drive(&self) -> Option<&Drive> {
+        self.cpu.memory.drive.as_ref()
     }
 
     /// Hold or let go of RESTORE.
