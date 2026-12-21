@@ -479,6 +479,7 @@ func _build_ui() -> void:
 	help.offset_left = PANEL_W + 32
 
 	_build_tools_panel(layer)
+	_build_screen_panel(layer)
 	ui.hover_label = Label.new()
 	ui.hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hsb := StyleBoxFlat.new()
@@ -507,6 +508,7 @@ const TOOL_GROUPS := [
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["Magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["Test harness", "", ""]]],
+	["VIEW", [["screen_panel", "", ""]]],
 ]
 
 
@@ -533,6 +535,15 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	for g in TOOL_GROUPS:
 		var box := _section(v, g[0])
 		for t in g[1]:
+			if t[0] == "screen_panel":
+				ui.screen_toggle = Button.new()
+				ui.screen_toggle.toggle_mode = true
+				ui.screen_toggle.text = "Screen panel (F2)"
+				ui.screen_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ui.screen_toggle.tooltip_text = "A floating panel with the TV picture, straight on. Drag it by its title."
+				ui.screen_toggle.toggled.connect(_show_screen_panel)
+				box.add_child(ui.screen_toggle)
+				continue
 			if t[0] == "thermal":
 				ui.thermal = Button.new()
 				ui.thermal.toggle_mode = true
@@ -1271,6 +1282,7 @@ func _process(delta: float) -> void:
 			if _tv_judge_t > 0.5:  # what the TV shows changes as it boots
 				_tv_judge_t = 0.0
 				_show_tv_symptom(bench.screen())
+	_sync_screen_panel()
 	if bench and bench.screen() == "no_signal":
 		_noise_t += delta
 		if _noise_t > 0.05:
@@ -1309,13 +1321,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				var d := _pick(event.position)
 				if event.double_click and d != "":
 					focus_on(d)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
+		_show_screen_panel(not ui.screen_panel.visible)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		cam_target = CAM_TARGET_HOME
 		_update_camera()
 
 
 func _over_panel(pos: Vector2) -> bool:
-	for key in ["panel", "hand_panel", "tools_panel"]:
+	for key in ["panel", "hand_panel", "tools_panel", "screen_panel"]:
 		if ui.has(key) and ui[key].visible and ui[key].get_global_rect().has_point(pos):
 			return true
 	return false
@@ -1367,6 +1381,64 @@ func _part_at(screen_pos: Vector2) -> String:
 	if hit and hit.collider.has_meta("designator"):
 		return hit.collider.get_meta("designator")
 	return ""
+
+
+# --------------------------------------------------------- screen panel ----
+# #27: the TV picture straight on, in a floating panel that can be dragged.
+const SCREEN_SCALE := 1.25
+
+
+func _build_screen_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.95)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(6)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.position = Vector2(PANEL_W + 40, 60)
+	panel.visible = false
+	layer.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	var title := _label(box, "TV SCREEN   (drag to move)", 13)
+	title.add_theme_color_override("font_color", ACCENT)
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	title.gui_input.connect(_on_screen_drag)
+	var size := Vector2(RepairBench.frame_size()) * SCREEN_SCALE
+	var bg := ColorRect.new()
+	bg.custom_minimum_size = size
+	bg.color = Color.BLACK
+	box.add_child(bg)
+	var pic := TextureRect.new()
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_SCALE
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.add_child(pic)
+	ui.screen_panel = panel
+	ui.screen_bg = bg
+	ui.screen_pic = pic
+
+
+func _on_screen_drag(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		ui.screen_panel.position += event.relative
+
+
+func _show_screen_panel(on: bool) -> void:
+	ui.screen_panel.visible = on
+	ui.screen_toggle.set_pressed_no_signal(on)
+	_sync_screen_panel()
+
+
+## Same picture as the TV in the scene: the emulated frame, or its colour.
+func _sync_screen_panel() -> void:
+	if not ui.has("screen_panel") or not ui.screen_panel.visible:
+		return
+	var m: StandardMaterial3D = tv_screen.material_override
+	ui.screen_pic.texture = m.albedo_texture
+	ui.screen_bg.color = Color.BLACK if m.albedo_texture else m.albedo_color
 
 
 # -------------------------------------------------------------- thermal ----
