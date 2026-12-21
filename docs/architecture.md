@@ -295,6 +295,13 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
   Výběr dílu kliknutím, dvojklik plynule natočí kameru kolmo shora na díl a
   přiblíží ho na ~40 % výšky pohledu (#38). Kamera centruje scénu do části okna, kterou nezakrývá
   levý panel (posun `h_offset`, přepočítá se při změně velikosti okna).
+- Konektory (#89, `game/scripts/connectors.gd`, druh `connector`): klávesnice
+  CN1, user port CN2, kazeta CN3, sériový port CN4, A/V CN5, cartridge port CN6
+  se stínicím krytem, napájení CN7, joysticky CN8/CN9, LED CN10 a RF modulátor
+  M1; vypínač SW1 má vlastní model. Zapojení ze schématu Rev B porovnané se
+  sítěmi KiCad repliky; výšky a tvary jsou odhad podle fotek. Na kontaktech se
+  dá měřit (`pad` = písmeno kontaktu, např. „C“), z desky je vyjmout nejde.
+  Kontakt na síti, kterou simulace nemá, se jen pojmenuje („not simulated“).
 - Příznaky v panelu MACHINE barevně: zelená = v pořádku, červená = vada.
   Tichý SID se zobrazí jako „SILENT“, protože u případu 002 (prasklá F1)
   C64 realisticky naběhne do READY a chybí jen zvuk (rozhodnutí k #25).

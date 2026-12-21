@@ -40,15 +40,36 @@ func loaded() -> bool:
 
 
 ## The pin number of the simulation for a pad: same number, else the same
-## name (transistor pads are named E/B/C), else -1 (pin not modelled).
+## contact letter or name (transistor pads are named E/B/C), else -1 (pin not modelled).
 static func pin_for(c: Dictionary, pad: String) -> int:
 	for p in c.get("pins", []):
-		if str(p.number) == pad:
+		if p.get("pad", "") == pad and pad != "":
+			return p.number
+	for p in c.get("pins", []):
+		if str(p.number) == pad and p.get("pad", "") == "":
 			return p.number
 	for p in c.get("pins", []):
 		if p.name == pad:
 			return p.number
 	return -1
+
+
+## Pad centres of a part relative to `center` (both in board mm).
+func pad_offsets(ref: String, center: Vector2) -> Array:
+	return footprints.get(ref, {}).get("pads", []).map(
+		func(p: Dictionary) -> Vector2: return Vector2(p.x, p.y) - center)
+
+
+## The signal on a pad as the replica names its net: "/~{IRQ}" -> "/IRQ".
+func pad_signal(ref: String, pad: String) -> String:
+	for p in footprints.get(ref, {}).get("pads", []):
+		if p.n == pad:
+			if p.net == "":
+				return "not connected"
+			if p.net.begins_with("Net-("):
+				return ""
+			return p.net.trim_prefix("/").replace("{slash}", "/").replace("~{", "/").replace("}", "")
+	return ""
 
 
 ## The board: the outline extruded to 1.6 mm, top face at y_top (m).
@@ -126,6 +147,7 @@ func pads_node(origin: Vector3, mm: float, y_top: float) -> Node3D:
 	var round_t: Array[Transform3D] = []
 	var rect_t: Array[Transform3D] = []
 	var hole_t: Array[Transform3D] = []
+	var gold_t: Array[Transform3D] = []  # contacts of the edge connectors
 	var yb := y_top - THICK
 	for f in footprints.values():
 		for p in f.pads:
@@ -139,7 +161,9 @@ func pads_node(origin: Vector3, mm: float, y_top: float) -> Node3D:
 				faces = [yb - COPPER / 2.0]
 			for y in faces:
 				var t := Transform3D(basis.scaled_local(size), at + Vector3(0, y, 0))
-				if p.shape == "rect" or p.shape == "roundrect":
+				if f.lib.contains("EDGE_CON"):
+					gold_t.append(t)
+				elif p.shape == "rect" or p.shape == "roundrect":
 					rect_t.append(t)
 				else:
 					round_t.append(t)
@@ -152,6 +176,7 @@ func pads_node(origin: Vector3, mm: float, y_top: float) -> Node3D:
 	var tin := Color(0.74, 0.74, 0.72)
 	root.add_child(_multi(_cyl(), round_t, tin, 0.35, 0.8))
 	root.add_child(_multi(BoxMesh.new(), rect_t, tin, 0.35, 0.8))
+	root.add_child(_multi(BoxMesh.new(), gold_t, Color(0.83, 0.66, 0.28), 0.3, 0.7))
 	root.add_child(_multi(_cyl(), hole_t, Color(0.03, 0.03, 0.03), 0.9, 0.0))
 	return root
 
@@ -325,6 +350,10 @@ func pick_bodies(parent: Node3D, origin: Vector3, mm: float, y_top: float, compo
 			var shape := CollisionShape3D.new()
 			var bs := BoxShape3D.new()
 			bs.size = Vector3(maxf(p.w, 1.2) * mm, THICK + 0.005, maxf(p.h, 1.2) * mm)
+			if p.side != "both":
+				# Edge contacts: another one lies on the other face.
+				bs.size.y = THICK / 2.0 + 0.001
+				body.position.y = y_top - THICK / 2.0 + (0.5 if p.side == "top" else -0.5) * bs.size.y
 			shape.shape = bs
 			body.add_child(shape)
 			parent.add_child(body)

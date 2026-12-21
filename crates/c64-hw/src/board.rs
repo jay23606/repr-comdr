@@ -48,6 +48,8 @@ pub enum ComponentKind {
     /// Each gate's role comes from the nets on its pins; on 250469 U23
     /// (74LS14) and U22 (7406) form the power-on reset (see `sim.rs`).
     Logic,
+    /// Port or header to the outside: part of the board, only measured.
+    Connector,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -80,6 +82,10 @@ impl NetDef {
 #[derive(Debug, Clone, Deserialize)]
 pub struct PinDef {
     pub number: u8,
+    /// Contact name printed on the board where it is not the number, such
+    /// as "C" on the user port.
+    #[serde(default)]
+    pub pad: Option<String>,
     pub name: String,
     pub net: String,
     /// Key into `Board::sources` backing this pin assignment.

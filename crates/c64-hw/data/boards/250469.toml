@@ -51,6 +51,7 @@ ds41464 = "Samsung KM41464A 64K x 4 DRAM data sheet, pin configuration (18-pin D
 rtw = "RetroTechWiki, Commodore 64C Capacitor Replacement Guide (250469 electrolytics: C43 220 uF/16 V, C63 1000 uF/16 V axial, C66 470 uF/35 V; notes the schematic says 330 uF): https://retrotechwiki.com/Commodore_64C_Capacitor_Replacement_Guide"
 ds252535 = "Commodore 252535 memory controller (C65/C64C Super PLA) rev B data sheet, pin table (64 VDD; 16, 33, 48 VSS): https://bio.nic.funet.fi/pub/cbm/documents/chipdata/C65_memory_controller_revB-252535.pdf"
 mjk = "Marko Makela/MJK, Replace SID 8580 by SID 6581 (CR7 = 9.1/10 V zener next to the keyboard connector): https://ist.uwaterloo.ca/~schepers/MJK/8580-6581.html"
+kicad = "C64C 250469 KiCad replica by bwack: https://github.com/bwack/C64C-250469-KiCAD-Replica (CERN OHL v1.2)"
 
 # kind: "dc" = DC rail, "ac" = AC supply, "logic" = digital signal, "gnd" = ground.
 # nominal = spec value; typical = what a healthy machine measures (optional).
@@ -94,7 +95,7 @@ off_board = true
 # Brick rating 5 V DC 1.5 A (label of the original 251053 brick); internal
 # resistance an estimate. Above the limit the +5 V output folds down.
 params = { r_int_ohms = 0.02, i_limit_a = 1.5 }
-pos_mm = [405.0, 30.0]
+pos_mm = [425.0, -75.0]
 size_mm = [50.0, 80.0]
 sources = ["rr", "sch"]
 # Pin numbers = power input CN7 (7-pin DIN): 1-3 GND, 4-5 +5 V, 6-7 9 V AC
@@ -1162,7 +1163,7 @@ pins = [
 
 [[components]]
 designator = "C84"
-part = "Ceramic 0.1 uF, cassette sense line (CN3 C/3) to GND"
+part = "Ceramic 0.1 uF, cassette motor supply (CN3 C/3) to GND"
 kind = "capacitor"
 pos_mm = [120.627, 15.141]  # KiCad replica
 size_mm = [2.911, 7.853]
@@ -1170,7 +1171,7 @@ verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
 pins = [
-  { number = 1, name = "1", net = "CASS_SENSE", src = "sch" },
+  { number = 1, name = "1", net = "CASS_MOTOR", src = "sch" },
   { number = 2, name = "2", net = "GND", src = "sch" },
 ]
 
@@ -1273,9 +1274,6 @@ name = "SID_CAP2B"
 kind = "logic"
 [[nets]]
 name = "LP"
-kind = "logic"
-[[nets]]
-name = "CASS_SENSE"
 kind = "logic"
 [[nets]]
 name = "EXTRES_RC"
@@ -1471,4 +1469,250 @@ pins = [
   { number = 1, name = "C", net = "+5V",    src = "sch" },
   { number = 2, name = "2", net = "EXTRES", src = "sch" },
   { number = 3, name = "3", net = "RESET",  src = "sch" },
+]
+
+# --- Connectors and the RF modulator (issue #89) ------------------------------
+# Pin assignments: sch, each checked against the net of the same pad in the
+# KiCad replica (kicad). Only pins on nets the model has are listed.
+# `pad` = contact name on the board where it is not the pin number. They stay
+# on the board (kind connector: no desoldering), but every pin can be measured.
+
+[[components]]
+designator = "CN1"
+part = "Keyboard connector, 20-pin male (pin 2 = key)"
+kind = "connector"
+pos_mm = [295.206, 68.522]  # KiCad replica
+size_mm = [4.324, 50.951]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "GND", net = "GND", src = "sch" },
+  { number = 4, name = "+5V", net = "+5V", src = "sch" },
+  { number = 12, name = "ROW0", net = "CIA1_PB0", src = "sch" },
+  { number = 11, name = "ROW1", net = "CIA1_PB1", src = "sch" },
+  { number = 10, name = "ROW2", net = "CIA1_PB2", src = "sch" },
+  { number = 5, name = "ROW3", net = "CIA1_PB3", src = "sch" },
+  { number = 8, name = "ROW4", net = "CIA1_PB4", src = "sch" },
+  { number = 7, name = "ROW5", net = "CIA1_PB5", src = "sch" },
+  { number = 6, name = "ROW6", net = "CIA1_PB6", src = "sch" },
+  { number = 9, name = "ROW7", net = "CIA1_PB7", src = "sch" },
+  { number = 13, name = "COL0", net = "CIA1_PA0", src = "sch" },
+  { number = 19, name = "COL1", net = "CIA1_PA1", src = "sch" },
+  { number = 18, name = "COL2", net = "CIA1_PA2", src = "sch" },
+  { number = 17, name = "COL3", net = "CIA1_PA3", src = "sch" },
+  { number = 16, name = "COL4", net = "CIA1_PA4", src = "sch" },
+  { number = 15, name = "COL5", net = "CIA1_PA5", src = "sch" },
+  { number = 14, name = "COL6", net = "CIA1_PA6", src = "sch" },
+  { number = 20, name = "COL7", net = "CIA1_PA7", src = "sch" },
+]
+
+# Gold contacts on the board edge itself, numbers on top, letters below.
+[[components]]
+designator = "CN2"
+part = "User port, 24-contact board edge"
+kind = "connector"
+pos_mm = [23.155, 0.0]  # KiCad replica
+size_mm = [45.97, 10.2]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "GND", net = "GND", src = "sch" },
+  { number = 2, name = "+5V", net = "+5V", src = "sch" },
+  { number = 3, name = "/RESET", net = "RESET", src = "sch" },
+  { number = 10, name = "9VAC1", net = "9VAC", src = "sch" },
+  { number = 11, name = "9VAC2", net = "9VAC", src = "sch" },
+  { number = 12, name = "GND", net = "GND", src = "sch" },
+  { number = 13, pad = "A", name = "GND", net = "GND", src = "sch" },
+  { number = 15, pad = "C", name = "PB0", net = "CIA2_PB0", src = "sch" },
+  { number = 16, pad = "D", name = "PB1", net = "CIA2_PB1", src = "sch" },
+  { number = 17, pad = "E", name = "PB2", net = "CIA2_PB2", src = "sch" },
+  { number = 18, pad = "F", name = "PB3", net = "CIA2_PB3", src = "sch" },
+  { number = 19, pad = "H", name = "PB4", net = "CIA2_PB4", src = "sch" },
+  { number = 20, pad = "J", name = "PB5", net = "CIA2_PB5", src = "sch" },
+  { number = 21, pad = "K", name = "PB6", net = "CIA2_PB6", src = "sch" },
+  { number = 22, pad = "L", name = "PB7", net = "CIA2_PB7", src = "sch" },
+  { number = 23, pad = "M", name = "PA2", net = "CIA2_PA2", src = "sch" },
+  { number = 24, pad = "N", name = "GND", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "CN3"
+part = "Cassette port, 12-contact board edge"
+kind = "connector"
+pos_mm = [107.939, 0.0]  # KiCad replica
+size_mm = [22.21, 10.2]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "GND", net = "GND", src = "sch" },
+  { number = 2, name = "+5V", net = "+5V", src = "sch" },
+  { number = 3, name = "MOTOR", net = "CASS_MOTOR", src = "sch" },
+  { number = 7, pad = "A", name = "GND", net = "GND", src = "sch" },
+  { number = 8, pad = "B", name = "+5V", net = "+5V", src = "sch" },
+  { number = 9, pad = "C", name = "MOTOR", net = "CASS_MOTOR", src = "sch" },
+]
+
+[[components]]
+designator = "CN4"
+part = "Serial bus connector, 6-pin female DIN"
+kind = "connector"
+pos_mm = [155.059, 1.132]  # KiCad replica
+size_mm = [20.32, 18.796]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 2, name = "GND", net = "GND", src = "sch" },
+  { number = 4, name = "CLK", net = "CIA2_PA6", src = "sch" },
+  { number = 5, name = "DATA", net = "CIA2_PA7", src = "sch" },
+  { number = 6, name = "/RESET", net = "EXTRES", src = "sch" },
+]
+
+# Pin 3 sits behind C77; the model joins it to Q3's emitter (see R12).
+[[components]]
+designator = "CN5"
+part = "Audio/video connector, 8-pin female DIN"
+kind = "connector"
+pos_mm = [185.706, 1.372]  # KiCad replica
+size_mm = [19.05, 18.796]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 2, name = "GND", net = "GND", src = "sch" },
+  { number = 3, name = "AUDIO OUT", net = "AUD_OUT", src = "sch" },
+  { number = 5, name = "AUDIO IN", net = "AUD_IN", src = "sch" },
+  { number = 8, name = "+5V", net = "+5V", src = "sch" },
+]
+
+[[components]]
+designator = "CN6"
+part = "Cartridge expansion port, 44-pin female edge connector"
+kind = "connector"
+pos_mm = [286.2, 18.5]  # KiCad replica
+size_mm = [63.0, 12.5]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "GND", net = "GND", src = "sch" },
+  { number = 2, name = "+5V", net = "+5V", src = "sch" },
+  { number = 3, name = "+5V", net = "+5V", src = "sch" },
+  { number = 5, name = "R/W", net = "RW", src = "sch" },
+  { number = 6, name = "DOT CLOCK", net = "DOTCLK", src = "sch" },
+  { number = 11, name = "/ROML", net = "ROML", src = "sch" },
+  { number = 14, name = "D7", net = "D7", src = "sch" },
+  { number = 15, name = "D6", net = "D6", src = "sch" },
+  { number = 16, name = "D5", net = "D5", src = "sch" },
+  { number = 17, name = "D4", net = "D4", src = "sch" },
+  { number = 18, name = "D3", net = "D3", src = "sch" },
+  { number = 19, name = "D2", net = "D2", src = "sch" },
+  { number = 20, name = "D1", net = "D1", src = "sch" },
+  { number = 21, name = "D0", net = "D0", src = "sch" },
+  { number = 22, name = "GND", net = "GND", src = "sch" },
+  { number = 23, pad = "A", name = "GND", net = "GND", src = "sch" },
+  { number = 24, pad = "B", name = "/ROMH", net = "ROMH", src = "sch" },
+  { number = 25, pad = "C", name = "/RESET", net = "RESET", src = "sch" },
+  { number = 27, pad = "E", name = "PHI2", net = "PHI2", src = "sch" },
+  { number = 28, pad = "F", name = "A15", net = "A15", src = "sch" },
+  { number = 29, pad = "H", name = "A14", net = "A14", src = "sch" },
+  { number = 30, pad = "J", name = "A13", net = "A13", src = "sch" },
+  { number = 31, pad = "K", name = "A12", net = "A12", src = "sch" },
+  { number = 32, pad = "L", name = "A11", net = "A11", src = "sch" },
+  { number = 33, pad = "M", name = "A10", net = "A10", src = "sch" },
+  { number = 34, pad = "N", name = "A9", net = "A9", src = "sch" },
+  { number = 35, pad = "P", name = "A8", net = "A8", src = "sch" },
+  { number = 36, pad = "R", name = "A7", net = "A7", src = "sch" },
+  { number = 37, pad = "S", name = "A6", net = "A6", src = "sch" },
+  { number = 38, pad = "T", name = "A5", net = "A5", src = "sch" },
+  { number = 39, pad = "U", name = "A4", net = "A4", src = "sch" },
+  { number = 40, pad = "V", name = "A3", net = "A3", src = "sch" },
+  { number = 41, pad = "W", name = "A2", net = "A2", src = "sch" },
+  { number = 42, pad = "X", name = "A1", net = "A1", src = "sch" },
+  { number = 43, pad = "Y", name = "A0", net = "A0", src = "sch" },
+  { number = 44, pad = "Z", name = "GND", net = "GND", src = "sch" },
+]
+
+# Board side of the PSU plug, before L1 and the power switch.
+[[components]]
+designator = "CN7"
+part = "Power input connector, 7-pin DIN"
+kind = "connector"
+pos_mm = [372.029, 15.296]  # KiCad replica
+size_mm = [16.916, 20.32]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "GND", net = "GND", src = "sch" },
+  { number = 2, name = "GND", net = "GND", src = "sch" },
+  { number = 3, name = "GND", net = "GND", src = "sch" },
+  { number = 4, name = "+5VDC", net = "+5V_IN", src = "sch" },
+  { number = 5, name = "+5VDC", net = "+5V_IN", src = "sch" },
+  { number = 6, name = "9VAC", net = "9VAC_CN", src = "sch" },
+  { number = 7, name = "9VAC", net = "9VAC_CN", src = "sch" },
+]
+
+# Signals pass the EMI filters EM1-EM5 to the CIA1 port A.
+[[components]]
+designator = "CN8"
+part = "Control port 2, 9-pin male D-sub"
+kind = "connector"
+pos_mm = [369.736, 51.302]  # KiCad replica
+size_mm = [19.431, 29.845]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "JOY0", net = "CIA1_PA0", src = "sch" },
+  { number = 2, name = "JOY1", net = "CIA1_PA1", src = "sch" },
+  { number = 3, name = "JOY2", net = "CIA1_PA2", src = "sch" },
+  { number = 4, name = "JOY3", net = "CIA1_PA3", src = "sch" },
+  { number = 6, name = "BUTTON", net = "CIA1_PA4", src = "sch" },
+  { number = 7, name = "+5V", net = "+5V", src = "sch" },
+  { number = 8, name = "GND", net = "GND", src = "sch" },
+]
+
+# Signals pass the EMI filters EM6-EM9 to the CIA1 port B; pin 6 direct.
+[[components]]
+designator = "CN9"
+part = "Control port 1, 9-pin male D-sub"
+kind = "connector"
+pos_mm = [369.782, 83.095]  # KiCad replica
+size_mm = [19.431, 29.845]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "JOY0", net = "CIA1_PB0", src = "sch" },
+  { number = 2, name = "JOY1", net = "CIA1_PB1", src = "sch" },
+  { number = 3, name = "JOY2", net = "CIA1_PB2", src = "sch" },
+  { number = 4, name = "JOY3", net = "CIA1_PB3", src = "sch" },
+  { number = 6, name = "BUTTON", net = "CIA1_PB4", src = "sch" },
+  { number = 7, name = "+5V", net = "+5V", src = "sch" },
+  { number = 8, name = "GND", net = "GND", src = "sch" },
+]
+
+[[components]]
+designator = "CN10"
+part = "Power LED connector, 3-pin header"
+kind = "connector"
+pos_mm = [33.317, 40.188]  # KiCad replica
+size_mm = [10.16, 5.08]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "LED+", net = "LED_A", src = "sch" },
+  { number = 2, name = "GND", net = "GND", src = "sch" },
+  { number = 3, name = "LED+", net = "LED_A", src = "sch" },
+]
+
+# Pin 1 through the choke L2; pin 8 like CN5 pin 3. CASE = the four lugs of the can.
+[[components]]
+designator = "M1"
+part = "RF modulator (TV output)"
+kind = "connector"
+pos_mm = [219.002, 2.726]  # KiCad replica
+size_mm = [52.034, 41.185]
+verified = true
+sources = ["sch", "kicad"]
+pins = [
+  { number = 1, name = "VCC", net = "+5V", src = "sch" },
+  { number = 3, name = "GND", net = "GND", src = "sch" },
+  { number = 8, name = "AUDIO", net = "AUD_OUT", src = "sch" },
+  { number = 9, pad = "CASE", name = "CASE", net = "GND", src = "sch" },
 ]

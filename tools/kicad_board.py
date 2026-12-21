@@ -278,13 +278,23 @@ def footprints(pcb, ox, oy):
     return out
 
 
+def connector_box(f):
+    """Rectangle of a connector whose footprint outline is not its body."""
+    if "EDGE_CON" in f["lib"]:  # contacts on the board edge, 10.2 mm deep
+        xs, w = [p["x"] for p in f["pads"]], max(p["w"] for p in f["pads"])
+        return [r3(min(xs) - w / 2), 0.0, r3(max(xs) - min(xs) + w), 10.2]
+    if "EXPANSION_PORT" in f["lib"]:  # sits behind its legs, over the cut-out
+        return [286.2, 18.5, 63.0, 12.5]
+    return f["body"]
+
+
 def update_toml(path, data):
     text = path.read_text(encoding="utf-8")
     old = re.search(r"^size_mm = \[([^\]]+)\]", text, re.M)
     ow, oh = (float(v) for v in old.group(1).split(","))
     nw, nh = data["size_mm"]
     text = text[:old.start()] + f"size_mm = [{nw}, {nh}]" + text[old.end():]
-    bodies = {f["ref"]: f["body"] for f in data["footprints"]}
+    bodies = {f["ref"]: connector_box(f) for f in data["footprints"]}
     blocks = re.split(r"(?=^\[\[components\]\])", text, flags=re.M)
     missing = []
     for i, b in enumerate(blocks):
@@ -292,8 +302,8 @@ def update_toml(path, data):
         if not m or re.search(r"^off_board = true", b, re.M):
             continue
         d = m.group(1)
-        pos = re.search(r"^pos_mm = \[([^\]]+)\]\n", b, re.M)
-        size = re.search(r"^size_mm = \[([^\]]+)\]\n", b, re.M)
+        pos = re.search(r"^pos_mm = \[([^\]]+)\][^\n]*\n", b, re.M)
+        size = re.search(r"^size_mm = \[([^\]]+)\][^\n]*\n", b, re.M)
         if d in bodies:
             x, y, w, h = bodies[d]
             new = f"pos_mm = [{x}, {y}]  # KiCad replica\nsize_mm = [{w}, {h}]\n"

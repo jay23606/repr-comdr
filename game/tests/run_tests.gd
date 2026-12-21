@@ -540,6 +540,26 @@ func _initialize() -> void:
 	scene.part_textures = PartTextures.new("res://no_such_parts.cfg", "")
 	scene._build_board()
 
+	# Connectors and the RF modulator (#89): bodies on the board, contacts to
+	# measure on, and no desoldering.
+	for cn in ["CN1", "CN2", "CN3", "CN4", "CN5", "CN6", "CN7", "CN8", "CN9", "CN10", "M1"]:
+		check(scene.component_nodes.has(cn) and scene.component_data[cn].connector
+			and scene.component_nodes[cn].get_child_count() + (2 if cn in ["CN2", "CN3"] else 0) >= 2,
+			"%s modelled" % cn)
+	var user_port: Dictionary = scene.component_data["CN2"]
+	var pa2: int = scene.BoardModel.pin_for(user_port, "M")
+	check(scene._pin_label("CN2", pa2) == "M" and scene._pin_name("CN2", pa2) == "PA2", "user port contact M = PA2")
+	check(scene.BoardModel.pin_for(user_port, "4") == -1
+		and scene.board_model.pad_signal("CN2", "4") == "CNT1", "unmodelled contact 4 still named CNT1")
+	scene._select("CN2")
+	check(not scene.ui.remove.visible and not scene.ui.replace.visible, "a connector stays on the board")
+	check(scene.bench.remove("CN2") != "" and scene.bench.replace("CN2") != "", "bench refuses to take CN2 out")
+	scene._select("CN3")
+	scene._select_pin(scene.BoardModel.pin_for(scene.component_data["CN3"], "B"))
+	scene._measure("dc")
+	check(scene.ui.reading.text.begins_with("CN3 pin B:"), "cassette port reading: " + scene.ui.reading.text)
+	scene._select("U6")
+
 	# Board model from the KiCad replica: outline, pads, legs, pin picking.
 	var bm = scene.board_model
 	check(bm.loaded() and bm.footprints.has("U7") and bm.footprints["U7"].pads.size() == 40,
