@@ -1,4 +1,3 @@
-class_name PartTextures
 extends RefCounted
 ## Photo textures for the tops of parts (#20, roadmap 5).
 ##

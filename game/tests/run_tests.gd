@@ -3,6 +3,8 @@ extends SceneTree
 ## through it, and the main scene builds without script errors.
 ## Run: godot --headless --path game -s res://tests/run_tests.gd
 
+## Preloaded, not class_name: works without an editor import (global class cache).
+const PartTextures = preload("res://scripts/part_textures.gd")
 var failures := 0
 
 

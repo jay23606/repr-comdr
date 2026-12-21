@@ -51,6 +51,8 @@ var _noise_t := 0.0
 var _emu_t := 0.0
 var _tv_judge_t := 0.0
 var tv_texture: ImageTexture
+## Preloaded, not class_name: works without an editor import (global class cache).
+const PartTextures = preload("res://scripts/part_textures.gd")
 var part_textures := PartTextures.new()
 var photo_nodes := {}  # designator -> photo quad on top of the board part
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
