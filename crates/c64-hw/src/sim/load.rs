@@ -138,8 +138,15 @@ impl Simulation {
         if !self.powered {
             return 0.0;
         }
-        let v = self.voltages();
-        let loads = self.rail_loads();
+        self.part_watts_with(&self.voltages(), &self.rail_loads(), designator)
+    }
+
+    fn part_watts_with(
+        &self,
+        v: &HashMap<String, f32>,
+        loads: &[PartLoad],
+        designator: &str,
+    ) -> f32 {
         let mut w: f32 = loads
             .iter()
             .filter(|l| l.designator == designator)
@@ -167,6 +174,51 @@ impl Simulation {
             }
         }
         w
+    }
+
+    /// Steady-state temperature of every part on the board, °C (one supply
+    /// solve for all of them).
+    pub fn steady_temperatures(&self) -> HashMap<String, f32> {
+        let (v, loads) = if self.powered {
+            (self.voltages(), self.rail_loads())
+        } else {
+            (HashMap::new(), Vec::new())
+        };
+        self.board
+            .components
+            .iter()
+            .map(|c| {
+                let w = if self.powered && !self.is_removed(&c.designator) {
+                    self.part_watts_with(&v, &loads, &c.designator)
+                } else {
+                    0.0
+                };
+                let t = AMBIENT_C + w * c.param("theta_ja", theta_ja(c.kind));
+                (c.designator.clone(), t)
+            })
+            .collect()
+    }
+
+    /// Advance the parts' temperatures by `seconds` towards their steady
+    /// state (or ambient with the power off): first-order lag with the
+    /// part's thermal time constant (`tau_s`, by package, see [`tau_s`]).
+    pub(crate) fn heat_step(&mut self, seconds: f32) {
+        let target = self.steady_temperatures();
+        for c in &self.board.components {
+            let goal = target.get(&c.designator).copied().unwrap_or(AMBIENT_C);
+            let tau = c.param("tau_s", tau_s(c.kind)).max(0.1);
+            let t = self.temps.entry(c.designator.clone()).or_insert(AMBIENT_C);
+            *t += (goal - *t) * (1.0 - (-seconds / tau).exp());
+        }
+    }
+
+    /// Temperature of a part's body now, °C: it heats up and cools down
+    /// over seconds (#22), unlike [`Self::part_temperature_c`].
+    pub fn part_temperature_now_c(&self, designator: &str) -> f32 {
+        if self.is_removed(designator) {
+            return AMBIENT_C;
+        }
+        self.temps.get(designator).copied().unwrap_or(AMBIENT_C)
     }
 
     /// Steady-state temperature of a part's body, °C.
@@ -203,6 +255,19 @@ impl Simulation {
 
 /// Junction/body-to-air thermal resistance, °C/W, by package (typical
 /// plastic DIP and TO-92 figures; estimates, override with `theta_ja`).
+/// Thermal time constant by package, seconds: big DIPs warm up slowly, a
+/// small transistor in seconds. Estimates; a part may override `tau_s`.
+fn tau_s(kind: ComponentKind) -> f32 {
+    use ComponentKind::*;
+    match kind {
+        Pla | Cpu | Vic | Cia | Sid => 25.0,
+        RomBasic | RomKernal | RomChar | Dram | Oscillator => 15.0,
+        Logic => 10.0,
+        Npn | Zener => 6.0,
+        _ => 12.0,
+    }
+}
+
 fn theta_ja(kind: ComponentKind) -> f32 {
     use ComponentKind::*;
     match kind {

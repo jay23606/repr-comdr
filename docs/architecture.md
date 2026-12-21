@@ -180,6 +180,14 @@ které daný případ nepotřebuje: hráč má sám zvolit správný nástroj. N
 které ve hře ještě nejsou (osciloskop, termokamera, lupa, nos, test harness),
 jsou šedé. Měří se na pinu vybraném v levé sekci INSTRUMENTS.
 
+Termokamera (#22) obarví všechny díly podle teploty (modrá 25 °C → azurová →
+žlutá → červená 90 °C → bílá 120 °C+), štítek pod myší ukáže °C. Teploty se
+mění v čase: `Simulation::run` každou ¼ s posune teplotu dílů k ustálenému
+stavu (zapnuto) nebo k okolí (vypnuto) s časovou konstantou podle pouzdra
+(`tau_s`: velké DIP 25 s, ROM/DRAM 15 s, logika 10 s, tranzistory 6 s;
+odhady). Dotyk prstem bere teplotu „teď“. Tlačítko „Wait 30 s“ (1 bod) nechá
+uběhnout půl minuty. Čas na stole běží i bez běžícího CPU.
+
 ## Body úsilí (effort)
 
 Každá akce u stolu stojí body, 1 bod ≈ minuta práce technika: zapnutí 1,
