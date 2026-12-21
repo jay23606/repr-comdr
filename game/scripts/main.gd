@@ -54,6 +54,14 @@ var tv_texture: ImageTexture
 ## Preloaded, not class_name: works without an editor import (global class cache).
 const PartTextures = preload("res://scripts/part_textures.gd")
 var part_textures := PartTextures.new()
+const BoardModel = preload("res://scripts/board_model.gd")
+## Bare board from the KiCad replica (outline, pads, legs, joints); empty =
+## plain box and the old placeholder pads.
+var board_model := BoardModel.new()
+var offboard_root: Node3D  # PSU and power LED: they stay when the board turns over
+var board_flipped := false
+var board_lift := 0.0  # tallest part: how far the turned board rests above the mat
+var hovered_pin := -1
 var photo_nodes := {}  # designator -> photo quad on top of the board part
 const EMU_FRAME := 0.02  # one PAL frame, 50 Hz
 
@@ -148,6 +156,8 @@ func _build_environment() -> void:
 
 	board_root = Node3D.new()
 	add_child(board_root)
+	offboard_root = Node3D.new()
+	add_child(offboard_root)
 
 
 func _build_tv() -> void:
@@ -172,7 +182,7 @@ func _build_tv() -> void:
 
 
 func _build_board() -> void:
-	for c in board_root.get_children():
+	for c in board_root.get_children() + offboard_root.get_children():
 		c.queue_free()
 	component_nodes.clear()
 	photo_nodes.clear()
@@ -182,11 +192,20 @@ func _build_board() -> void:
 
 	var size_mm: Vector2 = bench.board_size_mm()
 	var origin := Vector3(-size_mm.x * MM / 2.0, BOARD_TOP, -size_mm.y * MM / 2.0)
-	_box(board_root, Vector3(size_mm.x * MM, 0.0016, size_mm.y * MM),
-		Vector3(0, BOARD_TOP + 0.0008, 0), Color(0.1, 0.35, 0.18))
-	var board_tex := part_textures.board_texture()
-	if board_tex != null:
-		board_root.add_child(PartTextures.top_quad(board_tex, size_mm * MM, BOARD_TOP + 0.0016, 0.0))
+	var model: bool = board_model.loaded()
+	var board_tex: Texture2D = null
+	board_lift = 0.0
+	if model:
+		# The photo's rectangles no longer match the replica's positions.
+		board_root.add_child(board_model.board_mesh(Vector3(origin.x, 0, origin.z), MM,
+			BOARD_TOP + 0.0016, Color(0.09, 0.3, 0.16)))
+		board_root.add_child(board_model.pads_node(Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016))
+	else:
+		_box(board_root, Vector3(size_mm.x * MM, 0.0016, size_mm.y * MM),
+			Vector3(0, BOARD_TOP + 0.0008, 0), Color(0.1, 0.35, 0.18))
+		board_tex = part_textures.board_texture()
+		if board_tex != null:
+			board_root.add_child(PartTextures.top_quad(board_tex, size_mm * MM, BOARD_TOP + 0.0016, 0.0))
 
 	for c in bench.components():
 		var d: String = c.designator
@@ -213,7 +232,10 @@ func _build_board() -> void:
 		# clickable and labelled.
 		var place := Node3D.new()
 		place.position = Vector3(center.x, BOARD_TOP + 0.0016, center.z)
-		board_root.add_child(place)
+		var off_board: bool = c.get("off_board", false)
+		(offboard_root if off_board else board_root).add_child(place)
+		if not off_board:
+			board_lift = maxf(board_lift, h)
 		var mi: MeshInstance3D
 		if cap.is_empty():
 			mi = _box(place, Vector3(sz.x * MM, h, sz.y * MM), Vector3(0, h / 2.0, 0), col)
@@ -238,14 +260,23 @@ func _build_board() -> void:
 			if q.get_parent() == null:
 				mi.add_child(q)
 			photo_nodes[d] = q
-		# Empty holes after desoldering, or a socket once one is fitted.
-		var pads := _box(place, Vector3(sz.x * MM, 0.0004, sz.y * MM), Vector3(0, 0.0002, 0),
-			Color(0.42, 0.41, 0.38))
+		# Empty holes after desoldering, or a socket once one is fitted. With
+		# the board model the real pads and holes are always there; "pads"
+		# only marks the empty place then.
+		var pads: MeshInstance3D
+		if model:
+			pads = MeshInstance3D.new()
+			place.add_child(pads)
+		else:
+			pads = _box(place, Vector3(sz.x * MM, 0.0004, sz.y * MM), Vector3(0, 0.0002, 0),
+				Color(0.42, 0.41, 0.38))
 		var sock := _box(place, Vector3(sz.x * MM, 0.003, sz.y * MM), Vector3(0, 0.0015, 0),
 			Color(0.16, 0.16, 0.17))
 		pads.visible = false
 		sock.visible = false
-		footprint_nodes[d] = {"pads": pads, "socket": sock}
+		var leads: Node3D = board_model.leads_node(d, place.position, origin, MM, h) if model else Node3D.new()
+		place.add_child(leads)
+		footprint_nodes[d] = {"pads": pads, "socket": sock, "leads": leads}
 
 		var body := StaticBody3D.new()
 		body.set_meta("designator", d)
@@ -264,7 +295,15 @@ func _build_board() -> void:
 		label.rotation_degrees = Vector3(-90, 0, 0)
 		label.position = Vector3(0, h + 0.0005, 0)
 		label.modulate = Color(0.9, 0.9, 0.9) if d != "F1" else Color(0.1, 0.1, 0.1)
-		if (photo_nodes.has(d) or not cap.is_empty()) and board_tex != null:
+		if model:
+			# Silkscreen size, beside the part like on the real board.
+			label.pixel_size = 0.00009
+			label.outline_size = 4
+			label.position = Vector3(0, 0.0003, (sz.y / 2.0 + 1.2) * MM) if sz.x >= sz.y \
+				else Vector3((sz.x / 2.0 + 1.2) * MM, 0.0003, 0)
+			if sz.x < sz.y:
+				label.rotation_degrees = Vector3(-90, 90, 0)
+		elif (photo_nodes.has(d) or not cap.is_empty()) and board_tex != null:
 			# The board photo has its own silkscreen; hovering names the part.
 			label.visible = false
 		elif photo_nodes.has(d):
@@ -283,7 +322,28 @@ func _build_board() -> void:
 	s.height = 0.008
 	power_led.mesh = s
 	power_led.position = origin + Vector3(size_mm.x * MM - 0.02, 0.006, size_mm.y * MM + 0.01)
-	board_root.add_child(power_led)
+	offboard_root.add_child(power_led)
+
+	if model:
+		board_model.pick_bodies(board_root, Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016,
+			component_data)
+	_place_board()
+
+
+## Board side up (component side) or turned over to the solder side; it then
+## rests on its tallest parts.
+func _place_board() -> void:
+	if board_flipped:
+		var pivot := BOARD_TOP + 0.0008
+		board_root.basis = Basis(Vector3.RIGHT, PI)
+		board_root.position = Vector3(0, 2.0 * pivot + board_lift, 0)
+	else:
+		board_root.transform = Transform3D.IDENTITY
+
+
+func _on_flip(on: bool) -> void:
+	board_flipped = on
+	_place_board()
 
 
 ## Show the part, its empty holes, or its socket, as the bench says.
@@ -295,9 +355,10 @@ func _show_place(d: String) -> void:
 	var off: bool = component_data[d].get("off_board", false)
 	component_nodes[d].visible = not out
 	footprint_nodes[d].socket.visible = sock and not off
+	footprint_nodes[d].leads.visible = not out
 	var pads: MeshInstance3D = footprint_nodes[d].pads
 	pads.visible = out and not sock and not off
-	if pads.visible and pads.get_child_count() == 0:
+	if pads.visible and pads.get_child_count() == 0 and not board_model.loaded():
 		# Drawn once, the first time the part comes out.
 		var sz: Vector2 = component_data[d].size_mm
 		pads.add_child(PartTextures.top_quad(
@@ -570,7 +631,7 @@ const TOOL_GROUPS := [
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CARTRIDGES", [["cart", "", ""], ["harness", "", ""]]],
-	["VIEW", [["screen_panel", "", ""], ["type", "", ""]]],
+	["VIEW", [["screen_panel", "", ""], ["type", "", ""], ["flip", "", ""]]],
 ]
 
 
@@ -636,6 +697,16 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				ui.screen_toggle.tooltip_text = "A floating panel with the TV picture, straight on. Drag it by its title."
 				ui.screen_toggle.toggled.connect(_show_screen_panel)
 				box.add_child(ui.screen_toggle)
+				continue
+			if t[0] == "flip":
+				ui.flip = Button.new()
+				ui.flip.toggle_mode = true
+				ui.flip.text = "Turn board over"
+				ui.flip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ui.flip.tooltip_text = ("Solder side up: the joints under every pin. Click a joint\n"
+					+ "or a leg to pick that pin for the meters.")
+				ui.flip.toggled.connect(_on_flip)
+				box.add_child(ui.flip)
 				continue
 			if t[0] == "type":
 				ui.type_toggle = Button.new()
@@ -1051,6 +1122,16 @@ func c_part(d: String) -> String:
 	if not component_data.has(d):
 		return d
 	return String(component_data[d].part).get_slice("(", 0).strip_edges()
+
+
+## The pin's name in the simulation ("DB4"), or "".
+func _pin_name(d: String, pin: int) -> String:
+	if not component_data.has(d):
+		return ""
+	for p in component_data[d].pins:
+		if p.number == pin:
+			return p.name
+	return ""
 
 
 func _on_remove() -> void:
@@ -1503,7 +1584,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			ui.loupe.visible = false
 		return
 	if event is InputEventMouseMotion:
-		_hover(_part_at(event.position) if event.button_mask == 0 else "", event.position)
+		var over := _hit_at(event.position) if event.button_mask == 0 else {}
+		hovered_pin = over.get("pin", -1)
+		_hover(over.get("d", ""), event.position)
 		_move_loupe(event.position)
 		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
 			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
@@ -1572,9 +1655,17 @@ func _physics_process(delta: float) -> void:
 
 ## Select the part under the cursor; returns its designator or "".
 func _pick(screen_pos: Vector2) -> String:
-	var d := _part_at(screen_pos)
+	return _pick_hit(_hit_at(screen_pos))
+
+
+## Select what a ray hit (see _hit_at): the part, and the pin when it was a
+## leg, pad or joint.
+func _pick_hit(hit: Dictionary) -> String:
+	var d: String = hit.get("d", "")
 	if d != "":
 		_select(d)
+		if hit.get("pin", -1) >= 0:
+			_select_pin(hit.pin)
 		if ui.magnifier.button_pressed:
 			_magnify(d)
 	return d
@@ -1582,13 +1673,31 @@ func _pick(screen_pos: Vector2) -> String:
 
 ## The part under the mouse, or "".
 func _part_at(screen_pos: Vector2) -> String:
+	return _hit_at(screen_pos).get("d", "")
+
+
+## What is under the mouse: {} or {d, pin, pad}; pin = -1 when the hit is the
+## body or a pad whose pin the simulation does not model.
+func _hit_at(screen_pos: Vector2) -> Dictionary:
 	var from := camera.project_ray_origin(screen_pos)
-	var to := from + camera.project_ray_normal(screen_pos) * 5.0
+	return _hit_ray(from, from + camera.project_ray_normal(screen_pos) * 5.0)
+
+
+func _hit_ray(from: Vector3, to: Vector3) -> Dictionary:
 	var hit := get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(from, to))
 	if hit and hit.collider.has_meta("designator"):
-		return hit.collider.get_meta("designator")
-	return ""
+		var c: Object = hit.collider
+		return {"d": c.get_meta("designator"), "pin": c.get_meta("pin", -1), "pad": c.get_meta("pad", "")}
+	return {}
+
+
+## Choose a pin in the PART section's pin list (after _select).
+func _select_pin(pin: int) -> void:
+	for i in ui.pin_select.item_count:
+		if ui.pin_select.get_item_id(i) == pin:
+			ui.pin_select.select(i)
+			return
 
 
 # ---------------------------------------------------------- oscilloscope ----
@@ -1901,6 +2010,8 @@ func _hover(d: String, pos := Vector2.ZERO) -> void:
 	if d != "":
 		var part := c_part(d)
 		ui.hover_label.text = d if part == "" else "%s  %s" % [d, part]
+		if hovered_pin >= 0:
+			ui.hover_label.text = "%s pin %d %s" % [d, hovered_pin, _pin_name(d, hovered_pin)]
 		if thermal_on and temps.has(d):
 			ui.hover_label.text += "   %.0f °C" % temps[d]
 		ui.hover_label.position = pos + Vector2(16, 12)

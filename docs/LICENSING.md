@@ -10,6 +10,7 @@ distribuovatelné pod licencí projektu (MIT) nebo pod licencí, která to výsl
 | Kód | MIT, Apache-2.0, BSD-2/3-Clause, Zlib, ISC, Unlicense, CC0 | zachovat copyright a text licence |
 | Kód (jen závislost) | MPL-2.0 | používat beze změn jako závislost (např. godot-rust) |
 | Assety (fotky, textury, modely, zvuky) | vlastní tvorba, CC0, CC BY 4.0, CC BY-SA 4.0 | u BY/BY-SA uvést autora; BY-SA odvozená díla pod stejnou licencí |
+| Data desek (geometrie plošného spoje) | vlastní tvorba, CC0, CC BY, CC BY-SA, CERN-OHL-1.2 | jen v oddělené složce se souborem `LICENSE.md` (autor, zdroj, změny); odvozená data pod stejnou licencí. Kód, který je čte, zůstává MIT. Nyní `game/board/250469/` z KiCad repliky od bwacka (schválil Honza 2026-12-21) |
 | Fonty | OFL-1.1, CC0, MIT | |
 | Dokumenty | vlastní text, CC0, CC BY, veřejné dílo | jinak jen odkaz (URL), nekopírovat |
 

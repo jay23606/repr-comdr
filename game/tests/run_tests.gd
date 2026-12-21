@@ -500,6 +500,9 @@ func _initialize() -> void:
 			photo_in_hand = photo_in_hand or m.has_meta("photo")
 	check(photo_in_hand, "part in hand shows the photo")
 
+	# Without the board model (no replica data) the board photo is used.
+	var real_model = scene.board_model
+	scene.board_model = scene.BoardModel.new("res://no_such_board.json")
 	# Whole-board photo: the PCB and every other part's top come from it.
 	var bimg := Image.create(371, 126, false, Image.FORMAT_RGB8)
 	bimg.fill(Color(0.1, 0.4, 0.2))
@@ -516,7 +519,7 @@ func _initialize() -> void:
 	check(not scene.photo_nodes.has("PSU"), "off-board PSU gets no board photo")
 	var um: StandardMaterial3D = scene.photo_nodes["U6"].material_override
 	var u6: Dictionary = scene.component_data["U6"]
-	check(is_equal_approx(um.uv1_offset.x, u6.pos_mm.x / 371.0), "U6 shows its own rectangle of the board photo")
+	check(is_equal_approx(um.uv1_offset.x, u6.pos_mm.x / scene.bench.board_size_mm().x), "U6 shows its own rectangle of the board photo")
 	scene._show_in_hand("U6")
 	await process_frame
 	var board_in_hand := false
@@ -533,6 +536,38 @@ func _initialize() -> void:
 	scene.bench.install("U6", false, false)
 	scene._show_place("U6")
 	check(not fp.visible, "pads hidden again once U6 is back")
+	scene.board_model = real_model
+	scene.part_textures = PartTextures.new("res://no_such_parts.cfg", "")
+	scene._build_board()
+
+	# Board model from the KiCad replica: outline, pads, legs, pin picking.
+	var bm = scene.board_model
+	check(bm.loaded() and bm.footprints.has("U7") and bm.footprints["U7"].pads.size() == 40,
+		"board model has the VIC-II footprint with 40 pads")
+	check(scene.bench.board_size_mm().is_equal_approx(bm.size_mm), "simulation board size = replica outline")
+	check(scene.BoardModel.pin_for(scene.component_data["Q5"], "B") == 3, "transistor pad B -> pin 3 (base)")
+	check(scene.footprint_nodes["U9"].leads.get_child_count() == 2, "U9 has legs and solder joints")
+	var pin_body: StaticBody3D = null
+	for n in scene.board_root.get_children():
+		if n is StaticBody3D and n.get_meta("designator", "") == "U9" and n.get_meta("pad", "") == "28":
+			pin_body = n
+	check(pin_body != null and pin_body.get_meta("pin") == 28, "U9 pad 28 is pickable as pin 28")
+	await physics_frame
+	var above: Vector3 = pin_body.global_position + Vector3(0, 0.05, 0)
+	scene._pick_hit(scene._hit_ray(above, above - Vector3(0, 0.1, 0)))
+	check(scene.selected == "U9" and scene.ui.pin_select.get_selected_id() == 28,
+		"click on the leg selects U9 pin 28: %s %d" % [scene.selected, scene.ui.pin_select.get_selected_id()])
+	scene.ui.flip.button_pressed = true
+	check(scene.board_root.global_basis.y.y < -0.99 and scene.component_nodes["U9"].global_position.y
+		> scene.BOARD_TOP, "turned over: solder side up, parts above the mat")
+	scene.ui.flip.button_pressed = false
+	check(scene.board_root.transform == Transform3D.IDENTITY, "board back component side up")
+	scene.ui.power.button_pressed = false
+	scene.bench.remove("U9")
+	scene._show_place("U9")
+	check(not scene.footprint_nodes["U9"].leads.visible, "pulled U9 takes its legs, holes stay")
+	scene.bench.install("U9", false, false)
+	scene._show_place("U9")
 
 	# Electrolytics are drawn cans (no photo needed): radial stands, axial lies.
 	check(scene.component_nodes["C43"].mesh is CylinderMesh and scene.photo_nodes.has("C43"),

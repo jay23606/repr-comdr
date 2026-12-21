@@ -10,11 +10,12 @@
 # Coordinates: millimetres, origin = rear-left corner of the PCB seen from the
 # component side, x to the right, y towards the front (keyboard edge); pos_mm
 # is the top-left corner of the part's footprint.
-# Positions and sizes are measured from a top-down photo of a 250469 board
-# (PCB 252311 Rev 3; photo not in the repo), scaled by the known 2.54 mm DIP
-# pin pitch and 3.96 mm user port finger pitch. Expect +-3 mm; board outline
-# 371 x 126 mm from the same photo, to confirm with a ruler. Parts not
-# visible on the photo (and off-board PSU) keep placeholder positions.
+# Board outline, positions and sizes come from the KiCad replica of the board
+# by bwack (https://github.com/bwack/C64C-250469-KiCAD-Replica, "Replica of
+# 250469 REV.4", CERN OHL v1.2) via tools/kicad_board.py; chips = plastic
+# body between the pad rows, other parts = their fabrication or silkscreen
+# outline. Parts the replica lacks are marked "scaled guess"; the off-board
+# PSU keeps a placeholder. Pads, legs and copper: game/board/250469/.
 #
 # Supply current: chip param `i_ma` = typical draw from its +5 V pin
 # (`i9_ma`: SID from +9 V), in mA. ESTIMATES for the HMOS/LS parts of a C64C
@@ -28,7 +29,7 @@
 
 id = "250469"
 name = "C64C mainboard 250469 (short board)"
-size_mm = [371.0, 126.0]
+size_mm = [390.03, 135.912]
 
 [sources]
 sm = "Commodore C64/C64C Service Manual, March 1992, PN 314001-03, parts list 250469-01 (p. 40)"
@@ -93,7 +94,7 @@ off_board = true
 # Brick rating 5 V DC 1.5 A (label of the original 251053 brick); internal
 # resistance an estimate. Above the limit the +5 V output folds down.
 params = { r_int_ohms = 0.02, i_limit_a = 1.5 }
-pos_mm = [385.0, 30.0]
+pos_mm = [405.0, 30.0]
 size_mm = [50.0, 80.0]
 sources = ["rr", "sch"]
 # Pin numbers = power input CN7 (7-pin DIN): 1-3 GND, 4-5 +5 V, 6-7 9 V AC
@@ -112,8 +113,8 @@ pins = [
 designator = "SW1"
 part = "Power switch, rocker DPDT (9 V AC and +5 V poles)"
 kind = "switch"
-pos_mm = [345.7, 24.8]
-size_mm = [24.0, 15.6]
+pos_mm = [362.386, 38.854]  # KiCad replica
+size_mm = [26.416, 9.398]
 verified = true
 sources = ["sm", "sch"]
 pins = [
@@ -127,8 +128,8 @@ pins = [
 designator = "F1"
 part = "Fuse 1.5 A 250 V (903556-18), 9 V AC line"
 kind = "fuse"
-pos_mm = [334.7, 40.1]
-size_mm = [9.2, 35.4]
+pos_mm = [345.606, 47.266]  # KiCad replica
+size_mm = [7.62, 40.64]
 verified = true
 sources = ["sm", "sch", "rrr"]
 pins = [
@@ -172,8 +173,8 @@ nominal = 9.6
 designator = "CR2"
 part = "Bridge rectifier 100 V 2 A S2VB10 (alt. DBA20B/DBA20C), 9 V AC"
 kind = "bridge_rectifier"
-pos_mm = [318.8, 52.2]
-size_mm = [11.7, 12.1]
+pos_mm = [331.636, 62.252]  # KiCad replica
+size_mm = [12.7, 12.7]
 verified = true
 sources = ["sm", "wiki", "sch"]
 # ripple_v includes the load on C63.
@@ -190,8 +191,8 @@ pins = [
 designator = "CR3"
 part = "1N4001 charge pump diodes (CR3 with CR4 1N4001)"
 kind = "charge_pump"
-pos_mm = [294.7, 53.2]
-size_mm = [11.7, 11.2]
+pos_mm = [321.196, 81.556]  # KiCad replica
+size_mm = [3.1, 5.106]
 verified = true
 sources = ["sm", "sch"]
 params = { ripple_v = 1.0 }
@@ -216,8 +217,8 @@ pins = [
 designator = "C63"
 part = "Electrolytic 1000 uF/16 V axial, 9V UNREG reservoir after CR2"
 kind = "capacitor"
-pos_mm = [318.0, 66.0]
-size_mm = [10.0, 22.0]
+pos_mm = [330.366, 84.477]  # KiCad replica
+size_mm = [15.24, 40.005]
 verified = true
 sources = ["sm", "sch", "rtw"]
 params = { uf = 1000.0, v_rated = 16.0 }
@@ -230,7 +231,7 @@ pins = [
 designator = "C45"
 part = "Electrolytic 220 uF, charge pump capacitor (9 V AC to CR3/CR4)"
 kind = "capacitor"
-pos_mm = [286.0, 52.0]
+pos_mm = [300.7, 56.1]  # not in the KiCad replica: scaled guess
 size_mm = [8.0, 8.0]
 sources = ["sch"]
 params = { uf = 220.0, v_rated = 25.0 }
@@ -243,8 +244,8 @@ pins = [
 designator = "C66"
 part = "Electrolytic 330 uF/35 V (sm: 470 uF/35 V), SID supply reservoir"
 kind = "capacitor"
-pos_mm = [286.0, 64.0]
-size_mm = [10.0, 10.0]
+pos_mm = [303.896, 61.998]  # KiCad replica
+size_mm = [12.3, 14.024]
 verified = true
 sources = ["sm", "sch", "rtw"]
 params = { uf = 330.0, v_rated = 35.0 }
@@ -257,8 +258,8 @@ pins = [
 designator = "CR7"
 part = "Zener diode 9.6 V (RD10ESB2 / HZ11A1; 6581 boards: 12.6 V), SID VDD reference"
 kind = "zener"
-pos_mm = [308.0, 90.5]
-size_mm = [4.2, 5.6]
+pos_mm = [321.196, 96.796]  # KiCad replica
+size_mm = [3.1, 5.106]
 verified = true
 sources = ["sm", "sch", "hcg", "mjk"]
 # Sits next to the keyboard connector (mjk); coordinates still placeholder.
@@ -274,8 +275,8 @@ pins = [
 designator = "R100"
 part = "Resistor 1.8 k, CR7 zener bias from C66"
 kind = "resistor"
-pos_mm = [303.0, 90.5]
-size_mm = [6.5, 2.5]
+pos_mm = [314.846, 87.372]  # KiCad replica
+size_mm = [3.1, 4.725]
 sources = ["sch"]
 # Placeholder position next to CR7; not yet located on the board photo.
 params = { ohms = 1800.0 }
@@ -288,8 +289,8 @@ pins = [
 designator = "Q5"
 part = "NPN transistor 2SC1384, SID VDD series pass"
 kind = "npn"
-pos_mm = [300.5, 70.0]
-size_mm = [10.8, 5.6]
+pos_mm = [312.84, 77.635]  # KiCad replica
+size_mm = [4.572, 4.174]
 verified = true
 sources = ["sm", "sch"]
 params = { vbe = 0.6, vce_sat = 0.2 }
@@ -305,8 +306,8 @@ pins = [
 designator = "Q3"
 part = "NPN transistor 2SC1815, SID audio output buffer"
 kind = "npn"
-pos_mm = [208.8, 55.0]
-size_mm = [7.5, 5.6]
+pos_mm = [218.86, 64.935]  # KiCad replica
+size_mm = [4.572, 4.174]
 verified = true
 sources = ["sm", "sch", "hcg"]
 params = { vbe = 0.6, vce_sat = 0.2 }
@@ -321,8 +322,8 @@ designator = "U6"
 part = "MOS 8500 CPU (6510 compatible)"
 kind = "cpu"
 params = { i_ma = 40.0 }
-pos_mm = [81.0, 24.3]
-size_mm = [16.2, 58.8]
+pos_mm = [87.476, 35.552]  # KiCad replica
+size_mm = [13.34, 50.86]
 verified = true
 sources = ["rr", "moc", "gs", "rrr"]
 pins = [
@@ -368,8 +369,8 @@ designator = "U8"
 part = "MOS 252535-01 Super PLA (64-pin; Rev A boards: 251715-01)"
 kind = "pla"
 params = { i_ma = 60.0 }
-pos_mm = [118.0, 56.9]
-size_mm = [20.8, 63.4]
+pos_mm = [124.366, 64.412]  # KiCad replica
+size_mm = [17.15, 57.642]
 verified = true
 sources = ["rr", "moc", "rrr", "bb"]
 pins = [
@@ -398,8 +399,8 @@ designator = "U4"
 part = "251913-01 BASIC+KERNAL ROM (23128)"
 kind = "rom_kernal"
 params = { i_ma = 40.0 }
-pos_mm = [44.7, 67.2]
-size_mm = [17.5, 40.1]
+pos_mm = [48.106, 73.652]  # KiCad replica
+size_mm = [13.34, 35.62]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
@@ -434,8 +435,8 @@ designator = "U5"
 part = "901225-01 Character ROM (2332)"
 kind = "rom_char"
 params = { i_ma = 40.0 }
-pos_mm = [24.7, 72.8]
-size_mm = [18.0, 34.5]
+pos_mm = [27.786, 78.732]  # KiCad replica
+size_mm = [13.34, 30.54]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -469,8 +470,8 @@ designator = "U7"
 part = "MOS 8565 VIC-II (PAL, 5 V only; NTSC: 8562)"
 kind = "vic"
 params = { i_ma = 100.0 }
-pos_mm = [161.7, 54.7]
-size_mm = [16.3, 52.6]
+pos_mm = [168.756, 63.492]  # KiCad replica
+size_mm = [13.34, 50.86]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
@@ -492,8 +493,8 @@ pins = [
 designator = "U20"
 part = "MOS 8701 clock generator"
 kind = "oscillator"
-pos_mm = [183.8, 85.8]
-size_mm = [10.0, 21.5]
+pos_mm = [191.616, 91.432]  # KiCad replica
+size_mm = [5.72, 20.38]
 verified = true
 sources = ["rr", "moc", "gs"]
 pins = []
@@ -503,8 +504,8 @@ designator = "U9"
 part = "MOS 8580 SID (9 V VDD)"
 kind = "sid"
 params = { i_ma = 25.0, i9_ma = 10.0 }
-pos_mm = [216.3, 79.9]
-size_mm = [15.8, 39.6]
+pos_mm = [224.636, 86.352]  # KiCad replica
+size_mm = [13.34, 35.62]
 verified = true
 sources = ["rr", "moc", "bb"]
 pins = [
@@ -531,8 +532,8 @@ designator = "U1"
 part = "MOS 6526 CIA #1 (keyboard/joystick)"
 kind = "cia"
 params = { i_ma = 60.0 }
-pos_mm = [250.5, 62.5]
-size_mm = [15.8, 55.0]
+pos_mm = [260.196, 71.112]  # KiCad replica
+size_mm = [13.34, 50.86]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -571,8 +572,8 @@ designator = "U2"
 part = "MOS 6526 CIA #2 (serial/user port)"
 kind = "cia"
 params = { i_ma = 60.0 }
-pos_mm = [3.0, 50.4]
-size_mm = [18.3, 56.9]
+pos_mm = [6.196, 58.455]  # KiCad replica
+size_mm = [13.34, 50.86]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -615,8 +616,8 @@ designator = "U10"
 part = "41464 DRAM 64Kx4 (D0-D3)"
 kind = "dram"
 params = { i_ma = 25.0 }
-pos_mm = [83.0, 92.4]
-size_mm = [10.0, 24.3]
+pos_mm = [87.476, 96.512]  # KiCad replica
+size_mm = [5.72, 22.92]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -643,8 +644,8 @@ designator = "U11"
 part = "41464 DRAM 64Kx4 (D4-D7)"
 kind = "dram"
 params = { i_ma = 25.0 }
-pos_mm = [98.0, 92.4]
-size_mm = [9.2, 24.3]
+pos_mm = [102.716, 96.512]  # KiCad replica
+size_mm = [5.72, 22.92]
 verified = true
 sources = ["rr", "moc", "rrr"]
 pins = [
@@ -681,8 +682,8 @@ designator = "U3"
 part = "74LS08 quad 2-input AND (AEC/RDY, PHI0 gating)"
 kind = "logic"
 params = { i_ma = 4.0 }
-pos_mm = [110.9, 18.9]
-size_mm = [10.0, 19.0]
+pos_mm = [117.956, 30.472]  # KiCad replica
+size_mm = [5.72, 17.84]
 verified = true
 sources = ["sm", "sch"]
 pins = [
@@ -695,8 +696,8 @@ designator = "U22"
 part = "7406 hex inverter, open collector (reset driver, serial bus)"
 kind = "logic"
 params = { i_ma = 30.0 }
-pos_mm = [131.1, 18.9]
-size_mm = [10.0, 19.0]
+pos_mm = [138.276, 30.472]  # KiCad replica
+size_mm = [5.72, 17.84]
 verified = true
 sources = ["sm", "sch"]
 pins = [
@@ -713,8 +714,8 @@ designator = "U21"
 part = "4066 quad analog switch"
 kind = "logic"
 params = { i_ma = 0.1 }
-pos_mm = [152.2, 18.9]
-size_mm = [10.0, 19.0]
+pos_mm = [158.596, 30.472]  # KiCad replica
+size_mm = [5.72, 17.84]
 sources = ["sm"]
 pins = [
   { number = 7,  name = "VSS", net = "GND" },
@@ -726,8 +727,8 @@ designator = "U18"
 part = "4066 quad analog switch (paddle POT X/Y select)"
 kind = "logic"
 params = { i_ma = 0.1 }
-pos_mm = [266.4, 60.1]
-size_mm = [9.0, 19.0]
+pos_mm = [280.516, 71.112]  # KiCad replica
+size_mm = [5.72, 17.84]
 verified = true
 sources = ["sm", "sch"]
 pins = [
@@ -741,8 +742,8 @@ pins = [
 designator = "C43"
 part = "Electrolytic 220 uF/16 V, power-on reset timing"
 kind = "capacitor"
-pos_mm = [44.0, 42.0]
-size_mm = [8.0, 8.0]
+pos_mm = [24.931, 52.727]  # KiCad replica
+size_mm = [5.997, 8.537]
 verified = true
 sources = ["sm", "sch", "rtw"]
 # pullup_ohms: RP3 3.3 k from +5 V (sch, sm RP3 3.3 k pack).
@@ -757,8 +758,8 @@ designator = "U23"
 part = "74LS14 hex Schmitt inverter (power-on reset, TOD 50/60 Hz)"
 kind = "logic"
 params = { i_ma = 10.0 }
-pos_mm = [30.9, 40.0]
-size_mm = [10.0, 19.0]
+pos_mm = [34.136, 48.252]  # KiCad replica
+size_mm = [5.72, 17.84]
 verified = true
 sources = ["sm", "sch"]
 pins = [
@@ -782,8 +783,8 @@ pins = [
 designator = "C58"
 part = "Electrolytic 100 uF/16 V, +5 V input filter after the power switch"
 kind = "capacitor"
-pos_mm = [320.7, 37.5]
-size_mm = [10.0, 10.0]
+pos_mm = [332.906, 44.98]  # KiCad replica
+size_mm = [10.16, 12.192]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 100.0, v_rated = 16.0 }
@@ -796,8 +797,8 @@ pins = [
 designator = "C61"
 part = "Ceramic 0.1 uF, 9 V AC line to GND after the power switch"
 kind = "capacitor"
-pos_mm = [326.0, 24.0]
-size_mm = [5.0, 3.0]
+pos_mm = [355.583, 67.22]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -810,8 +811,8 @@ pins = [
 designator = "C1"
 part = "Ceramic 0.1 uF, +5 V decoupling at the cassette port (CN3 pin B/2)"
 kind = "capacitor"
-pos_mm = [122.9, 2.2]
-size_mm = [5.7, 4.5]
+pos_mm = [128.315, 16.349]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -824,7 +825,7 @@ pins = [
 designator = "C18"
 part = "Ceramic 0.1 uF, +5 V decoupling at DRAM U11"
 kind = "capacitor"
-pos_mm = [176.0, 4.0]
+pos_mm = [185.0, 4.3]  # not in the KiCad replica: scaled guess
 size_mm = [5.0, 3.0]
 # Not in the sm 250469 parts list (only on the schematic): unverified.
 sources = ["sch"]
@@ -860,8 +861,8 @@ kind = "logic"
 designator = "CR1"
 part = "Zener diode 6.8 V (RD6.8EB / 1N754A), cassette motor reference"
 kind = "zener"
-pos_mm = [52.0, 12.0]
-size_mm = [4.2, 2.0]
+pos_mm = [74.816, 56.156]  # KiCad replica
+size_mm = [3.1, 5.106]
 verified = true
 sources = ["sm", "sch"]
 params = { vz = 6.8 }
@@ -876,8 +877,8 @@ pins = [
 designator = "Q1"
 part = "NPN power transistor 2SD313 (alt. 2SD880, TIP29A), cassette motor driver"
 kind = "npn"
-pos_mm = [40.0, 39.1]
-size_mm = [15.0, 13.0]
+pos_mm = [46.896, 47.092]  # KiCad replica
+size_mm = [15.65, 10.0]
 verified = true
 sources = ["sm", "sch"]
 params = { vbe = 0.65, vce_sat = 0.3 }
@@ -891,8 +892,8 @@ pins = [
 designator = "Q2"
 part = "NPN transistor 2SC1815, cassette motor switch (CPU P5)"
 kind = "npn"
-pos_mm = [51.7, 59.2]
-size_mm = [5.0, 4.5]
+pos_mm = [58.84, 67.475]  # KiCad replica
+size_mm = [4.572, 4.174]
 verified = true
 sources = ["sm", "sch"]
 params = { vbe = 0.6, vce_sat = 0.2 }
@@ -920,8 +921,8 @@ kind = "logic"
 designator = "CR6"
 part = "Zener diode 3.0 V (RD3.0EB1), CIA TOD clock clamp"
 kind = "zener"
-pos_mm = [26.0, 62.0]
-size_mm = [4.2, 2.0]
+pos_mm = [26.556, 48.536]  # KiCad replica
+size_mm = [3.1, 5.106]
 verified = true
 sources = ["sm", "sch"]
 params = { vz = 3.0 }
@@ -935,8 +936,8 @@ pins = [
 designator = "C44"
 part = "Electrolytic 22 uF/50 V, CIA TOD clock filter"
 kind = "capacitor"
-pos_mm = [26.0, 66.0]
-size_mm = [5.0, 5.0]
+pos_mm = [13.501, 43.837]  # KiCad replica
+size_mm = [5.997, 8.537]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 22.0, v_rated = 50.0 }
@@ -954,8 +955,8 @@ pins = [
 designator = "C7"
 part = "Ceramic 0.1 uF, +5V decoupling at CPU U6 (pins 6/21)"
 kind = "capacitor"
-pos_mm = [170.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [73.637, 62.131]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -968,8 +969,8 @@ pins = [
 designator = "C37"
 part = "Ceramic 0.1 uF, +5V decoupling at VIC-II U7 (pins 40/20)"
 kind = "capacitor"
-pos_mm = [183.7, 55.2]
-size_mm = [8.3, 3.1]
+pos_mm = [191.824, 63.333]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -982,7 +983,7 @@ pins = [
 designator = "C55"
 part = "Ceramic 0.1 uF, +5V decoupling near VIC-II U7"
 kind = "capacitor"
-pos_mm = [184.0, 4.0]
+pos_mm = [193.4, 4.3]  # not in the KiCad replica: scaled guess
 size_mm = [5.0, 3.0]
 verified = true
 sources = ["sm", "sch"]
@@ -996,8 +997,8 @@ pins = [
 designator = "C35"
 part = "Ceramic 0.1 uF, +5V decoupling near the clock generator U20"
 kind = "capacitor"
-pos_mm = [191.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [191.815, 114.139]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1010,8 +1011,8 @@ pins = [
 designator = "C69"
 part = "Ceramic 0.1 uF, +5V decoupling at SID U9 VCC (pin 25)"
 kind = "capacitor"
-pos_mm = [198.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [242.615, 96.359]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1024,8 +1025,8 @@ pins = [
 designator = "C39"
 part = "Ceramic 0.1 uF, +9V decoupling at SID U9 VDD (pin 28)"
 kind = "capacitor"
-pos_mm = [205.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [242.615, 86.199]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1038,8 +1039,8 @@ pins = [
 designator = "C40"
 part = "Ceramic 0.1 uF, +5V filter before L2 2.2 uH to the RF modulator"
 kind = "capacitor"
-pos_mm = [212.0, 4.0]
-size_mm = [5.0, 3.0]
+pos_mm = [257.787, 55.781]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1052,8 +1053,8 @@ pins = [
 designator = "C36"
 part = "Electrolytic 47 uF/16 V, +5V bulk decoupling at VIC-II U7"
 kind = "capacitor"
-pos_mm = [181.2, 64.4]
-size_mm = [8.0, 7.0]
+pos_mm = [190.031, 72.13]  # KiCad replica
+size_mm = [8.537, 5.997]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 47.0, v_rated = 16.0 }
@@ -1075,8 +1076,8 @@ pins = [
 designator = "C47"
 part = "Ceramic 0.1 uF, +5V decoupling at DRAM U10 (pin 9)"
 kind = "capacitor"
-pos_mm = [84.0, 118.0]
-size_mm = [5.0, 3.0]
+pos_mm = [87.684, 91.273]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1089,8 +1090,8 @@ pins = [
 designator = "C30"
 part = "Ceramic 0.1 uF, +5V decoupling at CIA2 U2 (pins 20/1; labelled C70 on the scan)"
 kind = "capacitor"
-pos_mm = [22.0, 52.0]
-size_mm = [5.0, 3.0]
+pos_mm = [3.806, 50.674]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = false
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1103,8 +1104,8 @@ pins = [
 designator = "C34"
 part = "Ceramic 0.1 uF, VIC light pen input LP (U7 pin 9, control port 1 BTNA/LP) to GND"
 kind = "capacitor"
-pos_mm = [178.0, 72.0]
-size_mm = [5.0, 3.0]
+pos_mm = [161.267, 88.801]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1121,8 +1122,8 @@ pins = [
 designator = "C70"
 part = "Ceramic 22 nF, SID filter capacitor (U9 CAP1A/CAP1B; 470 pF on 6581 boards)"
 kind = "capacitor"
-pos_mm = [205.5, 64.0]
-size_mm = [5.0, 3.0]
+pos_mm = [218.417, 86.261]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.022, v_rated = 50.0 }
@@ -1135,8 +1136,8 @@ pins = [
 designator = "C71"
 part = "Ceramic 22 nF, SID filter capacitor (U9 CAP2A/CAP2B; 470 pF on 6581 boards)"
 kind = "capacitor"
-pos_mm = [205.5, 70.0]
-size_mm = [5.0, 3.0]
+pos_mm = [218.417, 98.961]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.022, v_rated = 50.0 }
@@ -1149,8 +1150,8 @@ pins = [
 designator = "C79"
 part = "Ceramic 0.1 uF, coupling A/V audio input (CN5 pin 5) to SID EXT IN (U9 pin 26)"
 kind = "capacitor"
-pos_mm = [226.0, 66.0]
-size_mm = [5.0, 3.0]
+pos_mm = [242.615, 91.279]  # KiCad replica
+size_mm = [7.853, 2.911]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1163,8 +1164,8 @@ pins = [
 designator = "C84"
 part = "Ceramic 0.1 uF, cassette sense line (CN3 C/3) to GND"
 kind = "capacitor"
-pos_mm = [110.0, 2.2]
-size_mm = [5.0, 3.0]
+pos_mm = [120.627, 15.141]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1177,8 +1178,8 @@ pins = [
 designator = "C28"
 part = "Ceramic 0.1 uF, user port 9 V AC (CN2 pin 10, 9VAC1) to GND"
 kind = "capacitor"
-pos_mm = [8.0, 110.0]
-size_mm = [5.0, 3.0]
+pos_mm = [31.727, 16.411]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1191,8 +1192,8 @@ pins = [
 designator = "C29"
 part = "Ceramic 0.1 uF, user port 9 V AC (CN2 pin 11, 9VAC2) to GND"
 kind = "capacitor"
-pos_mm = [14.0, 110.0]
-size_mm = [5.0, 3.0]
+pos_mm = [26.647, 16.411]  # KiCad replica
+size_mm = [2.911, 7.853]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 0.1, v_rated = 25.0 }
@@ -1208,8 +1209,8 @@ pins = [
 designator = "R17"
 part = "Resistor 10 k, +5 V to the power-on RC at U23 pin 11 (with C59)"
 kind = "resistor"
-pos_mm = [120.0, 40.0]
-size_mm = [6.5, 2.5]
+pos_mm = [36.716, 126.742]  # KiCad replica
+size_mm = [4.725, 3.1]
 verified = false
 sources = ["sch"]
 params = { ohms = 10000.0 }
@@ -1222,8 +1223,8 @@ pins = [
 designator = "C59"
 part = "Electrolytic 4.7 uF/25 V, power-on RC with R17 at U23 pin 11"
 kind = "capacitor"
-pos_mm = [120.0, 44.0]
-size_mm = [5.0, 5.0]
+pos_mm = [47.791, 125.47]  # KiCad replica
+size_mm = [8.537, 5.997]
 verified = true
 sources = ["sm", "sch"]
 params = { uf = 4.7, v_rated = 25.0, pullup_ohms = 10000.0 }
@@ -1293,8 +1294,8 @@ kind = "logic"
 designator = "R1"
 part = "Resistor 470 ohm 1/2 W, cassette motor regulator bias (Q1 base, CR1)"
 kind = "resistor"
-pos_mm = [47.0, 33.0]
-size_mm = [9.0, 3.0]
+pos_mm = [70.016, 40.027]  # KiCad replica
+size_mm = [2.54, 11.43]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 470.0 }
@@ -1307,8 +1308,8 @@ pins = [
 designator = "R3"
 part = "Resistor 1 k, CPU P5 to cassette motor switch Q2"
 kind = "resistor"
-pos_mm = [57.0, 60.0]
-size_mm = [6.5, 2.5]
+pos_mm = [46.876, 68.322]  # KiCad replica
+size_mm = [4.725, 3.1]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 1000.0 }
@@ -1321,8 +1322,8 @@ pins = [
 designator = "R5"
 part = "Resistor 390 ohm, power LED series resistor (+5V to LED connector CN10)"
 kind = "resistor"
-pos_mm = [12.0, 8.0]
-size_mm = [6.5, 2.5]
+pos_mm = [34.303, 35.302]  # KiCad replica
+size_mm = [4.725, 3.1]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 390.0 }
@@ -1335,8 +1336,8 @@ pins = [
 designator = "R9"
 part = "Resistor 10 k, SID AUDIO OUT to audio buffer Q3 base"
 kind = "resistor"
-pos_mm = [208.0, 62.0]
-size_mm = [6.5, 2.5]
+pos_mm = [242.456, 70.862]  # KiCad replica
+size_mm = [4.725, 3.1]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 10000.0 }
@@ -1349,8 +1350,8 @@ pins = [
 designator = "R12"
 part = "Resistor 1 k, audio buffer Q3 emitter resistor"
 kind = "resistor"
-pos_mm = [217.0, 55.0]
-size_mm = [6.5, 2.5]
+pos_mm = [217.056, 70.862]  # KiCad replica
+size_mm = [4.725, 3.1]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 1000.0 }
@@ -1364,8 +1365,8 @@ pins = [
 designator = "R14"
 part = "Resistor 100 k, audio input (A/V pin 5) to GND, SID EXT IN via C79"
 kind = "resistor"
-pos_mm = [226.0, 62.0]
-size_mm = [6.5, 2.5]
+pos_mm = [242.061, 60.702]  # KiCad replica
+size_mm = [4.725, 3.1]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 100000.0 }
@@ -1378,8 +1379,8 @@ pins = [
 designator = "R16"
 part = "Resistor 560 ohm, 9 V AC to the TOD clock clamp CR6"
 kind = "resistor"
-pos_mm = [26.0, 57.0]
-size_mm = [6.5, 2.5]
+pos_mm = [21.476, 45.462]  # KiCad replica
+size_mm = [3.1, 4.725]
 verified = true
 # Value on the sch (no designator printed there); R16 = 560 ohm in the sm.
 sources = ["sm", "sch"]
@@ -1393,8 +1394,8 @@ pins = [
 designator = "RP5"
 part = "Resistor pack 3.3 k (8-pin SIP), pull-ups LORAM/HIRAM/CHAREN"
 kind = "resistor_network"
-pos_mm = [100.0, 30.0]
-size_mm = [20.0, 3.0]
+pos_mm = [113.196, 63.522]  # KiCad replica
+size_mm = [2.54, 20.32]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 3300.0 }
@@ -1410,8 +1411,8 @@ pins = [
 designator = "RP3"
 part = "Resistor pack 3.3 k (8-pin SIP), pull-ups (reset timer C43, ...)"
 kind = "resistor_network"
-pos_mm = [52.0, 42.0]
-size_mm = [20.0, 3.0]
+pos_mm = [45.886, 38.122]  # KiCad replica
+size_mm = [20.32, 2.54]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 3300.0 }
@@ -1429,8 +1430,8 @@ kind = "logic"
 designator = "R101"
 part = "Resistor 100 ohm, series in /CASRAM (U8 pin 22 to DRAM /CAS)"
 kind = "resistor"
-pos_mm = [95.0, 90.0]
-size_mm = [6.5, 2.5]
+pos_mm = [114.821, 98.167]  # KiCad replica
+size_mm = [3.1, 4.725]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 100.0 }
@@ -1444,8 +1445,8 @@ pins = [
 designator = "RP4"
 part = "Resistor pack 3.3 k (9-pin SIP), pull-ups A12-A15 (...)"
 kind = "resistor_network"
-pos_mm = [100.0, 36.0]
-size_mm = [23.0, 3.0]
+pos_mm = [296.076, 48.282]  # KiCad replica
+size_mm = [22.86, 2.54]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 3300.0 }
@@ -1461,8 +1462,8 @@ pins = [
 designator = "RP6"
 part = "Resistor pack 1 k (6-pin SIP), pull-ups of the open-collector reset drivers U22"
 kind = "resistor_network"
-pos_mm = [36.0, 52.0]
-size_mm = [15.0, 3.0]
+pos_mm = [130.976, 26.692]  # KiCad replica
+size_mm = [2.54, 15.24]
 verified = true
 sources = ["sm", "sch"]
 params = { ohms = 1000.0 }
