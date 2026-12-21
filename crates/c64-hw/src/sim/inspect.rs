@@ -20,6 +20,9 @@ impl Simulation {
                 Fault::ColdJoint { pin, .. } => out.push(format!(
                     "pin {pin}: dull grey joint with a hairline crack around the lead"
                 )),
+                Fault::OpenTrace { pin, .. } => out.push(format!(
+                    "pin {pin}: hairline crack across the copper trace next to the pad"
+                )),
                 Fault::Short { .. } | Fault::Leaky { .. } if c.kind == ComponentKind::Capacitor => {
                     out.push("top vent bulging, brown crusty residue at the base".into())
                 }

@@ -434,7 +434,17 @@ func _build_ui() -> void:
 	ui.reflow.tooltip_text = ("Fresh solder on the selected pin's joint: fixes a cold or cracked\n"
 		+ "joint, does nothing for a bad chip. Machine must be off.")
 	ui.reflow.pressed.connect(_on_reflow)
-	meas.add_child(ui.reflow)
+	ui.bridge = Button.new()
+	ui.bridge.text = "Wire bridge this pin  ·%d" % costs.get("bridge", 4)
+	ui.bridge.tooltip_text = ("Solder a wire from the selected pin to another point of its net:\n"
+		+ "mends a broken trace (or joint). Machine must be off.")
+	ui.bridge.pressed.connect(_on_bridge)
+	var solder_row := HBoxContainer.new()
+	meas.add_child(solder_row)
+	ui.reflow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.bridge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	solder_row.add_child(ui.reflow)
+	solder_row.add_child(ui.bridge)
 	# Black probe: on GND unless clipped to a pin, for Ω and diode readings
 	# between two points (red = the selected pin).
 	var black_row := HBoxContainer.new()
@@ -1176,6 +1186,16 @@ func _on_reflow() -> void:
 	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
 	var err: String = bench.reflow(selected, pin)
 	ui.log.text = err if err != "" else "%s pin %d resoldered." % [selected, pin]
+	_refresh()
+
+
+func _on_bridge() -> void:
+	if selected == "" or ui.pin_select.item_count == 0:
+		ui.log.text = "Select a part and a pin first."
+		return
+	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
+	var err: String = bench.bridge(selected, pin)
+	ui.log.text = err if err != "" else "Wire bridge soldered from %s pin %d to its net." % [selected, pin]
 	_refresh()
 
 

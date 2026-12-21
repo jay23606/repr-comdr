@@ -27,13 +27,14 @@ fn every_builtin_case_is_broken_and_fixable() {
         assert_ne!(evaluate(&sim), CaseOutcome::Fixed);
 
         sim.set_power(false);
-        let to_replace: Vec<String> = case
-            .faults
-            .iter()
-            .map(|f| f.component().to_string())
-            .collect();
-        for d in to_replace {
-            sim.replace(&d).unwrap();
+        for f in case.faults.clone() {
+            match f {
+                // Copper on the board: a wire bridge, not a new part.
+                c64_hw::fault::Fault::OpenTrace { component, pin } => {
+                    sim.bridge(&component, pin).unwrap();
+                }
+                f => sim.replace(f.component()).unwrap(),
+            }
         }
         assert_eq!(
             evaluate(&sim),

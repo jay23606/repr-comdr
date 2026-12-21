@@ -31,6 +31,11 @@ pub enum Fault {
     /// replacing the part) fixes it. The leg floats: the chip sees an open
     /// input, an output reaches nothing.
     ColdJoint { component: String, pin: u8 },
+    /// Broken copper trace right at one pin (corrosion, a crack, a slipped
+    /// screwdriver): the pin is cut off its net like a cold joint, but the
+    /// part and its joint are fine. Neither resoldering nor a new part
+    /// helps; a wire bridge from the pin to the net does.
+    OpenTrace { component: String, pin: u8 },
     /// Electrolytic capacitor that has dried out: only `remaining` (0..1) of
     /// its rated capacitance is left. Filters ripple worse, times shorter.
     Dried { component: String, remaining: f32 },
@@ -47,6 +52,17 @@ pub enum PinLevel {
 }
 
 impl Fault {
+    /// This fault cuts pin `pin` of `designator` off its net.
+    pub fn cuts(&self, designator: &str, pin: u8) -> bool {
+        matches!(self, Fault::ColdJoint { component, pin: p } | Fault::OpenTrace { component, pin: p }
+            if component == designator && *p == pin)
+    }
+
+    /// Lives on the board, not in the part: replacing the part keeps it.
+    pub fn in_board(&self) -> bool {
+        matches!(self, Fault::OpenTrace { .. })
+    }
+
     pub fn component(&self) -> &str {
         match self {
             Fault::Dead { component }
@@ -55,6 +71,7 @@ impl Fault {
             | Fault::Overvoltage { component, .. }
             | Fault::StuckPin { component, .. }
             | Fault::ColdJoint { component, .. }
+            | Fault::OpenTrace { component, .. }
             | Fault::Dried { component, .. }
             | Fault::Leaky { component, .. } => component,
         }

@@ -23,6 +23,8 @@ pub const COST_PROBE: u32 = 1;
 pub const COST_CARTRIDGE: u32 = 1;
 /// Resoldering one joint (cold or cracked joint, #21).
 pub const COST_REFLOW: u32 = 2;
+/// A wire bridge from a pin past a broken trace or joint to its net.
+pub const COST_BRIDGE: u32 = 4;
 /// Handing back a machine that is not fixed: the customer brings it back.
 pub const COST_RETURN_UNFIXED: u32 = 15;
 /// Diagnosis allowance in the default budget (power-up, measurements).

@@ -175,8 +175,13 @@ jiný pin téže sítě ukáže OL, logická sonda „floating“, diodový test
 vlastní přechod čipu. Pro funkci se datový bit čte jako 1, výstup logiky
 plave, spoj na napájecím pinu = čip bez napájení. Oprava: „Resolder this pin“
 (`Simulation::reflow`, 2 body) nebo výměna dílu. Případ 011. Zjednodušení:
-měřicí hrot na nožičce, ne na plošce; přerušená cesta mezi dvěma díly zatím
-není.
+měřicí hrot na nožičce, ne na plošce.
+
+Přerušená cesta `open_trace {component, pin}`: elektricky stejně jako studený
+spoj, ale je v desce: výměna dílu ani přepájení nepomůže, opraví ji jen drátová
+propojka „Wire bridge this pin“ (`Simulation::bridge`, 4 body; spraví i
+studený spoj). Lupa ukáže prasklinu v cestě u plošky. Případ 013 (přerušené
+napájení U5 po polité kávě, past pro toho, kdo jen vymění ROM).
 
 ## Panel nástrojů
 
