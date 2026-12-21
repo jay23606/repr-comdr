@@ -76,6 +76,8 @@ const Cleaning = preload("res://scripts/cleaning.gd")
 const RadialMenu = preload("res://scripts/radial_menu.gd")
 const Connectors = preload("res://scripts/connectors.gd")
 const Probes = preload("res://scripts/probes.gd")
+const Instruments = preload("res://scripts/instruments.gd")
+const MeterFace = preload("res://scripts/meter_face.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
 var _glance_t := 0.0
@@ -177,6 +179,7 @@ func _build_environment() -> void:
 	add_child(offboard_root)
 	probe_root = Node3D.new()
 	add_child(probe_root)
+	_build_instruments()
 
 
 func _build_tv() -> void:
@@ -432,6 +435,7 @@ func _on_flip(on: bool) -> void:
 	board_flipped = on
 	_place_board()
 	_place_probes()
+	_place_leads()
 
 
 ## Show the part, its empty holes, or its socket, as the bench says.
@@ -628,7 +632,7 @@ func _build_ui() -> void:
 	# between two points (red = the selected pin).
 	ui.black = _label(meas, "")
 	_show_black()
-	_label(meas, "Pick an instrument, or right click a pin.").add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+	_label(meas, "Use an instrument on the table.").add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	ui.reading = _label(meas, "—", 22)
 	ui.reading.add_theme_color_override("font_color", Color("9fe870"))
 	ui.history = _wrap(_label(meas, ""))
@@ -661,6 +665,7 @@ func _build_ui() -> void:
 	_build_screen_panel(layer)
 	_build_loupe(layer)
 	_build_scope_panel(layer)
+	_build_meter_panel(layer)
 	ui.menu = RadialMenu.new()
 	ui.menu.choosing.connect(_menu_start)
 	ui.menu.chosen.connect(_menu_done)
@@ -686,14 +691,12 @@ func _build_ui() -> void:
 # on the right. Left drag rotates it, the wheel brings it closer.
 
 # ---------------------------------------------------------------- tools ----
-# Right panel: every instrument the game has, also the ones a job does not
-# need, so the player picks the right tool instead of being told which one.
+# Right panel: every tool the game has, also the ones a job does not need, so
+# the player picks the right one instead of being told which. The multimeter,
+# the scope and the logic probe stand on the table instead (#79).
 # Tools that are not in the game yet are listed greyed out.
 const TOOLS_W := 180
 const TOOL_GROUPS := [
-	["MULTIMETER", [["DC V", "dc", "measure"], ["AC V", "ac", "measure"], ["Ω", "ohm", "measure"],
-		["Diode", "diode", "measure"], ["A", "amp", "measure"]]],
-	["PROBES", [["Logic probe", "logic", "probe"], ["scope", "", ""]]],
 	["SENSES", [["Touch", "touch", "measure"], ["Nose", "nose", "measure"], ["magnifier", "", ""]]],
 	["CAMERAS", [["thermal", "", ""]]],
 	["CLEANING", [["cleaning", "", ""]]],
@@ -725,17 +728,6 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 	for g in TOOL_GROUPS:
 		var box := _section(v, g[0])
 		for t in g[1]:
-			if t[0] == "scope":
-				var b := Button.new()
-				b.text = "Oscilloscope  ·%d" % costs.get("probe", 1)
-				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.tooltip_text = ("Two probes, yellow and blue (black lead on GND). While the scope is\n"
-					+ "open, click a pin to hook the chosen probe on it.\n"
-					+ "%d point for every pin you move a probe to.") % costs.get("probe", 1)
-				b.pressed.connect(_on_scope)
-				box.add_child(b)
-				ui.tool_buttons["Oscilloscope"] = b
-				continue
 			if t[0] == "harness":
 				ui.harness = Button.new()
 				ui.harness.toggle_mode = true
@@ -993,7 +985,7 @@ func _sync_table(d: String) -> void:
 func _free_spot(size: Vector2, angle: float) -> Rect2:
 	var turned := Vector2(size.x * absf(cos(angle)) + size.y * absf(sin(angle)),
 		size.x * absf(sin(angle)) + size.y * absf(cos(angle)))
-	var taken: Array[Rect2] = [TV_SPOT]
+	var taken: Array[Rect2] = [TV_SPOT, SCOPE_SPOT]
 	for d in component_nodes:
 		if component_data[d].get("off_board", false):  # the power supply
 			var sz: Vector2 = component_data[d].size_mm * MM
@@ -1314,62 +1306,82 @@ func _after_part_change(d: String) -> void:
 	_refresh()
 
 
+## A paid reading on the chosen pin (from the menus).
 func _measure(tool: String) -> void:
 	if selected == "" or ui.pin_select.item_count == 0:
 		ui.reading.text = "Select a part and a pin first."
 		return
-	if bench.is_removed(selected):
-		ui.reading.text = "%s is out of the board: nothing to measure." % selected
-		return
 	var pin: int = ui.pin_select.get_item_id(ui.pin_select.selected)
+	if _measure_at(tool, selected, pin) and MeterFace.MODES.any(func(m: Array) -> bool: return m[0] == tool):
+		# The meter on the table was used for it: it shows the same.
+		meter_mode = tool
+		_put_lead("red", selected, pin)
+		_meter_paid = _meter_state()
+		_show_meter()
+
+
+## Take a reading with the red probe (or another tool) on a pin and charge it.
+## False if there was nothing to read; the reading line says why.
+func _measure_at(tool: String, d: String, pin: int) -> bool:
+	if bench.is_removed(d):
+		ui.reading.text = "%s is out of the board: nothing to measure." % d
+		return false
 	if pin < 0:
 		ui.reading.text = "No pins modelled for this part yet."
-		return
-	var pl := _pin_label(selected, pin)
+		return false
+	var pl := _pin_label(d, pin)
 	var r := ""
+	var to := "" if leads.black.part == "" else " to " + _black_name()
 	match tool:
 		"dc":
-			r = "%s pin %s: %.2f V DC" % [selected, pl, bench.measure_dc(selected, pin)]
+			r = "%s pin %s%s: %.2f V DC" % [d, pl, to, _volts(tool, d, pin, bench.measure_dc(d, pin))]
 		"ac":
-			r = "%s pin %s: %.2f V AC" % [selected, pl, bench.measure_ac(selected, pin)]
+			r = "%s pin %s%s: %.2f V AC" % [d, pl, to, _volts(tool, d, pin, bench.measure_ac(d, pin))]
 		"ohm":
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before measuring resistance."
-				return
-			if black_part == "":
-				r = "%s pin %s to GND: %s" % [selected, pl, _ohms_text(bench.measure_ohms(selected, pin))]
+				return false
+			if leads.black.part == "":
+				r = "%s pin %s to GND: %s" % [d, pl, _ohms_text(bench.measure_ohms(d, pin))]
 			else:
-				r = "%s pin %s to %s: %s" % [selected, pl, _black_name(), _ohms_text(
-					bench.measure_ohms_between(selected, pin, black_part, black_pin))]
+				r = "%s pin %s to %s: %s" % [d, pl, _black_name(), _ohms_text(
+					bench.measure_ohms_between(d, pin, leads.black.part, leads.black.pin))]
 		"diode":
 			if bench.is_powered():
 				ui.reading.text = "Switch the power off before the diode test."
-				return
-			if black_part == "":
-				var d: PackedFloat64Array = bench.measure_diode(selected, pin)
-				r = "%s pin %s diode: red on pin %s, red on GND %s" % [selected, pl, _diode_text(d[0]), _diode_text(d[1])]
+				return false
+			if leads.black.part == "":
+				var v: PackedFloat64Array = bench.measure_diode(d, pin)
+				r = "%s pin %s diode: red on pin %s, red on GND %s" % [d, pl, _diode_text(v[0]), _diode_text(v[1])]
 			else:
-				var d: PackedFloat64Array = bench.measure_diode_between(selected, pin, black_part, black_pin)
-				r = "%s pin %s / %s diode: red on %s pin %s %s, red on %s %s" % [selected, pl,
-					_black_name(), selected, pl, _diode_text(d[0]), _black_name(), _diode_text(d[1])]
+				var v: PackedFloat64Array = bench.measure_diode_between(d, pin, leads.black.part, leads.black.pin)
+				r = "%s pin %s / %s diode: red on %s pin %s %s, red on %s %s" % [d, pl,
+					_black_name(), d, pl, _diode_text(v[0]), _black_name(), _diode_text(v[1])]
 		"logic":
-			r = "%s pin %s: %s" % [selected, pl, bench.probe_logic(selected, pin).to_upper()]
+			r = "%s pin %s: %s" % [d, pl, bench.probe_logic(d, pin).to_upper()]
 		"amp":
-			var a: float = bench.measure_current(selected, pin)
+			var a: float = bench.measure_current(d, pin)
 			if is_nan(a):
 				ui.reading.text = "The ammeter goes in series with a supply lead: select PSU and its +5 V pin."
-				return
-			r = "%s pin %s: %.3f A DC" % [selected, pl, a]
+				return false
+			r = "%s pin %s: %.3f A DC" % [d, pl, a]
 		"touch":
-			r = "%s feels %s" % [selected, _feel(bench.touch(selected))]
+			r = "%s feels %s" % [d, _feel(bench.touch(d))]
 		"nose":
-			r = _smell_text(selected, bench.sniff(selected))
+			r = _smell_text(d, bench.sniff(d))
 	ui.reading.text = r
 	var state := "on" if bench.is_powered() else "off"
 	readings.push_front("%s  (power %s)" % [r, state])
 	readings.resize(mini(readings.size(), 6))
 	ui.history.text = "\n".join(readings.slice(1))
 	_refresh()
+	return true
+
+
+## A voltage measured against GND, or against the black probe where it is.
+func _volts(mode: String, d: String, pin: int, to_gnd: float) -> float:
+	return to_gnd if leads.black.part == "" \
+		else bench.meter(mode, d, pin, leads.black.part, leads.black.pin)
 
 
 # A fingertip on the part: no number, just how it feels.
@@ -1403,12 +1415,9 @@ func _feel(celsius: float) -> String:
 	return "too hot to touch: you pull your finger back"
 
 
-var black_part := ""  # "" = black probe on GND
-var black_pin := 0
-
-
 func _black_name() -> String:
-	return "GND" if black_part == "" else "%s pin %s" % [black_part, _pin_label(black_part, black_pin)]
+	return "GND" if leads.black.part == "" else "%s pin %s" % [leads.black.part,
+		_pin_label(leads.black.part, leads.black.pin)]
 
 
 func _show_black() -> void:
@@ -1423,14 +1432,13 @@ func _set_black_here() -> void:
 	if pin < 0:
 		ui.reading.text = "No pins modelled for this part yet."
 		return
-	black_part = selected
-	black_pin = pin
-	_show_black()
+	_put_lead("black", selected, pin)
+	_meter_take()
 
 
 func _set_black_gnd() -> void:
-	black_part = ""
-	_show_black()
+	_put_lead("black", "")
+	_meter_take()
 
 
 func _diode_text(v: float) -> String:
@@ -1682,6 +1690,10 @@ func _process(delta: float) -> void:
 		if _scope_t >= 0.2 and ui.scope_panel.visible:
 			_scope_t = 0.0
 			_capture_scope()
+		_meter_t += n * EMU_FRAME
+		if _meter_t >= 0.25:
+			_meter_t = 0.0
+			_meter_tick()
 		_glance_t += n * EMU_FRAME
 		if _glance_t >= 1.0:
 			_glance_t = 0.0
@@ -1747,8 +1759,12 @@ func _put_tools_away() -> bool:
 	if clean_tool != "":
 		ui.tool_buttons[Cleaning.TOOLS[clean_tool].name].button_pressed = false
 		used = true
-	if ui.scope_panel.visible:
-		ui.scope_panel.visible = false
+	for panel: Control in [ui.scope_panel, ui.meter_panel]:
+		if panel.visible:
+			panel.visible = false
+			used = true
+	if lead_held != "":
+		_hold_lead("")
 		used = true
 	return used
 
@@ -1789,12 +1805,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_stop_wiping()
 		if clean_tool != "":
 			_clean_move(event.position)
+		_carry_lead(event.position)
 		if _left_down:
 			_drag_to(event.position)
 		var over := _hit_at(event.position) if event.button_mask == 0 else {}
 		hovered_pin = over.get("pin", -1)
 		hovered_pad = over.get("pad", "")
 		_hover(over.get("d", ""), event.position)
+		_hover_instrument(over.get("instrument", ""), event.position)
 		_move_loupe(event.position)
 		var pan: bool = event.button_mask & MOUSE_BUTTON_MASK_MIDDLE or (
 			event.button_mask & MOUSE_BUTTON_MASK_RIGHT and event.shift_pressed)
@@ -1860,6 +1878,9 @@ func _open_menu(pos: Vector2) -> void:
 	_hover("")
 	var hit := _hit_at(pos)
 	var d: String = hit.get("d", "")
+	if hit.has("instrument"):
+		_use_instrument(hit.instrument)
+		return
 	if d == "":
 		_board_menu(pos)
 		return
@@ -1942,10 +1963,10 @@ func _on_try_chip(d: String) -> void:
 func _pin_menu(pos: Vector2, d: String, pin: int) -> void:
 	var m: int = costs.get("measure", 1)
 	var off := "Switch the power off first." if bench.is_powered() else ""
-	var to := "against " + (_black_name() if black_part != "" else "GND")
+	var to := "against " + _black_name()
 	var items: Array[Dictionary] = [
-		RadialMenu.item("DC V", m, "Voltage against GND.", _measure.bind("dc")),
-		RadialMenu.item("AC V", m, "AC voltage against GND.", _measure.bind("ac")),
+		RadialMenu.item("DC V", m, "Voltage %s." % to, _measure.bind("dc")),
+		RadialMenu.item("AC V", m, "AC voltage %s." % to, _measure.bind("ac")),
 		RadialMenu.item("Logic probe", costs.get("probe", 1), "Low, high, pulsing or floating.", _measure.bind("logic")),
 		RadialMenu.item("Scope", costs.get("probe", 1), "Hook the active scope probe here.", _on_scope),
 		RadialMenu.item("Ω", m, "Resistance %s." % to, _measure.bind("ohm"), off),
@@ -1953,10 +1974,10 @@ func _pin_menu(pos: Vector2, d: String, pin: int) -> void:
 		RadialMenu.item("Resolder", costs.get("reflow", 2), "Fresh solder: mends a cold or cracked joint.", _on_reflow, off),
 		RadialMenu.item("Wire bridge", costs.get("bridge", 4), "A wire to its net: mends a broken trace.", _on_bridge, off),
 	]
-	if black_part == d and black_pin == pin:
+	if leads.black.part == d and leads.black.pin == pin:
 		items.append(RadialMenu.item("Black to GND", -1, "Put the black probe back on GND.", _set_black_gnd))
 	else:
-		items.append(RadialMenu.item("Black probe", -1, "Clip the black probe here, for Ω and Diode.", _set_black_here))
+		items.append(RadialMenu.item("Black probe", -1, "Put the meter's black probe here instead of GND.", _set_black_here))
 	items.append(RadialMenu.item("Whole %s" % d, -1, "Actions on the part.", _part_menu.bind(pos, d)))
 	_show_menu(pos, "%s pin %s\n%s" % [d, _pin_label(d, pin), _pin_name(d, pin)], items)
 
@@ -1971,6 +1992,7 @@ func _board_menu(pos: Vector2) -> void:
 	var items: Array[Dictionary] = [
 		RadialMenu.item("Power off" if on else "Power on", 0 if on else costs.get("power_on", 1), "The machine's switch.",
 			flip.bind(ui.power)),
+		RadialMenu.item("Multimeter", -1, "Open the meter from the table.", _use_instrument.bind("meter")),
 		RadialMenu.item("Turn over", -1, "Solder side up, or back.", flip.bind(ui.flip)),
 		RadialMenu.item("Thermal camera", 0 if thermal_on else m, "Colours by temperature.", flip.bind(ui.thermal)),
 		RadialMenu.item("Wait 30 s", 1, "Parts warm up or cool down.", _on_wait),
@@ -1997,8 +2019,12 @@ func _menu_done(at: Vector2) -> void:
 		ui.log.text = _menu_before[0]
 	if ui.reading.text == "":
 		ui.reading.text = _menu_before[1]
-	if text == "" or ui.menu.visible:
-		return
+	if text != "" and not ui.menu.visible:
+		_show_result(text, at)
+
+
+## A line of text by the mouse for a few seconds.
+func _show_result(text: String, at: Vector2) -> void:
 	ui.menu_result.text = text
 	ui.menu_result.reset_size()
 	var room := get_viewport().get_visible_rect().size
@@ -2025,9 +2051,12 @@ var _drag_last := Vector2.ZERO
 
 func _click(pos: Vector2, double: bool) -> void:
 	var hit := _hit_at(pos)
+	if hit.has("instrument"):
+		_use_instrument(hit.instrument)
+		return
 	var d := _pick_hit(hit)
-	if ui.scope_panel.visible and hit.get("pad", "") != "":
-		_scope_click(hit)
+	if hit.get("pad", "") != "":
+		_pin_clicked(hit)
 	if double and d != "" and d != hand_part:
 		focus_on(d)
 
@@ -2138,6 +2167,8 @@ func _hit_ray(from: Vector3, to: Vector3) -> Dictionary:
 		var c: Object = hit.collider
 		return {"d": c.get_meta("designator"), "pin": c.get_meta("pin", -1), "pad": c.get_meta("pad", ""),
 			"table": c.get_meta("table", false), "pos": hit.position}
+	if hit and hit.collider.has_meta("instrument"):
+		return {"instrument": hit.collider.get_meta("instrument"), "pos": hit.position}
 	return {}
 
 
@@ -2150,11 +2181,19 @@ func _select_pin(pin: int) -> void:
 			return
 
 
-## The player chose a pin in the list: an open scope follows.
+## The player chose a pin in the list: the probe in use follows.
 func _pin_chosen(pin: int) -> void:
 	pin_chosen = pin >= 0
-	if pin_chosen and ui.scope_panel.visible:
-		_scope_hook(selected, pin)
+	if pin_chosen:
+		_pin_clicked({"d": selected, "pin": pin, "pad": str(pin), "pos": Vector3.INF})
+
+
+## A pin was picked: the probe in the player's hand goes there.
+func _pin_clicked(hit: Dictionary) -> void:
+	if lead_held != "":
+		_lead_click(hit)
+	elif ui.scope_panel.visible:
+		_scope_click(hit)
 
 
 # ---------------------------------------------------------- oscilloscope ----
@@ -2185,7 +2224,6 @@ func _build_scope_panel(layer: CanvasLayer) -> void:
 	sb.set_corner_radius_all(4)
 	sb.set_content_margin_all(6)
 	panel.add_theme_stylebox_override("panel", sb)
-	panel.position = Vector2(PANEL_W + 40, 10)  # over the TV's side, the board stays free
 	panel.visible = false
 	layer.add_child(panel)
 	var box := VBoxContainer.new()
@@ -2230,7 +2268,9 @@ func _build_scope_panel(layer: CanvasLayer) -> void:
 		b.tooltip_text = "Click a pin to hook the %s probe on it." % CH_NAMES[i].to_lower()
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 			b.add_theme_color_override(state, CH_COLORS[i])
-		b.pressed.connect(func() -> void: scope_active = i)
+		b.pressed.connect(func() -> void:
+			scope_active = i
+			_hold_lead(""))
 		row.add_child(b)
 		ui.scope_probe.append(b)
 		ui.scope_info.append(_label(row, ""))
@@ -2248,7 +2288,9 @@ static func _new_channel() -> Dictionary:
 
 ## Open the scope; a pin the player had already chosen gets the active probe.
 func _on_scope() -> void:
-	ui.scope_panel.visible = true
+	_hold_lead("")
+	if not ui.scope_panel.visible:
+		_open_beside(ui.scope_panel, ui.meter_panel)
 	ui.scope_hint.text = "Click a pin to hook the chosen probe on it."
 	if pin_chosen and selected != "":
 		_scope_hook(selected, ui.pin_select.get_item_id(ui.pin_select.selected))
@@ -2292,12 +2334,18 @@ func _unhook_part(d: String) -> void:
 				scope_ch[i].node.queue_free()
 			scope_ch[i] = _new_channel()
 	_capture_scope()
+	for lead in leads:
+		if leads[lead].part == d:
+			_put_lead(lead, "")
 
 
 func _unhook_all() -> void:
 	for ch in scope_ch:
 		if ch.part != "":
 			_unhook_part(ch.part)
+	for lead in leads:
+		_put_lead(lead, "")
+	_meter_paid = []
 
 
 ## Where a probe grabs this pin, in the frame of board_root: the pad (the one
@@ -2325,6 +2373,22 @@ func _pin_spot(d: String, pin: int, near: Vector3) -> Vector3:
 	return top if component_data[d].get("off_board", false) else to_board * top
 
 
+## Where a probe on this spot (see _pin_spot) touches now and how it leans:
+## away from the body of the part, and by `side` so that two do not cross.
+func _tip_at(d: String, on: Vector3, side: float) -> Dictionary:
+	var off_board: bool = component_data[d].get("off_board", false)
+	var spot: Vector3 = on if off_board else board_root.global_transform * on
+	if not off_board and board_model.footprints.has(d):
+		# On the leg above the board, or on the joint when turned over.
+		spot.y += BoardModel.THICK / 2.0 + (0.0008 if board_flipped else 0.0022)
+	var out: Vector3 = spot - component_nodes[d].global_position
+	var sz: Vector2 = component_data[d].size_mm * MM
+	var lean := Vector3(signf(out.x) * 0.5, 1, 0) if absf(out.x) * sz.y > absf(out.z) * sz.x \
+		else Vector3(0, 1, signf(out.z) * 0.5)
+	lean.x += side
+	return {"spot": spot, "lean": lean.normalized()}
+
+
 ## Draw both probes where they hang now (the board may have been turned over).
 func _place_probes() -> void:
 	for i in 2:
@@ -2334,19 +2398,9 @@ func _place_probes() -> void:
 			ch.node = null
 		if ch.part == "":
 			continue
-		var off_board: bool = component_data[ch.part].get("off_board", false)
-		var spot: Vector3 = ch.spot if off_board else board_root.global_transform * ch.spot
-		if not off_board and board_model.footprints.has(ch.part):
-			# On the leg above the board, or on the joint when turned over.
-			spot.y += BoardModel.THICK / 2.0 + (0.0008 if board_flipped else 0.0022)
-		# Lean away from the body of the part, the two probes apart.
-		var out: Vector3 = spot - component_nodes[ch.part].global_position
-		var sz: Vector2 = component_data[ch.part].size_mm * MM
-		var lean := Vector3(signf(out.x) * 0.5, 1, 0) if absf(out.x) * sz.y > absf(out.z) * sz.x \
-			else Vector3(0, 1, signf(out.z) * 0.5)
-		lean.x += -0.25 if i == 0 else 0.25
-		ch.node = Probes.build(PROBE_COLORS[i], spot, lean.normalized(),
-			Vector3(-0.42 + 0.03 * i, -0.05, -0.47))
+		var tip := _tip_at(ch.part, ch.spot, -0.25 if i == 0 else 0.25)
+		ch.node = Probes.build(PROBE_COLORS[i], tip.spot, tip.lean,
+			instruments.scope.global_transform * Instruments.input_at(i))
 		probe_root.add_child(ch.node)
 
 
@@ -2364,6 +2418,7 @@ func _capture_scope() -> void:
 		ui.scope_info[i].text = "%s pin %s  %s   %s V/div" % [ch.part, _pin_label(ch.part, ch.pin),
 			_pin_name(ch.part, ch.pin), str(ch.vdiv)]
 	ui.scope_screen.queue_redraw()
+	_redraw_view("scope")
 
 
 ## Pick V/div and the place of 0 V (in divisions from the top) so that the
@@ -2417,6 +2472,330 @@ func _draw_trace(c: Control, ch: Dictionary, color: Color) -> void:
 		if prev != Vector2.INF:
 			c.draw_line(prev, Vector2(x, y_lo), color, 1.0)
 		prev = Vector2(x, y_hi)
+
+
+# ---------------------------------------------------------- instruments ----
+# #79: the multimeter, the scope and the logic probe stand on the table. A
+# click opens the meter's or the scope's view, or picks the logic probe up.
+# In the meter's view the player turns the switch and takes a lead; the next
+# clicks on pins put that probe there. A reading costs 1 point when a probe or
+# the switch moved; the display then stays live for free.
+const METER_POS := Vector3(-0.3, 0.04, 0.03)
+const SCOPE_POS := Vector3(-0.3, 0.04, -0.33)
+const SCOPE_SPOT := Rect2(-0.415, -0.4, 0.23, 0.14)
+const PEN_POS := Vector3(0.1, 0.042, 0.125)
+const INSTRUMENT_TIPS := {
+	"meter": "Multimeter: click to use it",
+	"scope": "Oscilloscope: click to use it",
+	"logic": "Logic probe: click to pick it up",
+}
+var instruments := {}  # name -> its node on the table
+var instrument_views := {}  # name -> SubViewport drawing its screen
+var leads := {"red": _new_lead(), "black": _new_lead(), "logic": _new_lead()}
+var lead_held := ""  # key of `leads` that the next click on a pin moves
+var meter_mode := "off"
+var _meter_paid := []  # the _meter_state() of the last charged reading
+var _meter_t := 0.0
+var _carried: Node3D  # the probe at the mouse until it touches a pin
+
+
+static func _new_lead() -> Dictionary:
+	return {"part": "", "pin": 0, "spot": Vector3.ZERO, "node": null, "level": ""}
+
+
+func _build_instruments() -> void:
+	var face := MeterFace.new()
+	ui.meter_top = face
+	instruments.meter = Instruments.meter(_instrument_view("meter", face, MeterFace.FACE))
+	instruments.meter.position = METER_POS
+	instruments.meter.rotation.y = 0.06
+	var picture := Control.new()
+	picture.size = Vector2(SCOPE_W, SCOPE_H)
+	picture.draw.connect(_draw_scope.bind(picture))
+	instruments.scope = Instruments.scope(_instrument_view("scope", picture, picture.size))
+	instruments.scope.position = SCOPE_POS
+	instruments.scope.rotation.y = 0.25
+	instruments.logic = Instruments.pen_on_table()
+	instruments.logic.position = PEN_POS
+	instruments.logic.rotation.y = 0.12
+	for name in instruments:
+		add_child(instruments[name])
+
+
+## A control drawn into a texture for a screen in the scene.
+func _instrument_view(name: String, content: Control, size: Vector2) -> Texture2D:
+	var view := SubViewport.new()
+	view.size = Vector2i(size) * 2
+	view.size_2d_override = Vector2i(size)
+	view.size_2d_override_stretch = true
+	view.disable_3d = true
+	view.gui_disable_input = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	view.add_child(content)
+	add_child(view)
+	instrument_views[name] = view
+	return view.get_texture()
+
+
+func _redraw_view(name: String) -> void:
+	instrument_views[name].get_child(0).queue_redraw()
+	instrument_views[name].render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _build_meter_panel(layer: CanvasLayer) -> void:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.08, 0.1, 0.95)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(6)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.visible = false
+	layer.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := _label(head, "MULTIMETER  ·%d" % costs.get("measure", 1), 13)
+	title.add_theme_color_override("font_color", ACCENT)
+	title.tooltip_text = "%d point for a reading after you move a probe or the switch." % costs.get("measure", 1)
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			panel.position += e.relative)
+	var close := Button.new()
+	close.text = "✕"
+	close.pressed.connect(func() -> void: panel.visible = false)
+	head.add_child(close)
+	ui.meter_face = MeterFace.new()
+	ui.meter_face.mode_picked.connect(_set_meter_mode)
+	ui.meter_face.lead_picked.connect(_pick_lead)
+	box.add_child(ui.meter_face)
+	ui.meter_hint = _wrap(_label(box, "", 12))
+	ui.meter_hint.custom_minimum_size = Vector2(MeterFace.FACE.x, 34)
+	panel.visibility_changed.connect(func() -> void:
+		if not panel.visible and lead_held in ["red", "black"]:
+			_hold_lead("")
+		_place_leads())
+	ui.meter_panel = panel
+
+
+func _use_instrument(name: String) -> void:
+	match name:
+		"scope":
+			_on_scope()
+		"meter":
+			if not ui.meter_panel.visible:
+				_open_beside(ui.meter_panel, ui.scope_panel)
+			_meter_take()
+		"logic":
+			_hold_lead("logic")
+
+
+## Open a view over the TV, where it leaves the board free, or beside the other
+## one if that is open.
+func _open_beside(panel: Control, other: Control) -> void:
+	panel.position = Vector2(PANEL_W + 40, 10)
+	panel.visible = true
+	if other.visible and other.get_rect().intersects(panel.get_rect()):
+		panel.position.x = other.get_rect().end.x + 8.0
+
+
+## A click on a lead in the view: take it; the black one once more goes to GND.
+func _pick_lead(lead: String) -> void:
+	if lead_held != lead:
+		_hold_lead(lead)
+	else:
+		_hold_lead("")
+		if lead == "black":
+			_set_black_gnd()
+
+
+## Take a probe in hand ("" = none).
+func _hold_lead(lead: String) -> void:
+	if lead_held == lead:
+		return
+	lead_held = lead
+	if _carried != null:
+		_carried.queue_free()
+		_carried = null
+	if lead != "":
+		if clean_tool != "":
+			ui.tool_buttons[Cleaning.TOOLS[clean_tool].name].button_pressed = false
+		# On a pin already, the probe stays there until the next pin.
+		if leads[lead].part == "":
+			_carried = _lead_model(lead)
+			_carried.visible = false
+			add_child(_carried)
+	if lead != "logic":
+		_put_lead("logic", "")
+	instruments.logic.visible = lead != "logic"
+	_show_meter()
+
+
+func _lead_model(lead: String) -> Node3D:
+	return Instruments.logic_pen(leads.logic.level) if lead == "logic" \
+		else Instruments.test_probe(MeterFace.LEAD_COLOR[lead])
+
+
+## The probe in hand follows the mouse until it is on a pin.
+func _carry_lead(pos: Vector2) -> void:
+	if _carried == null:
+		return
+	var at: Variant = _hit_at(pos).get("pos", _bench_point(pos))
+	_carried.visible = at != null
+	if at != null:
+		_carried.position = at
+		_carried.basis = Basis(Quaternion(Vector3.UP, Vector3(0.35, 1, 0.25).normalized()))
+
+
+## Put a probe on a pin; part "" takes it off (the black one back to GND).
+func _put_lead(lead: String, d: String, pin := 0, near := Vector3.INF) -> void:
+	var l: Dictionary = leads[lead]
+	l.part = d
+	l.pin = pin
+	l.level = ""
+	if d != "":
+		l.spot = _pin_spot(d, pin, near)
+		if lead == lead_held and _carried != null:
+			_carried.queue_free()
+			_carried = null
+	_place_leads()
+	_show_black()
+	_show_meter()
+
+
+## Draw the probes that touch something (the board may have been turned over).
+func _place_leads() -> void:
+	for lead in leads:
+		var l: Dictionary = leads[lead]
+		if l.node != null:
+			l.node.queue_free()
+			l.node = null
+		var shown: bool = lead_held == "logic" if lead == "logic" else ui.has("meter_panel") and ui.meter_panel.visible
+		if not shown or l.part == "":
+			continue
+		var tip := _tip_at(l.part, l.spot, 0.2 if lead == "red" else -0.2)
+		l.node = _lead_model(lead)
+		l.node.transform = Transform3D(Basis(Quaternion(Vector3.UP, tip.lean)), tip.spot)
+		add_child(l.node)
+
+
+## A click on a leg, pad or joint with a probe in hand.
+func _lead_click(hit: Dictionary) -> void:
+	if hit.get("pin", -1) < 0:
+		_say("%s pin %s is not simulated yet." % [hit.d, hit.pad])
+		return
+	if bench.is_removed(hit.d):
+		_say("%s is out of the board: nothing to measure." % hit.d)
+		return
+	var l: Dictionary = leads[lead_held]
+	var moved: bool = l.part != hit.d or l.pin != hit.pin
+	_put_lead(lead_held, hit.d, hit.pin, hit.pos)
+	if lead_held != "logic":
+		_meter_take()
+		return
+	if moved:
+		_measure_at("logic", hit.d, hit.pin)
+	_logic_light()
+	_say(ui.reading.text)
+
+
+## The logic probe's light follows the pin it touches.
+func _logic_light() -> void:
+	var l: Dictionary = leads.logic
+	if l.part == "":
+		return
+	var level: String = bench.logic_level(l.part, l.pin)
+	if level != l.level:
+		l.level = level
+		_place_leads()
+
+
+## Tell the player something in the meter's view, else at the mouse.
+func _say(text: String) -> void:
+	if lead_held != "logic" and ui.meter_panel.visible:
+		ui.meter_hint.text = text
+		return
+	_show_result(text, get_viewport().get_mouse_position())
+
+
+func _set_meter_mode(mode: String) -> void:
+	meter_mode = mode
+	_meter_take()
+
+
+func _meter_state() -> Array:
+	return [meter_mode, leads.red.part, leads.red.pin, leads.black.part, leads.black.pin]
+
+
+func _meter_value() -> float:
+	return bench.meter(meter_mode, leads.red.part, leads.red.pin, leads.black.part, leads.black.pin)
+
+
+## Read the meter: charged when a probe or the switch moved since last time.
+## With its view closed nobody looks at it.
+func _meter_take() -> void:
+	if ui.meter_panel.visible and meter_mode != "off" and leads.red.part != "" and _meter_state() != _meter_paid \
+			and not is_nan(_meter_value()) and _measure_at(meter_mode, leads.red.part, leads.red.pin):
+		_meter_paid = _meter_state()
+	_show_meter()
+
+
+## Live display and light, a few times a second.
+func _meter_tick() -> void:
+	if ui.meter_panel.visible:
+		_meter_take()
+	_logic_light()
+
+
+func _show_meter() -> void:
+	if not ui.has("meter_face"):
+		return
+	var red: String = leads.red.part
+	var shown := ["", ""]
+	var hint := ""
+	if meter_mode == "off":
+		hint = "Turn the switch to what you want to measure."
+	elif red == "":
+		shown = MeterFace.format(meter_mode, INF if meter_mode in ["ohm", "diode"] else 0.0)
+		hint = "Click a pin to put the red probe there." if lead_held == "red" else "Take the red lead, then click a pin."
+	else:
+		shown = MeterFace.format(meter_mode, _meter_value())
+		if shown[0] == "----":
+			hint = "In series with a supply lead only: the PSU's +5 V pin." if meter_mode == "amp" \
+				else "Switch the power off first."
+		elif lead_held in ["red", "black"]:
+			hint = "Click a pin to move the %s probe." % lead_held
+	if lead_held == "black" and leads.black.part == "":
+		hint = "Click a pin for the black probe. The lead again: back to GND."
+	var where := {"red": "", "black": _black_name()}
+	if red != "":
+		where.red = "%s pin %s" % [red, _pin_label(red, leads.red.pin)]
+	ui.meter_hint.text = hint
+	var changed := false
+	for face in [ui.meter_face, ui.meter_top]:
+		var now := [meter_mode, shown[0], shown[1], lead_held, where]
+		if [face.mode, face.reading, face.unit, face.held, face.where] == now:
+			continue
+		face.mode = meter_mode
+		face.reading = shown[0]
+		face.unit = shown[1]
+		face.held = lead_held
+		face.where = where
+		face.queue_redraw()
+		changed = true
+	if changed:
+		_redraw_view("meter")
+
+
+func _hover_instrument(name: String, pos: Vector2) -> void:
+	if name == "":
+		return
+	ui.hover_label.text = INSTRUMENT_TIPS[name]
+	ui.hover_label.position = pos + Vector2(16, 12)
+	ui.hover_label.visible = true
 
 
 # ------------------------------------------------------------ magnifier ----
@@ -2650,6 +3029,8 @@ func _build_cleaning_buttons(box: Node) -> void:
 
 
 func _take_clean_tool(key: String) -> void:
+	if key != "":
+		_hold_lead("")
 	clean_tool = key
 	_clean_paid = false
 	_clean_hint = ""

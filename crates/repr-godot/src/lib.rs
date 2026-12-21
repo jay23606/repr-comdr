@@ -448,6 +448,65 @@ impl RepairBench {
         PackedFloat64Array::from(&[a, b][..])
     }
 
+    /// What the multimeter shows with its probes left where they are, free:
+    /// moving a probe or the switch is charged by the `measure_*` calls.
+    /// Modes "dc", "ac", "ohm", "diode" (red to black) and "amp"; `black`
+    /// "" is GND. INF is "OL", NAN is no reading (e.g. ohms with power on).
+    #[func]
+    fn meter(
+        &self,
+        mode: GString,
+        red: GString,
+        red_pin: i64,
+        black: GString,
+        black_pin: i64,
+    ) -> f64 {
+        let to_gnd = black.is_empty();
+        let volts = |f: fn(&Simulation, &str, u8) -> Result<f32, c64_hw::sim::MeasureError>| {
+            let r = self.with_pin(&red, red_pin, f)?;
+            if to_gnd {
+                return Some(f64::from(r));
+            }
+            Some(f64::from(r - self.with_pin(&black, black_pin, f)?))
+        };
+        let or_ol = |v: Option<f32>| v.map_or(f64::INFINITY, f64::from);
+        match mode.to_string().as_str() {
+            "dc" => volts(Simulation::measure_dc),
+            "ac" => volts(Simulation::measure_ac).map(f64::abs),
+            "ohm" if to_gnd => self
+                .with_pin(&red, red_pin, Simulation::measure_ohms_to_gnd)
+                .map(or_ol),
+            "ohm" => self
+                .with_pins(&red, red_pin, &black, black_pin, |s, a, b| {
+                    s.measure_ohms(a, b)
+                })
+                .map(or_ol),
+            "diode" if to_gnd => self
+                .with_pin(&red, red_pin, Simulation::measure_diode_to_gnd)
+                .map(|(fwd, _)| or_ol(fwd)),
+            "diode" => self
+                .with_pins(&red, red_pin, &black, black_pin, |s, a, b| {
+                    s.measure_diode(a, b)
+                })
+                .map(or_ol),
+            "amp" => self
+                .with_pin(&red, red_pin, Simulation::measure_current)
+                .map(f64::from),
+            _ => None,
+        }
+        .unwrap_or(f64::NAN)
+    }
+
+    /// The light of a logic probe left on a pin, free (see `probe_logic`).
+    #[func]
+    fn logic_level(&self, designator: GString, pin: i64) -> GString {
+        self.with_pin(&designator, pin, |s, d, p| {
+            s.probe_logic(d, p).map(level_name)
+        })
+        .map(GString::from)
+        .unwrap_or_default()
+    }
+
     /// "low" | "high" | "pulsing" | "floating", or "" if not modelled.
     #[func]
     fn probe_logic(&mut self, designator: GString, pin: i64) -> GString {
