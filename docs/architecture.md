@@ -114,7 +114,13 @@ KERNAL ani znakovou ROM (VIC-II bere tvary znaků z ROMH na $F000). Postup:
    počet bliknutí = nejnižší vadný datový bit + 1 (1–4 = U10, 5–8 = U11 na 250469).
 3. Test obrazové RAM a barevné RAM, pak ve smyčce RAM $0200–$0FFF a obě CIA
    (DDRB a časovač A); výsledky „OK“ / „BAD“ s vadnými bity, počítadlo průchodů.
-4. Na konci každého průchodu zvukový test (#30): tóny C, E, G postupně na
+4. S naším test harness (#33; smyčky: konektor klávesnice CIA 1 PA0–7 ↔
+   PB0–7, user port CIA 2 PB0–3 ↔ PB4–7; vlastní návrh, ne Commodore)
+   test portů oběma směry, řádky KEYBOARD PORT / USER PORT; bez harness
+   „NO HARNESS“. Porty CIA mají v modelu piny 2–17 (PA/PB, datasheet 6526),
+   zaseknutý pin portu se projeví v testu i jako příznak „SOME KEYS DEAD“
+   (CIA 1). Případ 012.
+5. Na konci každého průchodu zvukový test (#30): tóny C, E, G postupně na
    hlasech 1–3 (trojúhelník, pila, pulz), každý ~0,26 s. Technik poslouchá.
 
 **SID test cartridge** (`rom/sidtest.s`, MIT, #32) je testovací program pro

@@ -211,6 +211,60 @@ impl RepairBench {
         GString::from(s)
     }
 
+    /// Text lines on the screen while a program runs (for tests and hints).
+    #[func]
+    fn screen_text(&self) -> PackedStringArray {
+        self.sim
+            .as_ref()
+            .and_then(|s| s.machine())
+            .map(|m| {
+                m.screen_text()
+                    .iter()
+                    .map(|l| GString::from(l.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// "off" | "dead_keys" | "ok": typing at READY works for every key.
+    /// "off" also while the machine does not reach READY.
+    #[func]
+    fn keyboard(&self) -> GString {
+        GString::from(match self.sim.as_ref() {
+            Some(s) if s.is_powered() && s.screen() == Screen::Ready => {
+                if s.keyboard_ok() {
+                    "ok"
+                } else {
+                    "dead_keys"
+                }
+            }
+            _ => "off",
+        })
+    }
+
+    /// Plug our test harness (loopback plugs) in or out, machine off.
+    /// "" or the reason.
+    #[func]
+    fn set_harness(&mut self, on: bool) -> GString {
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        match s.set_harness(on) {
+            Ok(()) => {
+                if on {
+                    self.charge("Plug test harness", effort::COST_CARTRIDGE);
+                }
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    #[func]
+    fn has_harness(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.has_harness())
+    }
+
     /// "off" | "silent" | "ok"
     #[func]
     fn audio(&self) -> GString {
