@@ -73,6 +73,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
@@ -88,5 +89,14 @@ jobs:
           ls -l
           [ "$(ls | wc -l)" = 4 ]    # linux, windows, macos, web
           sha256sum -- * > SHA256SUMS.txt
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "repr-comdr ${TAG#v}" --notes-file ../.github/release-notes.md -- *
+          notes=../.github/release-notes.md
+          # A tag made on the Releases page comes with its release: fill that one.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ -z "$(gh release view "$TAG" --json body --jq .body)" ]; then
+              gh release edit "$TAG" --notes-file "$notes"
+            fi
+            gh release upload "$TAG" --clobber -- *
+          else
+            gh release create "$TAG" --verify-tag --title "repr-comdr ${TAG#v}" \
+              --notes-file "$notes" -- *
+          fi
