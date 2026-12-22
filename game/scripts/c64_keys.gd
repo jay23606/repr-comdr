@@ -14,7 +14,10 @@ const SPECIAL := {
 	KEY_RIGHT: [[0, 2]], KEY_LEFT: [[0, 2], SHIFT], KEY_DOWN: [[0, 7]], KEY_UP: [[0, 7], SHIFT],
 	KEY_INSERT: [[0, 0], SHIFT], KEY_HOME: [[6, 3]], KEY_END: [[6, 3], SHIFT],
 	KEY_TAB: [[7, 7]], KEY_CTRL: [[7, 2]], KEY_ALT: [[7, 5]],
-	KEY_F1: [[0, 4]], KEY_F5: [[0, 6]], KEY_F7: [[0, 3]],
+	# The C64 has four function keys, the even ones are on SHIFT. The game itself
+	# uses only F9 and up (#114).
+	KEY_F1: [[0, 4]], KEY_F3: [[0, 5]], KEY_F5: [[0, 6]], KEY_F7: [[0, 3]],
+	KEY_F2: [[0, 4], SHIFT], KEY_F4: [[0, 5], SHIFT], KEY_F6: [[0, 6], SHIFT], KEY_F8: [[0, 3], SHIFT],
 }
 
 

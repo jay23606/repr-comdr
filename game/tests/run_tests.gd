@@ -550,15 +550,15 @@ func _initialize() -> void:
 		"diag cart: keyboard port bad bit 3: %s" % [rows[19] if rows.size() > 19 else rows])
 	scene.ui.power.button_pressed = false
 
-	# Typing (roadmap 3): F3 turns the PC keyboard into the C64 one.
+	# Typing (roadmap 3): F10 turns the PC keyboard into the C64 one.
 	scene._load_case("004_char_rom")
 	scene.ui.power.button_pressed = true
 	scene.bench.boot()
-	var f3 := InputEventKey.new()
-	f3.keycode = KEY_F3
-	f3.pressed = true
-	scene._input(f3)
-	check(scene.ui.type_toggle.button_pressed, "F3 starts typing mode")
+	var f10 := InputEventKey.new()
+	f10.keycode = KEY_F10
+	f10.pressed = true
+	scene._input(f10)
+	check(scene.ui.type_toggle.button_pressed, "F10 starts typing mode")
 	for down in [true, false]:
 		var hk := InputEventKey.new()
 		hk.physical_keycode = KEY_H
@@ -567,8 +567,8 @@ func _initialize() -> void:
 		scene.bench.wait(0.2)
 	var typed: PackedStringArray = scene.bench.screen_text()
 	check(typed.size() > 6 and typed[6].begins_with("H"), "typed H on the TV: %s" % [typed])
-	scene._input(f3)
-	check(not scene.ui.type_toggle.button_pressed, "F3 stops typing mode")
+	scene._input(f10)
+	check(not scene.ui.type_toggle.button_pressed, "F10 stops typing mode")
 	scene.ui.power.button_pressed = false
 
 	# Oscilloscope (roadmap 4): a clock on the healthy board is a square wave.
@@ -1004,6 +1004,9 @@ func _initialize() -> void:
 	check(key_for.call("ě", KEY_2) == [[7, 3]], "a letter the C64 lacks goes by the key's place")
 	check(key_for.call("a", KEY_A) == [[1, 2]] and key_for.call("A", KEY_A, true) == [[1, 2], [1, 7]], "letters, and SHIFT with them")
 	check(key_for.call("", KEY_UP) == [[0, 7], [1, 7]], "cursor up")
+	check(key_for.call("", KEY_F3) == [[0, 5]] and key_for.call("", KEY_F2) == [[0, 4], [1, 7]]
+		and key_for.call("", KEY_F8) == [[0, 3], [1, 7]], "F1-F8 are the C64's, the even ones with SHIFT (#114)")
+	check(key_for.call("", KEY_F9) == [] and key_for.call("", KEY_F10) == [], "F9 and F10 are the game's")
 	var save := func(name: String, bytes: PackedByteArray) -> String:
 		var f := FileAccess.open("user://" + name, FileAccess.WRITE)
 		f.store_buffer(bytes)
@@ -1242,18 +1245,36 @@ func _workspace_tests(scene: Node) -> void:
 	key.call(KEY_Q, true)
 	key.call(KEY_Q, false)
 	scene._select("KB1")
-	check(scene.ui.typing_note.visible and not scene.ui.type_toggle.button_pressed, "keyboard selected: typing without F3")
+	check(scene.ui.typing_note.visible and not scene.ui.type_toggle.button_pressed, "keyboard selected: typing without F10")
 	key.call(KEY_B, true)
 	key.call(KEY_B, false)
 	var text: String = "\n".join(scene.bench.screen_text())
 	check(text.contains("\nB") and not text.contains("\nQ"), "only what is typed on the selected keyboard arrives")
+	key.call(KEY_F3, true)
+	check(scene._keys_down.get(KEY_F3, []) == [[0, 5]] and scene._typing() and not scene.ui.type_toggle.button_pressed,
+		"F3 is pressed on the C64 (#114)")
+	key.call(KEY_F3, false)
+	var panel_was: bool = scene.ui.screen_panel.visible
+	for typing_mode in [false, true]:
+		scene.ui.type_toggle.set_pressed_no_signal(typing_mode)
+		for code in [KEY_F2, KEY_F9]:
+			var ev := InputEventKey.new()
+			ev.keycode = code
+			ev.physical_keycode = code
+			ev.pressed = true
+			root.push_input(ev)
+			var toggled: bool = scene.ui.screen_panel.visible != panel_was
+			check(toggled == (code == KEY_F9), "F9 toggles the screen panel while typing, F2 does not")
+			scene._show_screen_panel(panel_was)
+			scene._release_typed()
+	scene.ui.type_toggle.set_pressed_no_signal(false)
 	key.call(KEY_C, true)
 	check(not scene._keys_down.is_empty(), "C is down")
 	key.call(KEY_ESCAPE, true)
 	check(scene.selected == "" and scene._keys_down.is_empty() and not scene.ui.typing_note.visible,
 		"Escape lets go of the keyboard and its keys")
 	scene.ui.type_toggle.button_pressed = true
-	check(scene._typing(), "F3 mode as before")
+	check(scene._typing(), "F10 mode as before")
 	scene.ui.type_toggle.button_pressed = false
 	check(not scene._typing(), "and off")
 
