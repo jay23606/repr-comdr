@@ -91,6 +91,8 @@ Lokálně vyzkoušet: `cd build/web && python3 -m http.server`, pak
 
 Workflow „Package“ pak sestaví všechny čtyři balíčky a přidá je k release
 i s kontrolními součty a popisem. Trvá to asi půl hodiny, nejdéle macOS.
+Když GitHub nemá volný Mac, vydají se ostatní balíčky bez něj. Chybějící doplní
+*Actions → Package → běh pro daný tag → Re-run failed jobs*.
 
 ## Ověřeno
 

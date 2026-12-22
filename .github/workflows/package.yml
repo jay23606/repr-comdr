@@ -66,7 +66,9 @@ jobs:
 
   release:
     name: GitHub release
-    if: github.ref_type == 'tag'
+    # Also when a system failed: GitHub often has no free Mac. "Re-run failed
+    # jobs" then builds the missing package and adds it to the release.
+    if: ${{ !cancelled() && github.ref_type == 'tag' }}
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -87,7 +89,9 @@ jobs:
         run: |
           cd dist
           ls -l
-          [ "$(ls | wc -l)" = 4 ]    # linux, windows, macos, web
+          for t in linux windows macos web; do
+            ls -- *"-$t."* >/dev/null 2>&1 || echo "::warning::no $t package, re-run the failed jobs"
+          done
           sha256sum -- * > SHA256SUMS.txt
           notes=../.github/release-notes.md
           # A tag made on the Releases page comes with its release: fill that one.
