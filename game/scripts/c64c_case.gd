@@ -107,6 +107,7 @@ static func screws() -> Node3D:
 		thread.bottom_radius = 0.0014
 		thread.height = 0.009
 		_add(root, thread, Vector3(at.x, 0.0062, at.y), Color(0.5, 0.5, 0.52))
+	_pick(root, Vector3(0.022, 0.011, 0.024), Transform3D(Basis.IDENTITY, Vector3(0.005, 0.0055, 0.007)), "screws")
 	return root
 
 
@@ -150,9 +151,9 @@ static func _add(parent: Node3D, mesh: Mesh, at: Vector3, color: Color) -> void:
 	parent.add_child(mi)
 
 
-static func _pick(parent: Node3D, size: Vector3, at: Transform3D) -> void:
+static func _pick(parent: Node3D, size: Vector3, at: Transform3D, name := "case") -> void:
 	var body := StaticBody3D.new()
-	body.set_meta("instrument", "case")
+	body.set_meta("instrument", name)
 	body.transform = at
 	var shape := CollisionShape3D.new()
 	var bs := BoxShape3D.new()

@@ -30,6 +30,7 @@ var _focus_tween: Tween
 const PAN_KEY_SPEED := 0.6  # fraction of the camera distance per second
 var tv_screen: MeshInstance3D
 var tv_label: Label3D
+var tv_node: Node3D
 var power_led: MeshInstance3D
 var led_home := Vector3.ZERO  # its place while the case is off
 var board_root: Node3D
@@ -41,13 +42,13 @@ var hand_cam: Camera3D
 var hand_dist := 0.1
 var hand_part := ""
 const DIP_REST := 0.00485  # centre of a DIP model over the tips of its legs
-var table_parts := {}  # designator -> {node, body, spot}: parts out of the board
+var table_parts := {}  # designator -> {node, body, spot, label}: parts out of the board
 const MAT := Vector2(0.5, 0.34)  # the ESD mat
 # Where parts out of the board land (x, z in metres): behind it, then the
 # whole back of the table.
 const TABLE_BEHIND := Rect2(-0.3, -0.24, 0.52, 0.145)
 const TABLE_BACK := Rect2(-0.62, -0.42, 1.2, 0.325)
-const TV_SPOT := Rect2(-0.18, -0.505, 0.36, 0.25)
+const TV_POS := Vector3(0.0, 0.04, -0.38)
 
 # Random job ("New Repair"): the case id and title stay hidden until fixed.
 var job_hidden := false
@@ -86,6 +87,8 @@ const RomSettings = preload("res://scripts/rom_settings.gd")
 const Floppy = preload("res://scripts/floppy.gd")
 const Keyboard = preload("res://scripts/keyboard.gd")
 const C64Case = preload("res://scripts/c64c_case.gd")
+const Workspace = preload("res://scripts/workspace.gd")
+const PowerCable = preload("res://scripts/power_cable.gd")
 var case_id := ""  # the loaded case: seeds the board's dirt
 var stains := {}  # designator -> stain node (soot, electrolyte) on the board
 var _glance_t := 0.0
@@ -102,9 +105,11 @@ func _ready() -> void:
 	_build_ui()
 	_build_audio()
 	get_viewport().size_changed.connect(_update_camera)
+	get_viewport().size_changed.connect(func() -> void: _set_screen_zoom(screen_zoom))
 	ui.panel.resized.connect(_update_camera)
 	ui.tools_panel.resized.connect(_update_camera)
 	_update_camera()
+	workspace.load_from(settings_path)
 	ui.settings.load_from(settings_path)
 	var ids: PackedStringArray = RepairBench.case_ids()
 	for id in ids:
@@ -128,10 +133,21 @@ func _build_audio() -> void:
 	audio_player.stream = gen
 	# The web's default plays ready-made samples only; this sound is generated.
 	audio_player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
-	audio_player.volume_db = -6.0
 	add_child(audio_player)
+	_set_volume(volume)
 	audio_player.play()
 	audio_playback = audio_player.get_stream_playback()
+
+
+# The TV's volume knob: 1 = the samples as they are.
+const VOLUME_STEP := 0.1
+var volume := 0.5
+var muted := false
+
+
+func _set_volume(to: float) -> void:
+	volume = clampf(snappedf(to, VOLUME_STEP), 0.0, 1.0)
+	audio_player.volume_db = -80.0 if muted or volume == 0.0 else linear_to_db(volume)
 
 
 ## Hand the sound of the last emulated frames to the speaker.
@@ -198,8 +214,10 @@ func _build_environment() -> void:
 
 func _build_tv() -> void:
 	var tv := Node3D.new()
-	tv.position = Vector3(0.0, 0.04, -0.38)
+	tv.position = TV_POS
 	add_child(tv)
+	tv_node = tv
+	Instruments._pick(tv, "tv", Vector3(0.36, 0.28, 0.25), 0.14)
 	_box(tv, Vector3(0.36, 0.28, 0.25), Vector3(0, 0.14, 0), Color(0.2, 0.2, 0.2))
 	tv_screen = MeshInstance3D.new()
 	var q := QuadMesh.new()
@@ -406,9 +424,15 @@ func _build_board() -> void:
 	if model:
 		board_model.pick_bodies(board_root, Vector3(origin.x, 0, origin.z), MM, BOARD_TOP + 0.0016,
 			component_data)
+	for d in ["PSU", "KB1"]:
+		if component_nodes.has(d):
+			item_home[d] = component_nodes[d].get_parent().position
+	if item_home.has("KB1"):
+		keyboard_home.origin = _spot("KB1")
 	_set_case(false, false)
 	_place_board()
 	_place_keyboard_cable()
+	_place_power_cable()
 	_update_stains()
 
 
@@ -467,6 +491,7 @@ func _on_flip(on: bool) -> void:
 	_place_leads()
 	_place_drive_cable()
 	_place_keyboard_cable()
+	_place_power_cable()
 
 
 ## Show the part, its empty holes, or its socket, as the bench says.
@@ -685,8 +710,8 @@ func _build_ui() -> void:
 	# 6. Board documentation
 	ui.board_docs = _section(v, "BOARD DOCUMENTATION")
 
-	var help := _label(layer, ("Left click: select part   Left drag / WASD: move   "
-		+ "Right click: actions   Right drag: orbit   Wheel: zoom   Home: reset view"))
+	var help := _label(layer, ("Click: select   Drag: move view or thing   WASD: move   "
+		+ "Right click: actions   Right drag: orbit   Wheel: zoom   Home: reset"))
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_top = -28
@@ -734,10 +759,14 @@ func _build_ui() -> void:
 	ui.smells.add_theme_stylebox_override("normal", hsb)
 	ui.smells.visible = false
 	notes.add_child(ui.smells)
+	ui.typing_note = _label(notes, "You are typing on the C64. Escape: stop.")
+	ui.typing_note.add_theme_stylebox_override("normal", hsb)
+	ui.typing_note.visible = false
 	_build_hand_view(layer)
 	ui.settings = RomSettings.new()
 	layer.add_child(ui.settings)
 	ui.settings.changed.connect(_on_roms_changed)
+	ui.settings.workspace_reset.connect(_reset_workspace)
 	layer.add_child(ui.menu)  # over everything
 
 
@@ -848,7 +877,7 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				var b := Button.new()
 				b.text = "Settings"
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.tooltip_text = "Choose your own ROM images: BASIC, KERNAL, characters, 1541, a cartridge."
+				b.tooltip_text = "Your own ROM images, disk and cartridge; put the things on the table back in place."
 				b.pressed.connect(func() -> void: ui.settings.visible = true)
 				box.add_child(b)
 				continue
@@ -1060,7 +1089,7 @@ func _sync_table(d: String) -> void:
 	label.rotation_degrees = Vector3(-90, 0, 0)
 	label.position = Vector3(at.x, 0.0425, spot.end.y + 0.004)
 	node.add_child(label)
-	table_parts[d] = {"node": node, "body": model.body, "spot": spot}
+	table_parts[d] = {"node": node, "body": model.body, "spot": spot, "label": label}
 
 
 ## A free place (x, z in metres) for a part of this size turned by `angle`:
@@ -1068,14 +1097,7 @@ func _sync_table(d: String) -> void:
 func _free_spot(size: Vector2, angle: float) -> Rect2:
 	var turned := Vector2(size.x * absf(cos(angle)) + size.y * absf(sin(angle)),
 		size.x * absf(sin(angle)) + size.y * absf(cos(angle)))
-	var taken: Array[Rect2] = [TV_SPOT, SCOPE_SPOT, DRIVE_SPOT, CASE_SPOT]
-	for d in component_nodes:
-		if component_data[d].get("off_board", false):  # the power supply
-			var sz: Vector2 = component_data[d].size_mm * MM
-			var at: Vector3 = component_nodes[d].global_position
-			taken.append(Rect2(Vector2(at.x, at.z) - sz / 2.0, sz))
-	for t in table_parts.values():
-		taken.append(t.spot)
+	var taken := _taken("")
 	var r := Rect2(Vector2.ZERO, turned)
 	for area in [TABLE_BEHIND, TABLE_BACK]:
 		for i in 80:
@@ -1299,6 +1321,7 @@ func _select(d: String) -> void:
 	selected = d
 	pin_chosen = false
 	_glow(old)
+	_show_typing()
 	ui.pin_select.clear()
 	if d == "":
 		ui.selected.text = "Click a part on the board."
@@ -1388,6 +1411,7 @@ func _after_part_change(d: String) -> void:
 		_unhook_part(d)
 	_show_place(d)
 	_place_keyboard_cable()
+	_place_power_cable()
 	_update_stains()
 	_check_hand()
 	_refresh()
@@ -1590,7 +1614,14 @@ func _ohms_text(ohms: float) -> String:
 
 
 func _on_power(on: bool) -> void:
+	if on and bench.is_removed("PSU"):
+		# The MACHINE panel does not bother the player with the cable (#110).
+		bench.install("PSU", false, false)
+		_after_part_change("PSU")
+		ui.log.text = "The power supply is plugged in again."
 	bench.set_power(on)
+	if on:
+		_show_screen_panel(true)  # #112
 	_update_stains()  # a fuse may have blown
 	ui.power.text = "Power: ON" if on else "Power: OFF"
 	_refresh()
@@ -1896,13 +1927,37 @@ func _input(event: InputEvent) -> void:
 		ui.type_toggle.button_pressed = not ui.type_toggle.button_pressed
 		get_viewport().set_input_as_handled()
 		return
-	if event.pressed and event.keycode == KEY_ESCAPE and _put_tools_away():
+	if event.pressed and event.keycode == KEY_ESCAPE and (ui.type_toggle.button_pressed or selected != "KB1"
+			or ui.settings.visible) and _put_tools_away():
 		get_viewport().set_input_as_handled()
 		return
-	if not ui.has("type_toggle") or not ui.type_toggle.button_pressed:
+	if not _typing():
 		return
+	if not ui.type_toggle.button_pressed:  # by the selected keyboard only
+		if event.keycode == KEY_F2:
+			return
+		if event.pressed and event.keycode == KEY_ESCAPE:
+			_select("")
+			get_viewport().set_input_as_handled()
+			return
 	_type_key(event)
 	get_viewport().set_input_as_handled()
+
+
+## The PC keyboard types on the C64: switched on with F3, or while the C64's
+## keyboard is the selected part (#111).
+func _typing() -> bool:
+	if not ui.has("type_toggle"):
+		return false
+	return ui.type_toggle.button_pressed or (selected == "KB1" and not ui.settings.visible)
+
+
+## Say that the keys go to the C64; when they no longer do, let go of all.
+func _show_typing() -> void:
+	var on := _typing()
+	ui.typing_note.visible = on
+	if not on:
+		_release_typed()
 
 
 var _keys_down := {}  # PC key -> the C64 matrix positions it holds
@@ -1924,13 +1979,20 @@ func _type_key(event: InputEventKey) -> void:
 			_press_key(k, true)
 
 
-## Typing starts or stops: no key stays down behind the player's back.
-func _on_typing(on: bool) -> void:
+func _release_typed() -> void:
 	for held in _keys_down.values():
 		for k in held:
 			_press_key(k, false)
 	_keys_down.clear()
 	bench.restore_key(false)
+
+
+## Typing starts or stops: no key stays down behind the player's back.
+func _on_typing(on: bool) -> void:
+	_release_typed()
+	if not on and selected == "KB1":
+		_select("")  # else the selected keyboard would go on typing
+	_show_typing()
 	if on and not bench.has_basic():
 		ui.log.text = "The board runs our own small KERNAL without BASIC. Choose your ROM images in Settings to get READY for real."
 
@@ -1942,6 +2004,7 @@ var key_nodes := {}  # "column,row" -> the key's nodes
 var keyboard_home := Transform3D.IDENTITY  # its place on the table
 var keyboard_cable: Node3D
 var _mouse_key := []  # the key under the pressed mouse button
+var _key_selected := false  # it was that press that selected the keyboard
 var _held_keys := []  # held by a click, until the next key
 var _shift_lock := false
 
@@ -1963,6 +2026,9 @@ func _key_click(pos: Vector2) -> bool:
 	var hit := _hit_at(pos)
 	if not hit.has("key"):
 		return false
+	_key_selected = selected != "KB1"
+	if _key_selected:
+		_select("KB1")
 	var k: Array = hit.key
 	if hit.lock:
 		_shift_lock = not _shift_lock
@@ -2012,7 +2078,8 @@ func _place_keyboard_cable() -> void:
 # board with the keyboard in the upper one.
 const CASE_HOME := Vector3(0, 0.042, 0)
 const CASE_OFF := Vector3(0.55, 0.04, -0.03)
-const CASE_SPOT := Rect2(0.35, -0.24, 0.28, 0.42)
+const CASE_TURN := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))  # its back to the right
+const SCREWS_POS := Vector3(0.36, 0.04, 0.12)
 const TOOLS_ASIDE := Vector3(0, 0, 0.1)  # the hand tools make room for the front
 var case_closed := false
 var case_lower: Node3D
@@ -2052,7 +2119,8 @@ func _set_case(closed: bool, animate: bool) -> void:
 	case_closed = closed
 	_place_keyboard_cable()
 	case_screws.visible = not closed
-	var off := Transform3D(Basis(Vector3.UP, -PI / 2.0), CASE_OFF)
+	case_screws.get_child(-1).process_mode = PROCESS_MODE_DISABLED if closed else PROCESS_MODE_INHERIT
+	var off := Transform3D(CASE_TURN, _spot("case"))
 	var on := Transform3D(Basis.IDENTITY, CASE_HOME)
 	var shell := on if closed else off
 	var key_top := Keyboard.KEY_TOP - KEYBOARD_DROP
@@ -2060,7 +2128,7 @@ func _set_case(closed: bool, animate: bool) -> void:
 	var keys := keys_in if closed else keyboard_home
 	var kb: Node3D = component_nodes.KB1.get_parent() if component_nodes.has("KB1") else null
 	var led := CASE_HOME + C64Case.LED + Vector3(0, C64Case.surface(C64Case.LED.z), 0) if closed else led_home
-	_shift_tools(closed)
+	_lay_out()
 	if not animate or kb == null:
 		case_lower.transform = shell
 		case_upper.transform = shell
@@ -2072,7 +2140,9 @@ func _set_case(closed: bool, animate: bool) -> void:
 	var up := Transform3D(Basis.IDENTITY, Vector3(0, 0.16, 0))
 	var t := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_case_tween = t
-	var lift := func(h: float) -> void: board_root.position.y = h
+	var lift := func(h: float) -> void:
+		board_root.position.y = h
+		_place_power_cable()
 	if closed:
 		t.tween_property(case_upper, "transform", up * case_upper.transform, 0.3)
 		t.parallel().tween_property(kb, "transform", up * kb.transform, 0.3)
@@ -2095,13 +2165,206 @@ func _set_case(closed: bool, animate: bool) -> void:
 	t.parallel().tween_property(power_led, "position", led, 0.3)
 
 
-## The hand tools in front of the board give way to the case's front.
-func _shift_tools(aside: bool) -> void:
-	var by := TOOLS_ASIDE if aside else Vector3.ZERO
-	instruments.logic.position = PEN_POS + by
-	for name in TOOL_SPOTS:
-		var at: Vector3 = TOOL_SPOTS[name][0]
-		instruments[name].position = at + (by if at.z > 0.1 else Vector3.ZERO)
+# ---------------------------------------------------------- workspace ----
+# #113: a left drag on a thing on the table moves it, on anything else it
+# moves the view. Only the computer itself stays where it is. An item is an
+# instrument's name, "PSU", "KB1" or "part:" and a designator for a loose part;
+# all but the loose parts are remembered (workspace.gd).
+var workspace := Workspace.new()
+var item_home := {}  # item -> its place (Vector3) until the player moves it
+var _item_rects := {}  # item -> its footprint relative to its place
+var _moving := {}  # the item being dragged: {name, height, offset, taken, had, bounds}
+
+
+func _item_node(name: String) -> Node3D:
+	if name.begins_with("part:"):
+		return table_parts[name.trim_prefix("part:")].node
+	match name:
+		"tv": return tv_node
+		"drive": return floppy
+		"case": return case_lower
+		"screws": return case_screws
+		"PSU", "KB1": return component_nodes[name].get_parent()
+	return instruments[name]
+
+
+## The movable item a ray hit (see _hit_at), or "".
+func _item_of(hit: Dictionary) -> String:
+	var name: String = hit.get("instrument", "")
+	var d: String = hit.get("d", "")
+	if name == "drive_cable":
+		return "drive"
+	if hit.get("table", false):
+		return "part:" + d
+	if d != "" and component_data[d].get("off_board", false):
+		name = d
+	if name in ["case", "KB1"] and (case_closed or (_case_tween != null and _case_tween.is_running())):
+		return ""  # that is the computer
+	return name
+
+
+## An item's footprint when it lies at `at`. Items never turn, so it is
+## measured once.
+func _item_rect(name: String, at: Vector2) -> Rect2:
+	if not _item_rects.has(name):
+		var node := _item_node(name)
+		var r := Workspace.footprint(node)
+		r.position -= Vector2(node.global_position.x, node.global_position.z)
+		if name.begins_with("part:"):  # may be another part next time
+			return Rect2(r.position + at, r.size)
+		_item_rects[name] = r
+	return Rect2(_item_rects[name].position + at, _item_rects[name].size)
+
+
+## Where an item belongs now: where the player put it, or its home. What lies
+## in the way of the closed case makes room for it.
+func _spot(name: String) -> Vector3:
+	var home: Vector3 = item_home[name]
+	if not workspace.places.has(name):
+		var aside: bool = case_closed and (name == "logic" or (TOOL_SPOTS.has(name) and home.z > 0.1))
+		return home + (TOOLS_ASIDE if aside else Vector3.ZERO)
+	var at: Vector2 = workspace.places[name]
+	var r := _item_rect(name, at)
+	if case_closed and not name in ["case", "KB1"]:
+		var closed := _computer_rect()
+		if r.intersects(closed):
+			at.y += closed.end.y - r.position.y if at.y > 0.0 else closed.position.y - r.end.y
+			r = _item_rect(name, at)
+	var home_on_mat := is_equal_approx(home.y, 0.042)
+	var on_mat := r.intersects(Rect2(-MAT / 2.0, MAT))
+	return Vector3(at.x, home.y + (0.002 if on_mat else 0.0) - (0.002 if home_on_mat else 0.0), at.y)
+
+
+## The table under the board, or under the closed case.
+func _computer_rect() -> Rect2:
+	if case_closed:
+		return Rect2(-C64Case.X, C64Case.BACK, 2.0 * C64Case.X, C64Case.FRONT - C64Case.BACK).grow(0.004)
+	var size: Vector2 = bench.board_size_mm() * MM
+	return Rect2(-size / 2.0, size).grow(0.01)
+
+
+## Footprints of everything on the table but `name`.
+func _taken(name: String) -> Array[Rect2]:
+	var all: Array[Rect2] = []
+	for other: String in item_home:
+		if other == name or (other in ["KB1", "screws"] and case_closed):
+			continue
+		var at := _spot(other)
+		all.append(_item_rect(other, Vector2(at.x, at.z)))
+	for d in table_parts:
+		if "part:" + d != name:
+			all.append(table_parts[d].spot)
+	return all
+
+
+## Put every item where it belongs; the keyboard and the case are _set_case's.
+func _lay_out() -> void:
+	for name in item_home:
+		if not name in ["case", "KB1"]:
+			_put_item(name, _spot(name))
+
+
+func _put_item(name: String, at: Vector3) -> void:
+	_item_node(name).position = at
+	match name:
+		"case":
+			case_upper.position = at
+		"KB1":
+			keyboard_home.origin = at
+			_place_keyboard_cable()
+		"PSU":
+			_place_power_cable()
+		"drive":
+			_place_drive_cable()
+		"scope":
+			_place_probes()
+
+
+## A drag starts at `pos`: take hold of the item there, if any.
+func _grab_item(pos: Vector2) -> void:
+	_moving = {}
+	var hit := _hit_at(pos)
+	var name := _item_of(hit)
+	if name == "":
+		return
+	var node := _item_node(name)
+	var at := Vector2(node.position.x, node.position.z)
+	var r := _item_rect(name, at)
+	var taken := _taken(name)
+	taken.append(_computer_rect())
+	# The height of the point grabbed: it stays under the cursor.
+	_moving = {"name": name, "height": hit.pos.y, "offset": at - Vector2(hit.pos.x, hit.pos.z), "taken": taken,
+		"had": Workspace.overlaps(r, taken), "bounds": Workspace.TABLE.merge(r)}
+	_hover("")
+
+
+func _move_item(pos: Vector2) -> void:
+	var from := camera.project_ray_origin(pos)
+	var p: Variant = Plane(Vector3.UP, _moving.height).intersects_ray(from, camera.project_ray_normal(pos))
+	if p == null or from.distance_to(p) > DRAG_REACH:
+		return
+	var name: String = _moving.name
+	var node := _item_node(name)
+	var at := Vector2(node.position.x, node.position.z)
+	var by := Workspace.step(_item_rect(name, at), Vector2(p.x, p.z) + _moving.offset - at, _moving.bounds,
+		_moving.taken, _moving.had)
+	if by == Vector2.ZERO:
+		return
+	if not name.begins_with("part:"):
+		workspace.places[name] = at + by
+		_put_item(name, _spot(name))
+		return
+	var part: Dictionary = table_parts[name.trim_prefix("part:")]
+	var was_on_mat := Rect2(-MAT / 2.0, MAT).intersects(part.spot)
+	part.spot.position += by
+	var on_mat := Rect2(-MAT / 2.0, MAT).intersects(part.spot)
+	node.position += Vector3(by.x, 0.002 * (int(on_mat) - int(was_on_mat)), by.y)
+	part.label.position += Vector3(by.x, 0, by.y)
+
+
+func _drop_item() -> void:
+	if _moving.is_empty():
+		return
+	if not _moving.name.begins_with("part:"):
+		workspace.save()
+	_moving = {}
+
+
+## Settings: everything back to where it was in a new game; loose parts are
+## laid behind the board again.
+func _reset_workspace() -> void:
+	workspace.reset()
+	_show_in_hand("")
+	keyboard_home.origin = _spot("KB1")
+	_set_case(case_closed, false)
+	_place_keyboard_cable()
+	for d in table_parts.keys():
+		table_parts[d].node.queue_free()
+		table_parts.erase(d)
+		_sync_table(d)
+
+
+# The supply's cable (#110): in CN7, or its plug lies beside the brick.
+var power_cable: Node3D
+
+
+func _place_power_cable() -> void:
+	if power_cable != null:
+		power_cable.queue_free()
+		power_cable = null
+	if not component_nodes.has("PSU") or not component_nodes.has("CN7"):
+		return
+	var brick: Vector3 = component_nodes.PSU.get_parent().position
+	var depth: float = component_data.PSU.size_mm.y * MM / 2.0
+	var from := brick + Vector3(0, 0.008, depth)
+	if bench.is_removed("PSU"):
+		power_cable = PowerCable.build(from, Vector3(brick.x + 0.045, 0.042 + PowerCable.PLUG_R, brick.z - 0.03),
+			Vector3(0, 0, 1), "PSU")
+	else:
+		var port: Transform3D = component_nodes.CN7.global_transform
+		var out := port.basis.x.normalized()
+		power_cable = PowerCable.build(from, port.origin + out * 0.0135, out, "CN7")
+	add_child(power_cable)
 
 
 ## New ROM images or cartridge from the settings; returns what is wrong.
@@ -2128,10 +2391,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		if _left_down and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			_left_down = false  # let go over a panel, which kept the event
+			_drop_item()
 		if _wiping and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			_stop_wiping()
 		if not _mouse_key.is_empty() and not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			_release_key()
+		if not _mouse_key.is_empty() and event.position.distance_to(_left_from) >= KEY_DRAG_START \
+				and _item_of({"d": "KB1"}) != "":
+			# Not typing but moving the keyboard.
+			_release_key()
+			if _key_selected:
+				_select("")
+			_left_down = true
+			_dragging = false
 		if clean_tool != "":
 			_clean_move(event.position)
 		_carry_lead(event.position)
@@ -2155,11 +2427,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.pressed:
 			if clean_tool != "" and _clean_press(event.position):
 				return
+			_left_from = event.position
 			if _key_click(event.position):
 				return
 			_left_down = true
 			_left_double = event.double_click
-			_left_from = event.position
 			_dragging = false
 		elif _wiping:
 			_stop_wiping()
@@ -2167,6 +2439,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_release_key()
 		elif _left_down:
 			_left_down = false
+			_drop_item()
 			if not _dragging:
 				_click(_left_from, _left_double)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -2271,12 +2544,30 @@ func _part_menu(pos: Vector2, d: String) -> void:
 		items.append(RadialMenu.item("Magnifier", look, "Look for visible damage.", _magnify.bind(d)))
 	if d == "CN4":
 		items.append(_drive_item())
+	if d == "CN7":
+		var on: bool = bench.is_powered()
+		var plugged_in: bool = not bench.is_removed("PSU")
+		items.append(RadialMenu.item("Power off" if on else "Power on", 0 if on else costs.get("power_on", 1),
+			"Switch the C64 %s." % ("off" if on else "on"),
+			func() -> void: ui.power.button_pressed = not on,
+			"" if plugged_in else "Plug the power supply's cable in first."))
+		items.append(RadialMenu.item("Unplug the supply" if plugged_in else "Plug in the supply",
+			bench.remove_cost("PSU") if plugged_in else bench.install_cost("PSU", false),
+			"The cable from the power supply.", _on_supply.bind(not plugged_in), live))
 	if d == "KB1":
 		items.append(RadialMenu.item("Clean contacts", costs.get("clean_keys", 4),
 			"Open the keyboard and clean the pads under the keys: brings single dead keys back.", _on_clean_keys, live))
 		items.append(_case_item())
 	items.append(RadialMenu.item("Zoom in", -1, "Look straight down at it.", focus_on.bind(d)))
 	_show_menu(pos, d, items)
+
+
+func _on_supply(plug: bool) -> void:
+	_select("PSU")
+	if plug:
+		_on_install(false)
+	else:
+		_on_remove()
 
 
 func _try_item(d: String, why: String) -> Dictionary:
@@ -2384,6 +2675,7 @@ func _show_result(text: String, at: Vector2) -> void:
 # Left button in the 3D view (#94): a click picks, on release; moving further
 # than DRAG_START with the button down slides the scene instead.
 const DRAG_START := 6.0  # canvas units a shaky click may move
+const KEY_DRAG_START := 20.0  # the same on a key of the keyboard: a wobbly press still types
 const DRAG_REACH := 3.0  # metres: grabbing the table further off gets wild
 var _left_down := false
 var _left_double := false
@@ -2398,13 +2690,16 @@ func _click(pos: Vector2, double: bool) -> void:
 		_use_instrument(hit.instrument)
 		return
 	var d := _pick_hit(hit)
+	if d == "" and selected == "KB1":
+		_select("")  # a click beside the keyboard stops typing on it
 	if hit.get("pad", "") != "":
 		_pin_clicked(hit)
 	if double and d != "" and d != hand_part:
 		focus_on(d)
 
 
-## Drag the scene so that the point grabbed stays under the cursor.
+## Drag the thing grabbed, or the scene, so that the point grabbed stays under
+## the cursor.
 func _drag_to(pos: Vector2) -> void:
 	if not _dragging:
 		if pos.distance_to(_left_from) < DRAG_START:
@@ -2413,6 +2708,10 @@ func _drag_to(pos: Vector2) -> void:
 		_drag_last = _left_from
 		if _focus_tween:
 			_focus_tween.kill()
+		_grab_item(_left_from)
+	if not _moving.is_empty():
+		_move_item(pos)
+		return
 	var from: Variant = _bench_point(_drag_last)
 	var to: Variant = _bench_point(pos)
 	if from != null and to != null:
@@ -2460,7 +2759,7 @@ func _move_target(by: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return
-	if ui.has("type_toggle") and ui.type_toggle.button_pressed:
+	if _typing():
 		return
 	var d := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_A): d.x -= 1
@@ -2829,12 +3128,13 @@ func _draw_trace(c: Control, ch: Dictionary, color: Color) -> void:
 # the switch moved; the display then stays live for free.
 const METER_POS := Vector3(-0.305, 0.04, 0.175)
 const SCOPE_POS := Vector3(-0.3, 0.04, -0.33)
-const SCOPE_SPOT := Rect2(-0.415, -0.4, 0.23, 0.14)
 const PEN_POS := Vector3(0.115, 0.042, 0.108)
 const INSTRUMENT_TIPS := {
 	"meter": "Multimeter: click to use it",
 	"scope": "Oscilloscope: click to use it",
 	"logic": "Logic probe: click to pick it up",
+	"tv": "TV: drag it where you want it",
+	"screws": "Screws of the case",
 	"drive": "1541-II disk drive",
 	"case": "C64C case: click to put it on or take it off",
 	"drive_cable": "Serial cable of the disk drive: click to plug it into the C64",
@@ -2874,9 +3174,10 @@ func _build_instruments() -> void:
 	case_lower = C64Case.lower()
 	case_upper = C64Case.upper()
 	case_screws = C64Case.screws()
-	case_screws.position = Vector3(0.36, 0.04, 0.12)
+	case_screws.position = SCREWS_POS
 	for n in [case_lower, case_upper, case_screws]:
 		add_child(n)
+	case_lower.transform = Transform3D(CASE_TURN, CASE_OFF)
 	floppy = Floppy.build()
 	floppy.position = DRIVE_POS
 	add_child(floppy)
@@ -2900,6 +3201,8 @@ func _build_instruments() -> void:
 		instruments[name].rotation.y = TOOL_SPOTS[name][1]
 	for name in instruments:
 		add_child(instruments[name])
+		item_home[name] = instruments[name].position
+	item_home.merge({"tv": TV_POS, "drive": DRIVE_POS, "case": CASE_OFF, "screws": SCREWS_POS})
 
 
 ## A control drawn into a texture for a screen in the scene.
@@ -2973,6 +3276,8 @@ func _use_instrument(name: String) -> void:
 			_hold_lead("logic")
 		"nose":
 			_sniff_board()
+		"tv", "screws":
+			pass  # only to be moved
 		"drive":
 			_drive_menu(get_viewport().get_mouse_position())
 		"case":
@@ -2987,7 +3292,6 @@ func _use_instrument(name: String) -> void:
 # The 1541-II (#106) stands left of the board. Its cable goes into the serial
 # port; that switches it on.
 const DRIVE_POS := Vector3(-0.375, 0.04, -0.06)
-const DRIVE_SPOT := Rect2(-0.4665, -0.2, 0.183, 0.28)
 var floppy: Node3D
 var _own_disk := PackedByteArray()  # the .d64 from the settings, as last read
 
@@ -3062,8 +3366,24 @@ func _show_tools() -> void:
 func _open_beside(panel: Control, other: Control) -> void:
 	panel.position = Vector2(PANEL_W + 40, 10)
 	panel.visible = true
-	if other.visible and other.get_rect().intersects(panel.get_rect()):
-		panel.position.x = other.get_rect().end.x + 8.0
+	panel.move_to_front()
+	_clear_of(panel, [other, ui.screen_panel])
+
+
+## Slide a view to the right until it covers none of the others; where there is
+## no room for that only the first one counts.
+func _clear_of(panel: Control, others: Array) -> void:
+	var r := Rect2(panel.position, panel.get_combined_minimum_size())
+	var room: float = get_viewport().get_visible_rect().size.x - (ui.tools_panel.size.x if ui.tools_panel.visible else 0.0)
+	for again in others.size():
+		for other: Control in others:
+			if other.visible and other.get_rect().intersects(r):
+				r.position.x = other.get_rect().end.x + 8.0
+	if r.end.x > room:
+		r.position = panel.position
+		if others[0].visible and others[0].get_rect().intersects(r):
+			r.position.x = others[0].get_rect().end.x + 8.0
+	panel.position = r.position
 
 
 ## A click on a lead in the view: take it; the black one once more goes to GND.
@@ -3333,6 +3653,7 @@ func _magnify(d: String) -> void:
 # --------------------------------------------------------- screen panel ----
 # #27: the TV picture straight on, in a floating panel that can be dragged.
 const SCREEN_SCALE := 1.25
+var screen_zoom := SCREEN_SCALE
 
 
 func _build_screen_panel(layer: CanvasLayer) -> void:
@@ -3352,20 +3673,80 @@ func _build_screen_panel(layer: CanvasLayer) -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_STOP
 	title.mouse_default_cursor_shape = Control.CURSOR_MOVE
 	title.gui_input.connect(_on_screen_drag)
-	var size := Vector2(RepairBench.frame_size()) * SCREEN_SCALE
 	var bg := ColorRect.new()
-	bg.custom_minimum_size = size
+	bg.clip_contents = true
 	bg.color = Color.BLACK
 	box.add_child(bg)
 	var pic := TextureRect.new()
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_SCALE
 	pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	pic.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(pic)
+	bg.gui_input.connect(_on_screen_picture_drag)
+	for c: Control in [panel, title, bg]:
+		c.gui_input.connect(_on_screen_right_click)
+	bg.tooltip_text = "Right click: zoom and volume"
 	ui.screen_panel = panel
 	ui.screen_bg = bg
 	ui.screen_pic = pic
+	_set_screen_zoom(SCREEN_SCALE)
+
+
+func _on_screen_right_click(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_screen_menu(event.global_position)
+		get_viewport().set_input_as_handled()
+
+
+## #112: zoom and sound of the TV.
+func _screen_menu(pos: Vector2) -> void:
+	var items: Array[Dictionary] = []
+	for z in [2.0, 4.0]:
+		var now: bool = screen_zoom == z
+		items.append(RadialMenu.item("Normal size" if now else "Zoom %dx" % z, -1,
+			"The picture as before." if now else "The picture %d times its size. Drag it when it does not fit." % z,
+			_set_screen_zoom.bind(SCREEN_SCALE if now else z)))
+	items.append(RadialMenu.item("Volume +", -1, "Louder.", _turn_volume.bind(VOLUME_STEP, pos),
+		"It is as loud as it gets." if volume >= 1.0 and not muted else ""))
+	items.append(RadialMenu.item("Volume −", -1, "Quieter.", _turn_volume.bind(-VOLUME_STEP, pos),
+		"It is silent already." if volume <= 0.0 else ""))
+	items.append(RadialMenu.item("Unmute" if muted else "Mute", -1, "The TV's sound on or off.", func() -> void:
+		muted = not muted
+		_set_volume(volume)))
+	_show_menu(pos, "TV\n%s" % ("muted" if muted else "volume %d %%" % roundi(volume * 100.0)), items)
+
+
+## One step on the knob; the menu stays open for the next one.
+func _turn_volume(by: float, pos: Vector2) -> void:
+	muted = false
+	_set_volume(volume + by)
+	_screen_menu(pos)
+
+
+## The picture at `zoom` times the VIC-II's frame. What does not fit between
+## the side panels is cut off; dragging the picture shows the rest.
+func _set_screen_zoom(zoom: float) -> void:
+	screen_zoom = zoom
+	var frame := Vector2(RepairBench.frame_size())
+	var view := get_viewport().get_visible_rect().size
+	var left := PANEL_W + 24.0
+	var room := Vector2(view.x - left - TOOLS_W - 48.0, view.y - 56.0).max(frame * SCREEN_SCALE)
+	var full := frame * zoom
+	var shown := full.min(room)
+	ui.screen_bg.custom_minimum_size = shown
+	ui.screen_pic.size = full
+	ui.screen_pic.position = (shown - full) / 2.0
+	ui.screen_panel.reset_size()
+	if zoom != SCREEN_SCALE:
+		var free: Vector2 = view - ui.screen_panel.get_combined_minimum_size() - Vector2(TOOLS_W + 20.0, 4.0)
+		ui.screen_panel.position = ui.screen_panel.position.min(free).max(Vector2(left, 4.0))
+
+
+func _on_screen_picture_drag(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		var least: Vector2 = ui.screen_bg.custom_minimum_size - ui.screen_pic.size
+		ui.screen_pic.position = (ui.screen_pic.position + event.relative).clamp(least, Vector2.ZERO)
 
 
 func _on_screen_drag(event: InputEvent) -> void:
@@ -3374,6 +3755,8 @@ func _on_screen_drag(event: InputEvent) -> void:
 
 
 func _show_screen_panel(on: bool) -> void:
+	if on and not ui.screen_panel.visible:
+		_clear_of(ui.screen_panel, [ui.scope_panel, ui.meter_panel])
 	ui.screen_panel.visible = on
 	ui.screen_toggle.set_pressed_no_signal(on)
 	_sync_screen_panel()

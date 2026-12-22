@@ -93,7 +93,8 @@ vadném bajtu, takže vadná horní RAM ukáže méně „BYTES FREE“; zdravá
 čte **klávesnici** (matice 8×8 přes CIA 1: PA vybírá sloupec, PB čte řádky)
 a píše znaky na obrazovku od 7. řádku (písmena, číslice, mezera, RETURN, DEL).
 Ve hře klávesa F3 (nebo „Type on the C64“ v panelu VIEW) udělá z klávesnice PC
-klávesnici C64. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
+klávesnici C64. Totéž platí, dokud je klávesnice C64 vybraný díl (#111): klik
+na ni ji označí, klik vedle nebo Escape psaní ukončí. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
 Referenční deska klávesy nedostává, proto se po psaní obraz porovnává jen nad
 oblastí psaní. BASIC v něm není. V U5 je **vlastní znaková ROM**: náš font
 5×7, malá písmena, vlastní grafické znaky a inverzní poloviny jako na skutečném
@@ -278,6 +279,23 @@ zabarvený teplem (>150 °C). Mrtvý čip vypadá jako dobrý. 1 bod.
 Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F2 zapne plovoucí
 panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
+Zapnutí C64 ho otevře samo (#112). Pravé tlačítko na něm otevře kruhové menu:
+zvětšení 2× a 4× (co se nevejde mezi boční panely, se ořízne a obrazem se dá
+posouvat tažením), hlasitost po 10 % a ztlumení.
+
+Zapínání (#110): menu konektoru CN7 nebo zástrčky v něm má „Power on/off“,
+ale jen když je kabel zdroje zapojený, a také zapojení a odpojení zdroje
+(`power_cable.gd`). Tlačítko v panelu MACHINE a menu desky kabel neřeší:
+odpojený zdroj při zapnutí samy zapojí (za běžný bod).
+
+Pracovní plocha (#113, `game/scripts/workspace.gd`): levé tažení za věc na
+stole ji posune, jinde posouvá pohled. Věci se neotáčejí, nepřekrývají se a
+nejdou položit na desku ani na zavřený počítač. Místa se ukládají do
+`user://settings.cfg`, sekce `workspace`; vyjmuté díly se posouvat dají, ale
+neukládají se. „Reset workspace“ v Settings vrátí vše na výchozí místa. Co
+leží v cestě, uhne při zavření počítače do case dopředu nebo dozadu.
+Nový předmět na stole: kolizní těleso s metou `instrument` a záznam v
+`item_home` v `main.gd`.
 
 Escape (#103) odloží všechny nástroje v ruce: čisticí nástroj, lupu,
 termokameru, logickou sondu, multimetr a osciloskop (sondy zůstanou na pinech). V režimu psaní nejdřív

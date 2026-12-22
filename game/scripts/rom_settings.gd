@@ -4,6 +4,7 @@ extends PanelContainer
 ## Preloaded, not class_name (see main.gd).
 
 signal changed
+signal workspace_reset
 
 const SLOTS := [
 	["basic", "BASIC", "8 KB, or the 16 KB BASIC+KERNAL ROM of the C64C (251913)"],
@@ -42,7 +43,7 @@ func _init() -> void:
 	add_child(box)
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var title := _text(head, "SETTINGS: ROM IMAGES", Color("e0a040"))
+	var title := _text(head, "SETTINGS", Color("e0a040"))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(head, "✕", func() -> void: visible = false)
 	var intro := _text(box, "The C64's ROMs belong to their owners, so the game does not include them. "
@@ -70,6 +71,12 @@ func _init() -> void:
 		_button(grid, "Clear", func() -> void: set_path(s[0], ""))
 	_result = _text(box, "", DIM)
 	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(HSeparator.new())
+	var table := HBoxContainer.new()
+	box.add_child(table)
+	var about := _text(table, "Drag the things on the table where you want them; the game remembers.", DIM)
+	about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(table, "Reset workspace", func() -> void: workspace_reset.emit())
 
 
 ## Take the paths of the last run and read the files.
