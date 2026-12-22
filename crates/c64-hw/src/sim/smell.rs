@@ -61,6 +61,18 @@ impl Simulation {
         }
     }
 
+    /// Every part on the board that smells of something, for a sniff over the
+    /// whole board (#82).
+    pub fn smells(&self) -> Vec<(&str, Smell)> {
+        self.board
+            .components
+            .iter()
+            .filter(|c| !c.off_board)
+            .map(|c| (c.designator.as_str(), self.own_smell(c)))
+            .filter(|(_, s)| *s != Smell::Nothing)
+            .collect()
+    }
+
     /// Sniff close to a part: its own smell, and whether it is strong (from
     /// the part itself) or faint (drifting over from a neighbour within
     /// [`SMELL_REACH_MM`]).
@@ -114,6 +126,7 @@ mod tests {
             component: "C66".into(),
         }]);
         assert_eq!(s.sniff("C66"), (Smell::Electrolyte, true));
+        assert_eq!(s.smells(), [("C66", Smell::Electrolyte)]);
         let s = sim(vec![Fault::Short {
             component: "U1".into(),
         }]);

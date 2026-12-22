@@ -50,6 +50,8 @@ pub enum ComponentKind {
     Logic,
     /// Port or header to the outside: part of the board, only measured.
     Connector,
+    /// The keyboard, on its cable: pins as on the plug (ROW0-7, COL0-7).
+    Keyboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -15,9 +15,13 @@
 //! See docs/architecture.md.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use crate::board::{Board, ComponentDef, ComponentKind, NetKind};
+use crate::d64::Disk;
+use crate::drive::{Drive, Pulls};
 use crate::fault::{Fault, PinLevel};
+use crate::firmware::Firmware;
 use crate::machine::{Cartridge, ChipLink, Frame, Machine, Wiring};
 use crate::network::{self, Element, Junction, Network};
 use crate::sid::FilterCap;
@@ -208,6 +212,14 @@ pub struct Simulation {
     /// Keys were typed since power-on: the reference (which gets no keys)
     /// is then compared only above the typing area.
     typed: bool,
+    /// What sits in the ROM chips: our open firmware or the player's own.
+    firmware: Arc<Firmware>,
+    /// With a real BASIC the player's program may do anything to the screen:
+    /// the verdict from before the first key stays until power off.
+    verdict: Option<Screen>,
+    /// The disk drive, if plugged into the serial port. It is in here only
+    /// while the machine is off; the running machine has it on its bus.
+    drive: Option<Drive>,
 }
 
 /// How a part goes back into the board.
@@ -242,6 +254,9 @@ impl Simulation {
             socketed,
             reference: None,
             typed: false,
+            firmware: Firmware::open(),
+            verdict: None,
+            drive: None,
         }
     }
 
@@ -265,14 +280,25 @@ impl Simulation {
         if on && !self.powered {
             self.powered = true;
             self.typed = false;
+            self.verdict = None;
             self.apply_power_on_damage();
             if self.cpu_running() {
-                self.machine = Some(Machine::new(self.wiring(), self.cartridge.clone()));
-                self.reference = Some(Machine::new(self.healthy_wiring(), self.cartridge.clone()));
+                let boot =
+                    |w| Machine::with_firmware(w, self.cartridge.clone(), self.firmware.clone());
+                let (machine, reference) = (boot(self.wiring()), boot(self.healthy_wiring()));
+                let machine = self.machine.insert(machine);
+                self.reference = Some(reference);
+                // The C64's reset line resets the drive too.
+                if let Some(mut d) = self.drive.take() {
+                    d.reset();
+                    *machine.drive_mut() = Some(d);
+                }
             }
         } else if !on {
             self.powered = false;
-            self.machine = None;
+            if let Some(mut m) = self.machine.take() {
+                self.drive = m.drive_mut().take();
+            }
             self.reference = None;
         }
     }
@@ -280,7 +306,14 @@ impl Simulation {
     /// Run long enough for the machine to boot (2 s), as a customer would
     /// wait before judging the screen.
     pub fn settle(&mut self) {
-        self.run(BOOT_FRAMES * crate::machine::CYCLES_PER_FRAME);
+        // The original KERNAL's RAM test takes longer than ours.
+        let slow = if self.firmware.has_basic() { 2 } else { 1 };
+        self.run(slow * BOOT_FRAMES * crate::machine::CYCLES_PER_FRAME);
+    }
+
+    /// Put other contents into the ROM chips, from the next power-on.
+    pub fn set_firmware(&mut self, firmware: Arc<Firmware>) {
+        self.firmware = firmware;
     }
 
     fn healthy_wiring(&self) -> Wiring {
@@ -301,9 +334,67 @@ impl Simulation {
 
     /// Press or release a key on the keyboard (matrix `column`, `row`).
     /// Only the real machine sees it; does nothing while it is off.
+    /// A key without contact, on a broken line, or of a keyboard that is not
+    /// plugged in does nothing.
     pub fn set_key(&mut self, column: usize, row: usize, down: bool) {
+        if down && !self.key_works(column, row) {
+            return;
+        }
+        self.before_typing();
         if let Some(m) = &mut self.machine {
             m.set_key(column, row, down);
+        }
+    }
+
+    /// The keyboard connects this key: it is plugged in, both lines reach
+    /// the plug and the key's own contact is good. (What CIA 1 makes of it
+    /// is another matter, see `keyboard_ok`.)
+    pub fn key_works(&self, column: usize, row: usize) -> bool {
+        let Some(kb) = self.board.components_of(ComponentKind::Keyboard).next() else {
+            return true;
+        };
+        let d = &kb.designator;
+        // The test harness sits on the same connector.
+        if self.harness || self.is_removed(d) {
+            return false;
+        }
+        let cut = |name: String| {
+            kb.pin_named(&name)
+                .is_some_and(|p| self.has_cold_joint(d, p.number))
+        };
+        !cut(format!("COL{column}"))
+            && !cut(format!("ROW{row}"))
+            && !self.has_fault(d, |f| {
+                matches!(f, Fault::DeadKey { column: c, row: r, .. }
+                    if (usize::from(*c), usize::from(*r)) == (column, row))
+            })
+    }
+
+    /// Open the keyboard and clean its contacts (machine off): brings keys
+    /// with a bad contact back. Says how many.
+    pub fn clean_keyboard(&mut self) -> Result<usize, String> {
+        if self.powered {
+            return Err("switch the machine off before opening the keyboard".into());
+        }
+        let before = self.faults.len();
+        self.faults.retain(|f| !matches!(f, Fault::DeadKey { .. }));
+        self.events.push("keyboard contacts cleaned".into());
+        Ok(before - self.faults.len())
+    }
+
+    /// Hold or let go of the RESTORE key.
+    pub fn set_restore(&mut self, down: bool) {
+        self.before_typing();
+        if let Some(m) = &mut self.machine {
+            m.set_restore(down);
+        }
+    }
+
+    fn before_typing(&mut self) {
+        if self.machine.is_some() && !self.typed {
+            if self.firmware.has_basic() {
+                self.verdict = Some(self.screen());
+            }
             self.typed = true;
         }
     }
@@ -337,6 +428,41 @@ impl Simulation {
         self.cartridge.as_ref()
     }
 
+    /// Plug the drive's cable into the serial port; that also switches the
+    /// drive on. Works with the C64 on or off.
+    pub fn connect_drive(&mut self, disk: Option<Disk>) {
+        *self.drive_slot() = Some(Drive::new(disk));
+        self.events.push("disk drive plugged in".into());
+    }
+
+    /// Pull the cable; the disk stays with the caller.
+    pub fn disconnect_drive(&mut self) -> Option<Disk> {
+        let drive = self.drive_slot().take()?;
+        self.events.push("disk drive unplugged".into());
+        drive.disk().cloned()
+    }
+
+    fn drive_slot(&mut self) -> &mut Option<Drive> {
+        match &mut self.machine {
+            Some(m) => m.drive_mut(),
+            None => &mut self.drive,
+        }
+    }
+
+    pub fn drive(&self) -> Option<&Drive> {
+        match &self.machine {
+            Some(m) => m.drive(),
+            None => self.drive.as_ref(),
+        }
+    }
+
+    /// Change the disk in a connected drive.
+    pub fn insert_disk(&mut self, disk: Option<Disk>) {
+        if let Some(d) = self.drive_slot() {
+            d.insert(disk);
+        }
+    }
+
     /// The running machine, if the CPU runs a cartridge program.
     pub fn machine(&self) -> Option<&Machine> {
         self.machine.as_ref()
@@ -350,6 +476,9 @@ impl Simulation {
             .flatten()
         {
             m.run(cycles);
+        }
+        if let Some(d) = &mut self.drive {
+            d.step(cycles, Pulls::default());
         }
         self.heat_cycles += cycles;
         while self.heat_cycles >= HEAT_STEP_CYCLES {
@@ -499,6 +628,16 @@ impl Simulation {
                 w.cia_port_stuck[n] = ((om as u32 | m) as u16, (ov as u32 | v) as u16);
             }
         }
+        // The serial bus drivers share a chip with the reset output.
+        w.serial = self
+            .board
+            .components_of(ComponentKind::Logic)
+            .find(|c| {
+                c.pins
+                    .iter()
+                    .any(|p| p.name.ends_with('Y') && p.net == "EXTRES")
+            })
+            .is_none_or(alive);
         w.harness = self.harness;
         w.sid_filter = self.sid_filter_caps();
         w
@@ -709,6 +848,7 @@ impl Simulation {
             return Err(format!("{designator} is still in the board"));
         }
         let was_socketed = self.is_socketed(designator);
+        let plugged = crate::effort::is_plugged(c);
         if how.fit_socket && !was_socketed {
             if !crate::effort::takes_socket(c) {
                 return Err(format!("{designator} does not go in a socket"));
@@ -717,7 +857,7 @@ impl Simulation {
             self.events.push(format!("socket fitted for {designator}"));
         }
         self.removed.remove(designator);
-        if !was_socketed {
+        if !was_socketed && !plugged {
             // Every leg gets fresh solder.
             self.faults
                 .retain(|f| f.component() != designator || !matches!(f, Fault::ColdJoint { .. }));
@@ -1305,6 +1445,9 @@ impl Simulation {
             if self.cartridge.is_some() {
                 return Screen::Emulated;
             }
+            if let Some(v) = self.verdict {
+                return v;
+            }
             let f = m.frame();
             let first = &f.rgba[..4];
             if f.rgba.chunks_exact(4).all(|p| p == first) {
@@ -1312,7 +1455,7 @@ impl Simulation {
             }
             let same = match &self.reference {
                 // Typing area starts at text row 6 (below READY.).
-                Some(r) if self.typed => {
+                Some(r) if self.typed || self.firmware.has_basic() => {
                     let n = crate::machine::TYPING_TOP * crate::machine::FRAME_W * 4;
                     r.frame().rgba[..n] == f.rgba[..n]
                 }
@@ -1391,14 +1534,16 @@ impl Simulation {
         }
     }
 
-    /// All keys work: the machine is up, CIA 1 works and none of its port
-    /// pins (keyboard matrix) is stuck or off its pad.
+    /// All keys work: the machine is up, the keyboard is whole, CIA 1 works
+    /// and none of its port pins (keyboard matrix) is stuck or off its pad.
+    /// The test harness in the keyboard's place does not count as a fault.
     pub fn keyboard_ok(&self) -> bool {
         if !self.powered || self.screen() != Screen::Ready {
             return false;
         }
         let w = self.wiring();
-        w.cia1 && w.cia_port_stuck[0].0 == 0
+        let keys = self.harness || (0..64).all(|k| self.key_works(k / 8, k % 8));
+        keys && w.cia1 && w.cia_port_stuck[0].0 == 0
     }
 
     /// Logic state of a named signal net.
@@ -3193,5 +3338,38 @@ mod tests {
             },
         ]);
         assert_eq!(s.audio(), Audio::Silent);
+    }
+
+    #[test]
+    fn the_keyboard_has_faults_of_its_own() {
+        use crate::builtin;
+        let mut s = builtin::case("020_space_bar").unwrap().start().unwrap();
+        s.set_power(true);
+        s.settle();
+        assert!(!s.key_works(7, 4) && s.key_works(7, 1), "only SPACE");
+        assert!(!s.keyboard_ok());
+        assert!(s.clean_keyboard().is_err(), "machine is on");
+        s.set_power(false);
+        assert_eq!(s.clean_keyboard(), Ok(1));
+        s.set_power(true);
+        s.settle();
+        assert!(s.keyboard_ok());
+
+        let mut s = builtin::case("021_keyboard_wire").unwrap().start().unwrap();
+        let dead = (0..64).filter(|k| !s.key_works(k / 8, k % 8));
+        assert_eq!(dead.collect::<Vec<_>>(), (8..16).collect::<Vec<_>>());
+        // Plugging it out and in does not mend the wire, solder does.
+        s.remove("KB1").unwrap();
+        assert!(!s.key_works(0, 1), "nothing works unplugged");
+        let same = Install {
+            new_part: false,
+            fit_socket: false,
+        };
+        s.install("KB1", same).unwrap();
+        assert!(s.key_works(0, 1) && !s.key_works(1, 1));
+        assert_eq!(s.reflow("KB1", 19), Ok(true));
+        assert!(s.key_works(1, 1));
+        s.set_harness(true).unwrap();
+        assert!(!s.key_works(1, 1), "the harness is in its place");
     }
 }

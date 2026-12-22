@@ -169,6 +169,8 @@ func _initialize() -> void:
 
 	# Main scene builds and runs a few frames.
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
+	scene.settings_path = "user://test_settings.cfg"  # not the player's own
+	DirAccess.remove_absolute(scene.settings_path)
 	root.add_child(scene)
 	await process_frame
 	await process_frame
@@ -417,7 +419,7 @@ func _initialize() -> void:
 		"random job title hidden: " + scene.ui.title.text)
 	check(scene.ui.case_select.selected == -1, "case dropdown hides the random job")
 	check(scene.ui.customer.text.length() > 5, "customer story shown")
-	for f in ["002_blown_fuse:F1", "004_char_rom:U5"]:
+	for f in ["002_blown_fuse:F1", "004_char_rom:U5", "020_space_bar:KB1"]:
 		if job.get("id", "") == f.get_slice(":", 0):
 			scene._select(f.get_slice(":", 1))
 			scene._on_replace()
@@ -493,6 +495,18 @@ func _initialize() -> void:
 	scene._select("U7")
 	scene._measure("nose")
 	check(scene.ui.reading.text.contains("nothing"), "nose far away: " + scene.ui.reading.text)
+	# The whole board (#82): a cloud near C66, not on it, gone after 10 s.
+	var sniffed: int = scene.bench.effort().spent
+	scene.ui.tool_buttons["Nose"].pressed.emit()
+	var smells: RefCounted = scene.smell_map
+	var c66: Vector2 = scene._board_mm(scene.component_nodes["C66"].get_parent().position)
+	check(smells.kinds == ["electrolyte"] and smells.strength(c66) > 0.4, "a cloud over C66: %.2f" % smells.strength(c66))
+	check(smells.strength(Vector2(20, 20)) < 0.05 or c66.distance_to(Vector2(20, 20)) < 80.0, "none far away")
+	check(scene.bench.effort().spent == sniffed + 1 and scene.ui.smells.visible, "1 point, with a legend")
+	scene._process(5.0)
+	check(scene.smell_map != null, "still in the air after 5 s")
+	scene._process(5.1)
+	check(scene.smell_map == null and not scene.ui.smells.visible, "gone after 10 s")
 
 	# Screen panel (#27): the TV picture straight on.
 	scene._load_case("004_char_rom")
@@ -899,6 +913,11 @@ func _initialize() -> void:
 		var over_it: Vector3 = scene.instruments[t].global_position + Vector3(0, 0.3, 0)
 		check(scene._hit_ray(over_it, over_it - Vector3(0, 0.4, 0)).get("instrument", "") == t,
 			"on the table: " + t)
+	scene._use_instrument("brush")
+	check(scene.clean_tool == "brush" and not scene.instruments.brush.visible, "the brush is in hand, not on the table")
+	scene._use_instrument("magnifier")
+	scene._put_tools_away()
+	check(scene.clean_tool == "" and scene.instruments.brush.visible and scene.instruments.magnifier.visible, "and back")
 	var met: int = spent.call()
 	scene._click(scene.camera.unproject_position(scene.instruments.meter.global_position + Vector3(0, 0.02, 0)), false)
 	check(scene.ui.meter_panel.visible and spent.call() == met, "a click on the meter opens its view for free")
@@ -971,6 +990,139 @@ func _initialize() -> void:
 	check(scene.leads.red.part == "", "a removed part drops the meter's probe")
 	for k in ["panel", "tools_panel"]:
 		scene.ui[k].visible = true
+
+	# Settings (#104): the player's own ROM images.
+	var C64Keys: GDScript = load("res://scripts/c64_keys.gd")
+	var key_for := func(unicode: String, code: int, shift := false) -> Array:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.unicode = unicode.unicode_at(0) if unicode != "" else 0
+		ev.shift_pressed = shift
+		return C64Keys.positions(ev)
+	check(key_for.call("\"", KEY_APOSTROPHE, true) == [[7, 3], [1, 7]], "a quote is SHIFT+2 on the C64")
+	check(key_for.call("+", KEY_1) == [[5, 0]] and key_for.call("1", KEY_1, true) == [[7, 0]], "characters go by the PC layout")
+	check(key_for.call("ě", KEY_2) == [[7, 3]], "a letter the C64 lacks goes by the key's place")
+	check(key_for.call("a", KEY_A) == [[1, 2]] and key_for.call("A", KEY_A, true) == [[1, 2], [1, 7]], "letters, and SHIFT with them")
+	check(key_for.call("", KEY_UP) == [[0, 7], [1, 7]], "cursor up")
+	var save := func(name: String, bytes: PackedByteArray) -> String:
+		var f := FileAccess.open("user://" + name, FileAccess.WRITE)
+		f.store_buffer(bytes)
+		return "user://" + name
+	# A stand-in: BASIC jumps to the KERNAL, which paints the border and
+	# waits. No Commodore code here.
+	var fake_basic := PackedByteArray()
+	fake_basic.resize(0x2000)
+	fake_basic[1] = 0xE1
+	var fake_kernal := PackedByteArray()
+	fake_kernal.resize(0x2000)
+	for i in 8:  # LDA #2, STA $D020, JMP $E005
+		fake_kernal[i] = [0xA9, 0x02, 0x8D, 0x20, 0xD0, 0x4C, 0x05, 0xE0][i]
+	fake_kernal[0x1FFD] = 0xE0
+	var st: Node = scene.ui.settings
+	st.set_path("basic", save.call("test_basic.bin", fake_basic))
+	check(st.result_text().contains("KERNAL") and not scene.bench.has_basic(), "BASIC alone: " + st.result_text())
+	st.set_path("kernal", save.call("test_kernal.bin", fake_kernal))
+	check(scene.bench.has_basic(), "both images: " + st.result_text())
+	scene._load_case("004_char_rom")
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	var px: PackedByteArray = scene.bench.frame_rgba()
+	check(px[0] > px[1] + 30 and px[0] > px[2] + 30, "the board runs the player's KERNAL: red border")
+	st.set_path("chargen", save.call("test_chargen.bin", fake_basic))
+	check(st.result_text().contains("4096"), "wrong size is refused: " + st.result_text())
+	st.set_path("chargen", "")
+	var again: Node = load("res://scripts/rom_settings.gd").new()
+	again.load_from(scene.settings_path)
+	check(again.data.kernal == fake_kernal, "the choice is remembered")
+	again.free()
+	scene.ui.power.button_pressed = false
+	scene.ui.own_cart.button_pressed = true
+	check(scene.bench.cart_kind() == "" and scene.ui.log.text.contains("settings"), scene.ui.log.text)
+	st.set_path("cart", save.call("test_cart.bin", fake_basic))
+	scene.ui.own_cart.button_pressed = true
+	check(scene.bench.cart_kind() == "own", "own cartridge plugged in")
+	scene.ui.own_cart.button_pressed = false
+	st._picking = "kernal"
+	st.web_file("my kernal.bin", fake_kernal.size(), Marshalls.raw_to_base64(fake_kernal))
+	check(st.data.kernal == fake_kernal and st.paths.kernal == "user://roms/kernal/my kernal.bin",
+		"a file from the browser: " + st.paths.kernal)
+	DirAccess.remove_absolute(st.paths.kernal)
+	for slot in ["basic", "kernal", "cart"]:
+		st.set_path(slot, "")
+	check(not scene.bench.has_basic(), "cleared: our own KERNAL again")
+	for name in ["test_basic.bin", "test_kernal.bin", "test_chargen.bin", "test_cart.bin", "test_settings.cfg"]:
+		DirAccess.remove_absolute("user://" + name)
+
+	# The 1541-II (#106): the cable switches it on, the light shows the self test.
+	scene._load_case("004_char_rom")
+	var drive: Dictionary = scene.bench.drive_state()
+	check(not drive.connected and drive.files >= 5, "drive unplugged, %d files on %s" % [drive.files, drive.disk])
+	var lamp: StandardMaterial3D = scene.floppy.get_node("Light").material_override
+	var green: StandardMaterial3D = scene.floppy.get_node("Power").material_override
+	check(not lamp.emission_enabled and not green.emission_enabled, "drive lights off")
+	var drive_paid: int = scene.bench.effort().spent
+	scene._use_instrument("drive_cable")
+	scene._show_drive()
+	check(scene.bench.drive_state().connected and lamp.emission_enabled and green.emission_enabled,
+		"plugged in: power and self test lights on")
+	check(scene.bench.effort().spent == drive_paid + 1, "plugging the drive in costs a point")
+	var plug_at: Vector3 = scene.floppy.get_node("Cable").get_child(0).global_position
+	check(plug_at.distance_to(scene.component_nodes.CN4.global_position) < 0.03, "the plug sits in CN4")
+	for i in 75:
+		scene.bench.run_frame()
+	scene._show_drive()
+	check(not lamp.emission_enabled and green.emission_enabled, "self test over: red light off")
+	check(scene.bench.drive_state().status.begins_with("73"), scene.bench.drive_state().status)
+	scene._load_case("001_dead_pla")
+	check(not scene.bench.drive_state().connected and not green.emission_enabled, "a new job starts unplugged")
+	st.set_path("disk", save.call("test_disk.d64", fake_basic))
+	check(scene.bench.drive_state().disk == drive.disk and st.result_text() != "", "not a disk: " + st.result_text())
+	st.set_path("disk", "")
+	DirAccess.remove_absolute("user://test_disk.d64")
+
+	# Keyboard and case (#10).
+	scene._load_case("020_space_bar")
+	var all_keys := 0
+	var lines := {}
+	for id in scene.key_nodes:
+		all_keys += scene.key_nodes[id].size()
+		lines[id] = true
+	check(all_keys == 66 and lines.size() == 65, "66 keys, SHIFT LOCK shares a contact: %d, %d" % [all_keys, lines.size()])
+	for kc in 8:
+		for kr in 8:
+			check(lines.has("%d,%d" % [kc, kr]), "matrix %d,%d has a key" % [kc, kr])
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	check(scene.bench.keyboard() == "dead_keys", "the space bar is dead")
+	var key_a: Node3D = scene.key_nodes["1,2"][0]
+	var rest_y: float = key_a.position.y
+	scene._press_key([1, 2], true)
+	check(key_a.position.y < rest_y, "the key goes down")
+	for i in 5:
+		scene.bench.run_frame()
+	scene._press_key([1, 2], false)
+	for i in 5:
+		scene.bench.run_frame()
+	check(key_a.position.y == rest_y, "and up again")
+	check("\n".join(scene.bench.screen_text()).contains("\nA"), "A is on the screen")
+	check(not scene._case_item().why.is_empty(), "no case with the power on")
+	scene.ui.power.button_pressed = false
+	scene._on_clean_keys()
+	scene.ui.power.button_pressed = true
+	scene.bench.boot()
+	check(scene.bench.keyboard() == "ok", "clean contacts: every key works")
+	scene.ui.power.button_pressed = false
+	check(scene.keyboard_cable != null, "the ribbon goes to CN1")
+	scene._set_case(true, false)
+	check(scene.keyboard_cable == null and scene.case_lower.position == scene.CASE_HOME, "closed around the board")
+	var keyboard_y: float = scene.component_nodes.KB1.global_position.y
+	check(keyboard_y > 0.06 and keyboard_y < 0.1, "keyboard in the upper shell: %.3f" % keyboard_y)
+	scene._on_flip(true)
+	check(not scene.board_flipped, "a closed computer's board does not turn over")
+	scene.ui.harness.button_pressed = true
+	check(not scene.bench.has_harness(), "no harness inside the case")
+	scene._set_case(false, false)
+	check(scene.keyboard_cable != null and scene.case_lower.position == scene.CASE_OFF, "open again")
 
 	# Escape (#103) puts every tool down, but unplugs nothing.
 	var esc := InputEventKey.new()

@@ -1,10 +1,11 @@
 //! Our own firmware for the board's ROM sockets and the diagnostic cartridge.
 //!
-//! No Commodore ROM images ship with the game. U4 (BASIC+KERNAL) and U5
+//! No Commodore ROM images ship with the game; players can use their own
+//! ([`Firmware::from_images`]). U4 (BASIC+KERNAL) and U5
 //! (characters) hold our own MIT replacements built from `rom/*.s` with our
 //! assembler ([`crate::asm`]) the first time they are needed.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::asm;
 
@@ -32,6 +33,7 @@ fn includes(name: &str) -> Option<String> {
         "font.s" => Some(FONT.to_string()),
         "font_lower.s" => Some(FONT_LOWER.to_string()),
         "font_gfx.s" => Some(FONT_GFX.to_string()),
+        "lib.s" => Some(include_str!("../rom/disk/lib.s").to_string()),
         _ => None,
     }
 }
@@ -45,19 +47,64 @@ pub fn assemble_builtin(name: &str, src: &str) -> asm::Image {
 
 impl Firmware {
     /// The open firmware, assembled once per process.
-    pub fn open() -> &'static Firmware {
-        static FW: OnceLock<Firmware> = OnceLock::new();
+    pub fn open() -> Arc<Firmware> {
+        static FW: OnceLock<Arc<Firmware>> = OnceLock::new();
         FW.get_or_init(|| {
             let kernal = assemble_builtin("kernal.s", KERNAL_SOURCE).window(0xE000, 0x2000);
             let mut basic = vec![0xFF; 0x2000];
             let sig = b"REPR-COMDR OPEN ROM (MIT): NO BASIC YET";
             basic[..sig.len()].copy_from_slice(sig);
-            Firmware {
+            Arc::new(Firmware {
                 basic,
                 kernal,
                 chargen: chargen(),
-            }
+            })
         })
+        .clone()
+    }
+
+    /// The player's own ROM images (dumped from their machine). BASIC and
+    /// KERNAL come together, each as 8 KB or as the 16 KB of the 250469's
+    /// combined ROM; an empty image keeps our own.
+    pub fn from_images(basic: &[u8], kernal: &[u8], chargen: &[u8]) -> Result<Firmware, String> {
+        let mut fw = Firmware::open().as_ref().clone();
+        if basic.is_empty() != kernal.is_empty() {
+            let missing = if basic.is_empty() { "BASIC" } else { "KERNAL" };
+            return Err(format!(
+                "BASIC and KERNAL only work together: choose the {missing} ROM too"
+            ));
+        }
+        if !basic.is_empty() {
+            fw.basic = match basic.len() {
+                0x2000 => basic.to_vec(),
+                0x4000 => basic[..0x2000].to_vec(),
+                n => return Err(format!("BASIC ROM: {n} bytes, expected 8192 or 16384")),
+            };
+            fw.kernal = match kernal.len() {
+                0x2000 => kernal.to_vec(),
+                0x4000 => kernal[0x2000..].to_vec(),
+                n => return Err(format!("KERNAL ROM: {n} bytes, expected 8192 or 16384")),
+            };
+            let word = |rom: &[u8], at: usize| u16::from_le_bytes([rom[at], rom[at + 1]]);
+            if word(&fw.kernal, 0x1FFC) < 0xE000 {
+                return Err("KERNAL ROM: this is not a KERNAL (no reset vector into it)".into());
+            }
+            // Cold start vector: BASIC starts in its own ROM or the KERNAL's.
+            if word(&fw.basic, 0) < 0xA000 {
+                return Err("BASIC ROM: this is not a BASIC (no start vector)".into());
+            }
+        }
+        match chargen.len() {
+            0 => {}
+            0x1000 => fw.chargen = chargen.to_vec(),
+            n => return Err(format!("CHARACTER ROM: {n} bytes, expected 4096")),
+        }
+        Ok(fw)
+    }
+
+    /// The board runs the player's KERNAL and BASIC.
+    pub fn has_basic(&self) -> bool {
+        self.kernal != Firmware::open().kernal
     }
 }
 
@@ -129,5 +176,26 @@ mod tests {
                 .iter()
                 .all(|b| *b == 0xFF)
         );
+    }
+
+    #[test]
+    fn own_images_are_checked() {
+        let open = Firmware::open();
+        let own = |b: &[u8], k: &[u8], c: &[u8]| Firmware::from_images(b, k, c);
+        assert_eq!(own(&[], &[], &[]).unwrap(), *open, "nothing chosen: ours");
+        assert!(!own(&[], &[], &open.chargen).unwrap().has_basic());
+        let mut basic = vec![0u8; 0x2000];
+        basic[..2].copy_from_slice(&0xE394u16.to_le_bytes());
+        let mut kernal = open.kernal.clone();
+        kernal[0x100] ^= 0xFF;
+        let fw = own(&basic, &kernal, &[]).unwrap();
+        assert!(fw.has_basic());
+        // The combined 16 KB ROM of the 250469 for both.
+        let both = [basic.clone(), kernal.clone()].concat();
+        assert_eq!(own(&both, &both, &[]).unwrap(), fw);
+        assert!(own(&basic, &[], &[]).unwrap_err().contains("KERNAL"));
+        assert!(own(&kernal, &basic, &[]).is_err(), "swapped files");
+        assert!(own(&basic, &kernal[..100], &[]).is_err());
+        assert!(own(&[], &[], &basic).is_err());
     }
 }

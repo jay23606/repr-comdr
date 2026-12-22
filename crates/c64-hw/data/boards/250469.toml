@@ -106,6 +106,39 @@ pins = [
   { number = 6, name = "9VAC",  net = "9VAC_CN", src = "sch" },
 ]
 
+# The keyboard hangs on CN1 by its 20-wire cable; same pin numbers as the
+# plug. Matrix: 8 columns (CIA 1 port A) x 8 rows (port B). It lies on the
+# table in front of the board. Outer size measured from the drawn 19 mm key
+# grid of the game, not from a part.
+[[components]]
+designator = "KB1"
+part = "Keyboard, 66 keys, 8 x 8 matrix"
+kind = "keyboard"
+off_board = true
+pos_mm = [20.0, 310.0]
+size_mm = [350.0, 108.0]
+sources = ["sch"]
+pins = [
+  { number = 1, name = "GND", net = "GND", src = "sch" },
+  { number = 4, name = "+5V", net = "+5V", src = "sch" },
+  { number = 12, name = "ROW0", net = "CIA1_PB0", src = "sch" },
+  { number = 11, name = "ROW1", net = "CIA1_PB1", src = "sch" },
+  { number = 10, name = "ROW2", net = "CIA1_PB2", src = "sch" },
+  { number = 5, name = "ROW3", net = "CIA1_PB3", src = "sch" },
+  { number = 8, name = "ROW4", net = "CIA1_PB4", src = "sch" },
+  { number = 7, name = "ROW5", net = "CIA1_PB5", src = "sch" },
+  { number = 6, name = "ROW6", net = "CIA1_PB6", src = "sch" },
+  { number = 9, name = "ROW7", net = "CIA1_PB7", src = "sch" },
+  { number = 13, name = "COL0", net = "CIA1_PA0", src = "sch" },
+  { number = 19, name = "COL1", net = "CIA1_PA1", src = "sch" },
+  { number = 18, name = "COL2", net = "CIA1_PA2", src = "sch" },
+  { number = 17, name = "COL3", net = "CIA1_PA3", src = "sch" },
+  { number = 16, name = "COL4", net = "CIA1_PA4", src = "sch" },
+  { number = 15, name = "COL5", net = "CIA1_PA5", src = "sch" },
+  { number = 14, name = "COL6", net = "CIA1_PA6", src = "sch" },
+  { number = 20, name = "COL7", net = "CIA1_PA7", src = "sch" },
+]
+
 # Power switch SW1 (DPDT rocker): CN7 -> L1 line filter -> SW1 -> 9 V AC
 # to F1 and +5 V to the board (sch; sm: SW1 rocker DPDT 904500-01 /
 # power rocker 252182-01). Position: placeholder at the right edge, next to

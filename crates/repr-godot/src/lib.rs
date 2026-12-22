@@ -2,8 +2,11 @@
 //! `c64-hw`, this crate only converts to/from Variants.
 
 use c64_hw::case::{self, Case};
+use c64_hw::d64::Disk;
+use c64_hw::disk_tools;
 use c64_hw::docs::{DocIndex, DocLink};
 use c64_hw::effort::{self, Ledger};
+use c64_hw::firmware::Firmware;
 use c64_hw::hints::{self, Advice};
 use c64_hw::machine::{CYCLES_PER_FRAME, Cartridge};
 use c64_hw::{Audio, CaseOutcome, Install, LogicLevel, Screen, Simulation, builtin};
@@ -23,6 +26,15 @@ pub struct RepairBench {
     effort: Option<Ledger>,
     /// Hints Petr has already given in this case (indices).
     hints_given: Vec<usize>,
+    /// ROM contents for the board, kept from job to job.
+    #[init(val = Firmware::open())]
+    firmware: std::sync::Arc<Firmware>,
+    /// The player's own cartridge image.
+    own_cart: Option<Cartridge>,
+    /// The disk for the 1541-II: our tools or the player's own image. While
+    /// the drive is plugged in, the disk is in there.
+    #[init(val = disk_tools::disk())]
+    disk: Disk,
     #[init(val = DocIndex::builtin())]
     docs: DocIndex,
     base: Base<RefCounted>,
@@ -113,9 +125,11 @@ impl RepairBench {
         let Some(case) = builtin::case(&id.to_string()) else {
             return false;
         };
-        let Some(sim) = case.start() else {
+        let Some(mut sim) = case.start() else {
             return false;
         };
+        sim.set_firmware(self.firmware.clone());
+        self.take_disk();
         self.sim = Some(sim);
         self.effort = Some(Ledger::for_case(&case));
         self.hints_given.clear();
@@ -155,6 +169,7 @@ impl RepairBench {
             d.set("part", if unreadable { "" } else { c.part.as_str() });
             d.set("unreadable", unreadable);
             d.set("off_board", c.off_board);
+            d.set("plugged", effort::is_plugged(c));
             d.set("connector", c.kind == c64_hw::ComponentKind::Connector);
             d.set("pos_mm", Vector2::new(c.pos_mm[0], c.pos_mm[1]));
             d.set("size_mm", Vector2::new(c.size_mm[0], c.size_mm[1]));
@@ -536,6 +551,10 @@ impl RepairBench {
         let cart = match kind.to_string().as_str() {
             "diag" => Cartridge::diagnostic(),
             "sid" => Cartridge::sid_test(),
+            "own" => match &self.own_cart {
+                Some(c) => c.clone(),
+                None => return GString::from("choose a cartridge image in the settings first"),
+            },
             k => return GString::from(format!("unknown cartridge {k}").as_str()),
         };
         let Some(s) = self.sim.as_mut() else {
@@ -551,21 +570,144 @@ impl RepairBench {
         }
     }
 
-    /// Which of our cartridges is plugged in: "diag", "sid" or "".
+    /// The player's ROM images, used from the next power-on; empty = our open
+    /// firmware (which has no BASIC). "" or what is wrong with them, then
+    /// nothing changes.
+    #[func]
+    fn set_roms(
+        &mut self,
+        basic: PackedByteArray,
+        kernal: PackedByteArray,
+        chargen: PackedByteArray,
+    ) -> GString {
+        match Firmware::from_images(basic.as_slice(), kernal.as_slice(), chargen.as_slice()) {
+            Ok(fw) => {
+                self.firmware = std::sync::Arc::new(fw);
+                if let Some(s) = self.sim.as_mut() {
+                    s.set_firmware(self.firmware.clone());
+                }
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// The ROMs hold a real KERNAL and BASIC.
+    #[func]
+    fn has_basic(&self) -> bool {
+        self.firmware.has_basic()
+    }
+
+    /// The player's cartridge image for `insert_cart("own")`; no data takes
+    /// it away. "" or the reason.
+    #[func]
+    fn set_own_cart(&mut self, name: GString, data: PackedByteArray) -> GString {
+        self.own_cart = None;
+        if data.is_empty() {
+            return GString::new();
+        }
+        match Cartridge::from_file(&name.to_string(), data.as_slice()) {
+            Ok(c) => {
+                self.own_cart = Some(c);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Plug the 1541-II into the serial port, which switches it on, or pull
+    /// it out. The disk keeps what was saved on it. "" or the reason.
+    #[func]
+    fn connect_drive(&mut self, on: bool) -> GString {
+        self.take_disk();
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        if on {
+            s.connect_drive(Some(self.disk.clone()));
+            self.charge("Plug in the disk drive", effort::COST_CARTRIDGE);
+        } else {
+            s.disconnect_drive();
+        }
+        GString::new()
+    }
+
+    /// The drive: connected, light, motor (turning), status (what channel 15
+    /// says), disk (its name), files.
+    #[func]
+    fn drive_state(&self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let drive = self.sim.as_ref().and_then(Simulation::drive);
+        d.set("connected", drive.is_some());
+        d.set("light", drive.is_some_and(|x| x.light()));
+        d.set("motor", drive.is_some_and(|x| x.motor()));
+        let status = drive.map(|x| x.status_text()).unwrap_or_default();
+        d.set("status", &GString::from(status.as_str()));
+        let disk = drive.and_then(|x| x.disk()).unwrap_or(&self.disk);
+        let name = String::from_utf8_lossy(disk.name()).trim_end().to_string();
+        d.set("disk", &GString::from(name.as_str()));
+        d.set("files", disk.entries().len() as i64);
+        d
+    }
+
+    /// The player's own .d64 for the drive; no data brings our tools disk
+    /// back. "" or the reason, then the disk stays.
+    #[func]
+    fn set_own_disk(&mut self, data: PackedByteArray) -> GString {
+        let disk = if data.is_empty() {
+            disk_tools::disk()
+        } else {
+            match Disk::from_file(data.as_slice()) {
+                Ok(d) => d,
+                Err(e) => return GString::from(e.as_str()),
+            }
+        };
+        self.disk = disk.clone();
+        if let Some(s) = self.sim.as_mut() {
+            s.insert_disk(Some(disk));
+        }
+        GString::new()
+    }
+
+    /// Open the keyboard and clean its contacts (machine off). "" or the
+    /// reason.
+    #[func]
+    fn clean_keyboard(&mut self) -> GString {
+        match self.sim.as_mut().map(Simulation::clean_keyboard) {
+            None => GString::from("no case loaded"),
+            Some(Ok(_)) => {
+                self.charge("Clean KB1 contacts", effort::COST_CLEAN_KEYS);
+                GString::new()
+            }
+            Some(Err(e)) => GString::from(e.as_str()),
+        }
+    }
+
+    /// Hold or let go of the RESTORE key (not in the keyboard matrix).
+    #[func]
+    fn restore_key(&mut self, down: bool) {
+        if let Some(s) = self.sim.as_mut() {
+            s.set_restore(down);
+        }
+    }
+
+    /// Which cartridge is plugged in: "diag", "sid", "own" or "".
     #[func]
     fn cart_kind(&self) -> GString {
-        let name = self
+        let Some(name) = self
             .sim
             .as_ref()
             .and_then(|s| s.cartridge())
             .map(|c| c.name.clone())
-            .unwrap_or_default();
+        else {
+            return GString::new();
+        };
         GString::from(if name == Cartridge::diagnostic().name {
             "diag"
         } else if name == Cartridge::sid_test().name {
             "sid"
         } else {
-            ""
+            "own"
         })
     }
 
@@ -621,6 +763,19 @@ impl RepairBench {
         d.set("smell", smell.name());
         d.set("strong", strong);
         self.charge(format!("Sniff {designator}"), effort::COST_MEASURE);
+        d
+    }
+
+    /// Sniff over the whole board (#82): designator -> smell (see `sniff`)
+    /// for every part that smells. Costs like one sniff.
+    #[func]
+    fn sniff_board(&mut self) -> VarDictionary {
+        let mut d = VarDictionary::new();
+        let Some(s) = self.sim.as_ref() else { return d };
+        for (designator, smell) in s.smells() {
+            d.set(designator, smell.name());
+        }
+        self.charge("Sniff over the board", effort::COST_MEASURE);
         d
     }
 
@@ -1000,6 +1155,7 @@ impl RepairBench {
         d.set("reflow", i64::from(effort::COST_REFLOW));
         d.set("bridge", i64::from(effort::COST_BRIDGE));
         d.set("hint", i64::from(effort::COST_HINT));
+        d.set("clean_keys", i64::from(effort::COST_CLEAN_KEYS));
         d
     }
 
@@ -1111,6 +1267,14 @@ impl RepairBench {
 }
 
 impl RepairBench {
+    /// Bring the disk back from the drive with what was saved on it.
+    fn take_disk(&mut self) {
+        let disk = self.sim.as_ref().and_then(|s| s.drive()?.disk());
+        if let Some(d) = disk {
+            self.disk = d.clone();
+        }
+    }
+
     fn charge(&mut self, action: impl Into<String>, cost: u32) {
         if let Some(l) = &mut self.effort {
             l.charge(action, cost);

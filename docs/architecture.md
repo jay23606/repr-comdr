@@ -95,9 +95,47 @@ a píše znaky na obrazovku od 7. řádku (písmena, číslice, mezera, RETURN, 
 Ve hře klávesa F3 (nebo „Type on the C64“ v panelu VIEW) udělá z klávesnice PC
 klávesnici C64. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
 Referenční deska klávesy nedostává, proto se po psaní obraz porovnává jen nad
-oblastí psaní. BASIC a přerušení zatím nejsou. V U5 je **vlastní znaková ROM**: náš font
+oblastí psaní. BASIC v něm není. V U5 je **vlastní znaková ROM**: náš font
 5×7, malá písmena, vlastní grafické znaky a inverzní poloviny jako na skutečném
 čipu. Obě se sestaví naším assemblerem při startu.
+
+**Vlastní ROM hráče (#104).** Skutečný BASIC a KERNAL hráč vybere v okně
+Settings (`game/scripts/rom_settings.gd`); ukládá se jen cesta k souboru
+(`user://settings.cfg`). `Firmware::from_images` bere 8KB BASIC a KERNAL, nebo
+16KB ROM 251913 pro obojí, a 4KB znakovou ROM. Platí od dalšího zapnutí.
+Originální KERNAL potřebuje přerušení: CIA 1 (časovače A/B, i B počítající A)
+a raster VIC-II táhnou /IRQ, CIA 2 a klávesa RESTORE /NMI. TOD, sprity, bitmapa
+a kolize zatím chybí. S vlastním BASICem se obraz posuzuje jen do prvního
+stisku klávesy, pak platí poslední verdikt (program si s obrazem může dělat
+cokoli). Vyhodnocení opravy běží vždy s naším firmwarem. Cartridge (.crt typu 0
+nebo 8/16KB obraz) jde vybrat také a zapojit tlačítkem „Own cart“. Klávesy
+PC převádí `c64_keys.gd` podle napsaného znaku.
+
+**Klávesnice a case (#10).** Klávesnice je součástka `KB1` (druh `keyboard`,
+mimo desku, na zástrčce jako zdroj); piny odpovídají CN1. Závady: `dead_key`
+(jeden kontakt, spraví ho vyčištění nebo jiná klávesnice) a `cold_joint` na
+pinu zástrčky (utržený vodič = celá řada nebo sloupec, spraví ho připájení).
+Test harness sedí na stejném konektoru, takže rozliší klávesnici od CIA
+(zakázky 020 a 021 proti 012). `game/scripts/keyboard.gd` kreslí 66 kláves, na
+které jde klikat; SHIFT, CTRL a C= drží do další klávesy. `c64c_case.gd` kreslí
+C64C: „Put the case on“ složí desku, klávesnici a LED do case, do zavřeného
+počítače se dá dostat jen přes porty. Tvar je odhad podle vnějších rozměrů,
+bez fotek a bez loga výrobce.
+
+**Disketová jednotka 1541-II (#106).** Stojí vlevo od desky; kabel do CN4 ji
+i zapne (self test: červená LED asi na 1,2 s). Sběrnice je skutečná: CIA 2 PA3–PA5
+přes U22 (7406) táhne ATN, CLK a DATA, PA6/PA7 je čtou, vše jako wired-AND po
+jednotlivých instrukcích. Mrtvý U22 nebo CIA 2 = „device not present“. Počítač
+v jednotce emulovaný není, protože DOS ROM Commodore nedodáváme:
+`src/drive.rs` je vlastní implementace protokolu (LISTEN/TALK, EOI, kanály
+0–15, čtení, zápis, příkazy I, V, S, R, N, U). LOAD a SAVE tedy dělá KERNAL
+v C64, ale fastloadery, které nahrávají kód do jednotky, nefungují. Bez
+vlastních ROM hráče LOAD není, náš KERNAL ho nemá. Disketu (`src/d64.rs`,
+35 stop) lze v Settings vyměnit za vlastní `.d64`; zápisy zůstávají v paměti,
+soubor hráče se nemění. Výchozí disketu skládá `src/disk_tools.rs` z
+`rom/disk/*.s`: DEMO (Bach, tři hlasy a filtr), SID, KEY a RAM CHECK, COLOURS.
+Protokol testuje vlastní 6502 master s časováním podle dokumentace KERNALu;
+s originálními ROM ho musí vyzkoušet hráč.
 
 **Co ukazuje TV** se posuzuje proti **zdravé desce běžící v souběhu**
 (stejný firmware, stejný čas): jednobarevný obraz = černá obrazovka, shoda se
@@ -134,8 +172,7 @@ každém hlase s každým průběhem (12 kroků po ~0,8 s, právě hrající ř�
 bílý), pak sweep hlasitosti 15→0, a znovu. Na rozdíl od diagnostické cartridge
 věří RAM. V UI je v panelu nástrojů (CARTRIDGES); port je jeden, cartridge se
 navzájem nahrazují. Pro skutečný C64: `cargo run -p c64-hw --bin diagcart --
---sid sidtest.crt`. Další testovací programy půjdou stejnou cestou (vlastní
-Ultimax cartridge), dokud nebude 1541 nebo načítání PRG.
+--sid sidtest.crt`. Další testovací programy jsou na disketě 1541-II.
 
 **Zvuk ze SID** (`src/sid.rs`, vlastní kód pod MIT podle popisu registrů, nic
 z reSID): tři hlasy s 24bitovým akumulátorem, čtyři průběhy (kombinace = AND),
@@ -196,9 +233,8 @@ i sloupce, ale jen v tom jednom čipu: paměť se zrcadlí, test RAM skončí d�
 
 ## Panel nástrojů
 
-Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) ukazuje všechny
-nástroje hry ve skupinách (smysly, kamery, čištění, cartridge), i ty, které
-daný případ nepotřebuje: hráč má sám zvolit správný nástroj.
+Pravý panel (`_build_tools_panel` v `main.gd`, issue #26) má jen
+cartridge, pohledy a nastavení. Nástroje leží na stole.
 
 Přístroje na stole (#79, `game/scripts/instruments.gd`): multimetr, osciloskop
 a logická sonda stojí na stole místo v panelu. Klik na multimetr otevře pohled
@@ -209,6 +245,10 @@ na GND, druhý klik na její zdířku ji tam vrátí). S černou na pinu ukazuj�
 pak je displej živý zdarma (`RepairBench::meter`). Měření z menu pinu nastaví
 i přístroj. Logickou sondu klik vezme do ruky, na pinu svítí podle úrovně.
 Displej na stole i obrazovka osciloskopu ukazují totéž co pohledy.
+Na podložce leží i lupa, termokamera, nos a čisticí nástroje (`TOOL_SPOTS`):
+klik je vezme do ruky (nos hned očichá desku), Escape nebo „Tools away“ v menu
+desky je vrátí. Skupiny `ON_TABLE` proto v panelu nejsou vidět, jejich tlačítka
+drží jen stav zapnuto/vypnuto. Dotyk je v menu dílu.
 
 Termokamera (#22) obarví všechny díly podle teploty (modrá 25 °C → azurová →
 žlutá → červená 90 °C → bílá 120 °C+), štítek pod myší ukáže °C. Teploty se
@@ -217,6 +257,11 @@ stavu (zapnuto) nebo k okolí (vypnuto) s časovou konstantou podle pouzdra
 (`tau_s`: velké DIP 25 s, ROM/DRAM 15 s, logika 10 s, tranzistory 6 s;
 odhady). Dotyk prstem bere teplotu „teď“. Tlačítko „Wait 30 s“ (1 bod) nechá
 uběhnout půl minuty. Čas na stole běží i bez běžícího CPU.
+
+Nos nad celou deskou (#82, `game/scripts/smell_map.gd`): na 10 s se nad deskou
+objeví barevné obláčky podle druhu a síly pachu s legendou vlevo dole. Jsou
+záměrně rozmazané a posunuté kousek vedle zdroje (pokaždé stejně): nos pozná
+místo, ne díl. 1 bod; jeden díl jde očichat z jeho menu.
 
 Čich (#29, `sim/smell.rs`): zkratovaný čip (zákazník ho pouštěl) nebo díl,
 který byl na stole přes 150 °C, páchne spáleninou; zkratovaný či svodový
@@ -459,8 +504,8 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
 5. **Fotky dílů jako textury** (vlastní fotky, evidované v `THIRD_PARTY.md`).
    Hotovo napojení: `part_textures.gd`, seznam `game/textures/parts/parts.cfg`,
    ořez `tools/part_photo.py`, postup v `docs/textures.md`. Chybí samotné fotky.
-6. **Web:** jádro se už v CI kompiluje pro `wasm32-unknown-unknown`; export
-   Godotu s GDExtension do webu (godot-rust `experimental-wasm`) ověřit zvlášť.
+6. ~~**Web:** export pro prohlížeč~~ hotovo, viz [packaging.md](packaging.md#web)
+   a [hosting.md](hosting.md).
 
 ## Vývoj lokálně
 

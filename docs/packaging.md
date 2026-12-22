@@ -38,7 +38,7 @@ Knihovna pro macOS se staví na Macu (Apple Silicon + Intel, spojí `lipo`).
 Bez Macu jsou tři cesty:
 
 1. **GitHub workflow „Package“** (doporučeno): na GitHubu *Actions → Package →
-   Run workflow*. Postaví Linux, Windows i macOS (na macOS runneru) a hotové
+   Run workflow*. Postaví Linux, Windows, web i macOS (na macOS runneru) a hotové
    archivy nechá jako artefakty běhu. Spouští se i při pushnutí tagu `v*`.
 2. `MACOS_DYLIB=/cesta/librepr_godot.dylib scripts/package.sh macos` s
    knihovnou postavenou jinde (např. z artefaktu workflow).
@@ -54,13 +54,10 @@ notarizaci je potřeba Apple Developer účet (99 USD/rok), řeší se v presetu
 `.exe` není podepsaný, SmartScreen proto při prvním spuštění varuje
 (*Další informace → Přesto spustit*).
 
-### Web (experimentální, zatím nefunguje)
+### Web
 
-Web podpora v godot-rust je experimentální. **Stav 2026-12-20:** build knihovny
-padá v `godot-core` 0.5.6 na kontrole velikosti `Variant` pro 32bitový wasm
-(`static_assert_eq_size_align!(RustVariant, OpaqueVariant)`), tj. chyba na straně
-godot-rust, ne u nás. Skript i preset jsou připravené, rozjede se po opravě
-upstream. Jednorázová příprava:
+Jak hru dostat na `hondani.com/repr-cmdr`, popisuje [hosting.md](hosting.md).
+Jednorázová příprava:
 
 ```
 git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
@@ -69,17 +66,30 @@ source ~/emsdk/emsdk_env.sh      # v každém novém terminálu
 ```
 
 Nightly Rust (`rust-src`, cíl `wasm32-unknown-emscripten`) si skript doinstaluje
-sám. Prebuilt API godot-rust je jen 64bitové, proto web build používá
-`api-custom` (API se generuje z editoru Godot) a `--no-default-features`;
-desktop používá výchozí feature `native` (`api-4-7`). Flag
-`-Z emscripten-wasm-eh=false` z návodu godot-rust současný nightly už nezná. Knihovna se staví bez vláken (feature `web` v `crates/repr-godot`) a preset
-`Web` má *Thread Support* vypnutý, takže hra běží i na hostingu bez speciálních
-hlaviček (COOP/COEP), např. itch.io. Projekt používá renderer Forward+; na webu
-Godot automaticky přepne na Compatibility, vzhled se proto může lišit.
-Lokálně vyzkoušet: `cd build/web && python3 -m http.server`.
+sám. Web podpora v godot-rust je experimentální, skript proto dělá navíc:
+
+- **Upravená kopie `godot-core`.** Verze 0.5.6 se pro 32bitový wasm nepřeloží,
+  čeká u `Variant` zarovnání 8 místo 4. `patch_godot_core` ho opraví v kopii
+  v `target/web-patch/`, jen pro tento build. Po opravě upstream ho smaž.
+- **`panic=abort`.** Panika v Rustu hru na webu ukončí, na desktopu se jen zapíše.
+- **`api-custom`.** Prebuilt API godot-rust je jen 64bitové, pro web se generuje
+  z editoru Godot (feature `web` místo `native`).
+
+Build je bez vláken, takže server nepotřebuje hlavičky COOP/COEP. Godot na webu
+místo Forward+ použije renderer Compatibility, vzhled se proto může mírně lišit.
+Vlastní ROM vybírá hráč dialogem prohlížeče a zůstávají jen u něj.
+
+Lokálně vyzkoušet: `cd build/web && python3 -m http.server`, pak
+`http://localhost:8000`.
 
 ## Ověřeno
 
 Linux a Windows balíčky postavené na Linuxu (Godot 4.8); Linux balíček po
 rozbalení běží headless bez chyb. Windows `.exe` zatím nikdo nespustil.
-macOS ověří první běh workflow „Package“. Web viz výše.
+macOS balíček
+(2026-12-22) postavil workflow „Package“ bez chyb, na Macu ho zatím nikdo nespustil.
+
+Web (2026-12-21): hra běžela v Chromiu bez grafické karty, ze složky
+`/repr-cmdr/`: načtení, ovládání, zapnutí stroje, výběr souboru s ROM. Firefox,
+Safari, telefon, zvuk poslechem a plynulost na běžném počítači zatím nikdo
+nezkoušel.

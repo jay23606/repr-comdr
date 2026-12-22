@@ -7,6 +7,7 @@ hardware faults on a simulated board, on a 3D workbench, using real technical do
 - Licensing policy: [docs/LICENSING.md](docs/LICENSING.md)
 - Third-party register: [THIRD_PARTY.md](THIRD_PARTY.md)
 - Building release packages (Czech): [docs/packaging.md](docs/packaging.md)
+- Hosting the web version (Czech): [docs/hosting.md](docs/hosting.md)
 
 ## License
 

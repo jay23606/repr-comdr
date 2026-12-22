@@ -1,0 +1,22 @@
+id = "020_space_bar"
+board = "250469"
+title = "No more spaces"
+customer = "I spilled some lemonade years ago and it was fine. Now the space bar is dead. Everything else types, but no game starts any more!"
+difficulty = 1
+# The conductive pad under SPACE (column PA7, row PB4) makes no contact.
+faults = [ { kind = "dead_key", component = "KB1", column = 7, row = 4 } ]
+background = """
+Under every key sits a small carbon rubber pad that connects two tracks when
+the key goes down. Dirt or wear on one pad kills exactly one key. If it were a
+line of the matrix or the CIA, seven more keys would be dead with it. Opening
+the keyboard and cleaning the contacts usually brings the key back.
+The spill is made up for the game.
+"""
+sources = [
+  "https://www.c64-wiki.com/wiki/Keyboard (keyboard matrix; SPACE = PA7/PB4)",
+]
+
+# What Petr says when the player calls him, in the order of the repair (see hints.rs).
+[[hints]]
+to = "KB1"
+say = "One dead key and all its neighbours in the matrix alive? Then the board is fine. Right click the keyboard KB1 and clean the contacts."

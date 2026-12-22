@@ -39,7 +39,7 @@ static func build(color: Color, tip: Vector3, lean: Vector3, cable_end: Vector3)
 		y += part[2]
 	var start := tip + lean * y
 	var cable := MeshInstance3D.new()
-	cable.mesh = _cable(start, start + lean * 0.06, cable_end + Vector3(0, 0.18, 0), cable_end)
+	cable.mesh = tube(start, start + lean * 0.06, cable_end + Vector3(0, 0.18, 0), cable_end, CABLE_R)
 	cable.material_override = dark
 	root.add_child(cable)
 	return root
@@ -59,8 +59,8 @@ static func _cone(parent: Node3D, r0: float, r1: float, y0: float, y1: float, ma
 	parent.add_child(mi)
 
 
-## A tube along a Bézier curve.
-static func _cable(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> ArrayMesh:
+## A tube along a Bézier curve: a cable.
+static func tube(a: Vector3, b: Vector3, c: Vector3, d: Vector3, radius: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in CABLE_STEPS + 1:
@@ -73,7 +73,7 @@ static func _cable(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> ArrayMesh:
 			var ang := TAU * k / CABLE_SIDES
 			var n := side * cos(ang) + up * sin(ang)
 			st.set_normal(n)
-			st.add_vertex(p + n * CABLE_R)
+			st.add_vertex(p + n * radius)
 	for i in CABLE_STEPS:
 		for k in CABLE_SIDES:
 			var k2 := (k + 1) % CABLE_SIDES

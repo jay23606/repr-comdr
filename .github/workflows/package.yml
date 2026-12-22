@@ -10,6 +10,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   GODOT_VERSION: "4.8-stable"   # keep in sync with scripts/package.sh
+  EMSDK_VERSION: "3.1.74"       # what godot-rust is tested with, see docs/packaging.md
 
 jobs:
   package:
@@ -24,14 +25,28 @@ jobs:
           - name: macOS
             os: macos-latest
             targets: macos
+          - name: Web
+            os: ubuntu-latest
+            targets: web
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: MinGW for the Windows cross build
-        if: runner.os == 'Linux'
+        if: matrix.name == 'Linux + Windows'
         run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Emscripten for the web build
+        if: matrix.name == 'Web'
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+          echo "EMSDK=$PWD" >> "$GITHUB_ENV"
+          echo "EM_CONFIG=$PWD/.emscripten" >> "$GITHUB_ENV"
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "$PWD/upstream/emscripten" >> "$GITHUB_PATH"
       - name: Cache Godot and export templates
         uses: actions/cache@v4
         with:
@@ -44,6 +59,6 @@ jobs:
       - run: scripts/package.sh ${{ matrix.targets }} --install-godot
       - uses: actions/upload-artifact@v4
         with:
-          name: repr-comdr-${{ runner.os }}
+          name: repr-comdr-${{ matrix.name == 'Web' && 'Web' || runner.os }}
           path: build/dist/*
           if-no-files-found: error
