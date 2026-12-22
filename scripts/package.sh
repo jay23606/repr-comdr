@@ -79,7 +79,8 @@ install_godot() {
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
   case "$HOST" in
     linux) file="Godot_v${GODOT_VERSION}_linux.x86_64" ;;
-    macos) file="Godot_v${GODOT_VERSION}_macos.universal" ;;
+    macos)  # since 4.8 there is one editor per architecture
+      file="Godot_v${GODOT_VERSION}_macos.$(uname -m)" ;;
     *) die "install Godot ${GODOT_VERSION} manually and set GODOT=/path/to/godot" ;;
   esac
   step "Downloading Godot ${GODOT_VERSION} into $dest"
