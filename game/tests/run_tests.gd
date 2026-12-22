@@ -1146,5 +1146,184 @@ func _initialize() -> void:
 	check(plugged and scene.ui.harness.button_pressed, "Escape leaves the harness plugged in")
 	check(not scene._put_tools_away(), "nothing left to put away")
 
+	await _workspace_tests(scene)
+
 	print("%d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+func _mouse(scene: Node, button: int, pressed: bool, pos: Vector2) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.position = pos
+	ev.global_position = pos
+	scene._unhandled_input(ev)
+
+
+func _drag(scene: Node, from: Vector2, to: Vector2) -> void:
+	_mouse(scene, MOUSE_BUTTON_LEFT, true, from)
+	for i in range(1, 11):
+		var ev := InputEventMouseMotion.new()
+		ev.button_mask = MOUSE_BUTTON_MASK_LEFT
+		ev.position = from.lerp(to, i / 10.0)
+		scene._unhandled_input(ev)
+	_mouse(scene, MOUSE_BUTTON_LEFT, false, to)
+
+
+## Issues #110 to #113: power at the connector, typing on the selected
+## keyboard, the screen panel's menu, moving the things on the table.
+func _workspace_tests(scene: Node) -> void:
+	var menu: Control = scene.ui.menu
+	var find := func(label: String) -> int:
+		for i in menu.items.size():
+			if menu.items[i].label == label:
+				return i
+		return -1
+	DirAccess.remove_absolute(scene.settings_path)
+	scene._load_case("004_char_rom")
+	var at := Vector2(600, 400)
+
+	# #110
+	scene._show_screen_panel(false)
+	scene._part_menu(at, "CN7")
+	menu.choose(find.call("Power on"))
+	check(scene.bench.is_powered() and scene.ui.power.button_pressed, "power on at CN7")
+	check(scene.ui.screen_panel.visible, "power on opens the screen panel (#112)")
+	scene._part_menu(at, "CN7")
+	menu.choose(find.call("Unplug the supply"))
+	check(not scene.bench.is_removed("PSU"), "the live supply stays plugged in")
+	menu.choose(find.call("Power off"))
+	check(not scene.bench.is_powered() and scene.ui.screen_panel.visible, "power off at CN7, the panel stays")
+	scene._part_menu(at, "CN7")
+	menu.choose(find.call("Unplug the supply"))
+	check(scene.bench.is_removed("PSU"), "supply unplugged")
+	scene._part_menu(at, "CN7")
+	menu.choose(find.call("Power on"))
+	check(not scene.bench.is_powered(), "no power on at CN7 without the cable: " + menu.items[find.call("Power on")].why)
+	menu.close()
+	scene.ui.power.button_pressed = true
+	check(scene.bench.is_powered() and scene.bench.power_led() and not scene.bench.is_removed("PSU"),
+		"the MACHINE panel needs no cable")
+
+	# #112
+	scene._screen_menu(at)
+	menu.choose(find.call("Zoom 2x"))
+	check(scene.ui.screen_pic.size == Vector2(RepairBench.frame_size()) * 2.0, "picture twice its size")
+	scene._screen_menu(at)
+	menu.choose(find.call("Zoom 4x"))
+	check(scene.ui.screen_pic.size == Vector2(RepairBench.frame_size()) * 4.0, "four times")
+	scene._screen_menu(at)
+	menu.choose(find.call("Normal size"))
+	check(scene.screen_zoom == scene.SCREEN_SCALE, "and back")
+	var loud: float = scene.audio_player.volume_db
+	scene._screen_menu(at)
+	menu.choose(find.call("Volume +"))
+	check(scene.audio_player.volume_db > loud and menu.visible, "louder, the menu stays open")
+	menu.choose(find.call("Mute"))
+	check(scene.audio_player.volume_db < -70.0, "muted")
+	scene._screen_menu(at)
+	menu.choose(find.call("Volume −"))
+	check(is_equal_approx(scene.audio_player.volume_db, loud), "a turn of the knob brings the sound back")
+	menu.close()
+
+	# #111
+	scene.bench.boot()
+	var key := func(code: Key, down: bool) -> void:
+		var ev := InputEventKey.new()
+		ev.keycode = code
+		ev.physical_keycode = code
+		ev.unicode = code if code < 128 else 0
+		ev.pressed = down
+		scene._input(ev)
+		for i in 5:
+			scene.bench.run_frame()
+	scene._select("U6")
+	key.call(KEY_Q, true)
+	key.call(KEY_Q, false)
+	scene._select("KB1")
+	check(scene.ui.typing_note.visible and not scene.ui.type_toggle.button_pressed, "keyboard selected: typing without F3")
+	key.call(KEY_B, true)
+	key.call(KEY_B, false)
+	var text: String = "\n".join(scene.bench.screen_text())
+	check(text.contains("\nB") and not text.contains("\nQ"), "only what is typed on the selected keyboard arrives")
+	key.call(KEY_C, true)
+	check(not scene._keys_down.is_empty(), "C is down")
+	key.call(KEY_ESCAPE, true)
+	check(scene.selected == "" and scene._keys_down.is_empty() and not scene.ui.typing_note.visible,
+		"Escape lets go of the keyboard and its keys")
+	scene.ui.type_toggle.button_pressed = true
+	check(scene._typing(), "F3 mode as before")
+	scene.ui.type_toggle.button_pressed = false
+	check(not scene._typing(), "and off")
+
+	# #113, straight from above so that the mouse finds the things.
+	scene.ui.power.button_pressed = false
+	for k in ["panel", "tools_panel", "screen_panel"]:
+		scene.ui[k].visible = false
+	scene.cam_yaw = 0.0
+	scene.cam_pitch = scene.CAM_PITCH_TOP
+	scene.cam_dist = 1.5
+	scene.cam_target = Vector3(0, 0.05, 0)
+	scene._update_camera()
+	await physics_frame
+	await physics_frame
+	check(scene.workspace.places.is_empty(), "everything at home")
+	# The headless window is tiny: drags are given in world points.
+	var screen := func(x: float, y: float, z: float) -> Vector2: return scene.camera.unproject_position(Vector3(x, y, z))
+	for name: String in ["meter", "drive", "tv", "PSU", "KB1", "case", "screws", "air"]:
+		var node: Node3D = scene._item_node(name)
+		var mid: Vector2 = scene._item_rect(name, Vector2(node.position.x, node.position.z)).get_center()
+		var c := Vector3(mid.x, 0.041, mid.y)
+		var hit: Dictionary = scene._hit_ray(c + Vector3(0, 0.5, 0), c - Vector3(0, 0.02, 0))
+		check(scene._item_of(hit) == name, "%s can be grabbed: %s" % [name, hit])
+	var meter: Node3D = scene.instruments.meter
+	var home: Vector3 = meter.position
+	var view: Vector3 = scene.cam_target
+	scene._moving = {"name": "meter", "height": 0.04, "offset": Vector2.ZERO, "taken": scene._taken("meter"),
+		"had": [], "bounds": scene.Workspace.TABLE}
+	scene._moving.taken.append(scene._computer_rect())
+	scene._moving.had = scene.Workspace.overlaps(scene._item_rect("meter", Vector2(home.x, home.z)), scene._moving.taken)
+	scene._move_item(screen.call(-0.6, 0.04, 0.3))
+	check(Vector2(meter.position.x, meter.position.z).distance_to(Vector2(-0.6, 0.3)) < 0.03, "the meter moved: %s" % meter.position)
+	var rest: Vector3 = meter.position
+	scene._move_item(screen.call(0.0, 0.04, 0.0))
+	check(not scene._item_rect("meter", Vector2(meter.position.x, meter.position.z)).intersects(scene._computer_rect()),
+		"not onto the board")
+	scene._move_item(screen.call(-0.6, 0.04, 0.3))
+	scene._drop_item()
+	rest = meter.position
+	check(scene.cam_target == view, "the view stayed")
+	var again: RefCounted = scene.Workspace.new()
+	again.load_from(scene.settings_path)
+	check(again.places.keys() == ["meter"] and again.places.meter.is_equal_approx(Vector2(rest.x, rest.z)),
+		"saved for the next start: %s" % again.places)
+	scene.workspace.places["KB1"] = Vector2(0.1, 0.34)
+	scene.workspace.places["brush"] = Vector2(0.0, 0.11)
+	scene._load_case("001_dead_pla")
+	check(meter.position == rest and is_equal_approx(scene.component_nodes.KB1.get_parent().position.x, 0.1),
+		"a new job leaves the things where they are")
+	scene._set_case(true, false)
+	check(scene.instruments.brush.position.z > scene.C64Case.FRONT, "a tool makes room for the case")
+	await physics_frame
+	await physics_frame
+	var plug: Vector3 = scene.component_nodes.CN7.global_position + Vector3(0.035, 0, 0)
+	check(scene._hit_ray(plug + Vector3(0, 0.2, 0), plug).get("d", "") == "CN7", "the closed computer is switched at its plug")
+	scene._set_case(false, false)
+	check(is_equal_approx(scene.instruments.brush.position.z, 0.11), "and comes back")
+	# The whole way with the mouse: the TV moves, a drag on the board pans.
+	await physics_frame
+	await physics_frame
+	scene.camera.fov = 50
+	var tv_from: Vector2 = screen.call(0.0, 0.32, -0.38)
+	_drag(scene, tv_from, tv_from + Vector2(12, 0))
+	check(scene.tv_node.position.x > 0.02 and scene.cam_target == view, "TV dragged with the mouse: %s" % scene.tv_node.position)
+	var on_board: Vector2 = screen.call(0.0, 0.05, 0.0)
+	_drag(scene, on_board, on_board + Vector2(-12, 0))
+	check(scene.cam_target.x > view.x, "a drag on the board moves the view")
+	scene.ui.settings.workspace_reset.emit()
+	check(meter.position == home and scene.tv_node.position == scene.TV_POS and scene.workspace.places.is_empty(),
+		"Reset workspace")
+	again.load_from(scene.settings_path)
+	check(again.places.is_empty(), "also in the file")
+	DirAccess.remove_absolute(scene.settings_path)
