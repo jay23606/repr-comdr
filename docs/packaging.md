@@ -86,7 +86,8 @@ Lokálně vyzkoušet: `cd build/web && python3 -m http.server`, pak
 
 Linux a Windows balíčky postavené na Linuxu (Godot 4.8); Linux balíček po
 rozbalení běží headless bez chyb. Windows `.exe` zatím nikdo nespustil.
-macOS ověří první běh workflow „Package“.
+macOS balíček
+(2026-12-22) postavil workflow „Package“ bez chyb, na Macu ho zatím nikdo nespustil.
 
 Web (2026-12-21): hra běžela v Chromiu bez grafické karty, ze složky
 `/repr-cmdr/`: načtení, ovládání, zapnutí stroje, výběr souboru s ROM. Firefox,
