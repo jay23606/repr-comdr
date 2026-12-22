@@ -84,6 +84,7 @@ const MeterFace = preload("res://scripts/meter_face.gd")
 const C64Keys = preload("res://scripts/c64_keys.gd")
 const SmellMap = preload("res://scripts/smell_map.gd")
 const RomSettings = preload("res://scripts/rom_settings.gd")
+const Cartridges = preload("res://scripts/cartridges.gd")
 const Floppy = preload("res://scripts/floppy.gd")
 const Keyboard = preload("res://scripts/keyboard.gd")
 const C64Case = preload("res://scripts/c64c_case.gd")
@@ -877,7 +878,7 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 				var b := Button.new()
 				b.text = "Settings"
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				b.tooltip_text = "Your own ROM images, disk and cartridge; put the things on the table back in place."
+				b.tooltip_text = "Your own ROM images, disk and folder with cartridges; put the things on the table back in place."
 				b.pressed.connect(func() -> void: ui.settings.visible = true)
 				box.add_child(b)
 				continue
@@ -909,7 +910,7 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 					+ "board's real CPU without KERNAL ROM and tests RAM, colour RAM, CIAs,\n"
 					+ "reads back the SID (OSC3/ENV3) and plays a sound test.")
 				ui.own_cart = _cart_button(box, "own", "Own cart",
-					"Your own cartridge image, chosen in Settings (plain 8 KB, 16 KB or Ultimax).")
+					"Your own cartridge: pick a .crt file from the folder chosen in Settings.")
 				ui.sid_cart = _cart_button(box, "sid", "SID test cart",
 					"Our own SID test program: a scale on every voice and waveform,\n"
 					+ "then a volume sweep. Needs working RAM: run the diag cart first.")
@@ -1301,6 +1302,7 @@ func _load_case(id: String, hidden := false) -> void:
 	ui.customer.text = "\"%s\"" % info.get("customer", "")
 	ui.power.set_pressed_no_signal(false)
 	ui.power.text = "Power: OFF"
+	_close_power_screen()
 	_show_carts()
 	ui.reading.text = "—"
 	readings.clear()
@@ -1622,7 +1624,11 @@ func _on_power(on: bool) -> void:
 		ui.log.text = "The power supply is plugged in again."
 	bench.set_power(on)
 	if on:
-		_show_screen_panel(true)  # #112
+		if not ui.screen_panel.visible:
+			_show_screen_panel(true)  # #112
+			_screen_by_power = true
+	else:
+		_close_power_screen()
 	_update_stains()  # a fuse may have blown
 	ui.power.text = "Power: ON" if on else "Power: OFF"
 	_refresh()
@@ -1643,11 +1649,16 @@ func _cart_button(box: Node, kind: String, label: String, tip: String) -> Button
 	b.tooltip_text = tip + "\nPlug it in with the machine off. %d effort point(s)." % costs.get("cartridge", 0)
 	b.toggled.connect(_on_cart.bind(kind))
 	b.set_meta("label", label)
+	b.set_meta("tip", b.tooltip_text)
 	box.add_child(b)
 	return b
 
 
 func _on_cart(plug: bool, kind := "diag") -> void:
+	if plug and kind == "own":
+		_show_carts()  # not in yet: first choose which one
+		_cart_menu(get_viewport().get_mouse_position())
+		return
 	var err: String = bench.insert_cart(kind) if plug else bench.remove_cart()
 	if err != "":
 		ui.log.text = err
@@ -1655,6 +1666,42 @@ func _on_cart(plug: bool, kind := "diag") -> void:
 		ui.log.text = ("%s plugged in." % _cart_label(kind)) if plug else "Cartridge removed."
 	_show_carts()
 	_refresh()
+
+
+## Plug in a .crt file from the player's folder (#119).
+func _plug_cart_file(file: String) -> void:
+	var path: String = ui.settings.carts_folder().path_join(file)
+	var f := FileAccess.open(path, FileAccess.READ)
+	var err := "cannot read it"
+	if f != null:
+		err = "it is too big for a cartridge" if f.get_length() > RomSettings.MAX_FILE \
+			else str(bench.insert_cart_file(file, f.get_buffer(f.get_length())))
+	ui.log.text = "%s: %s" % [file, err] if err != "" else "%s plugged in." % file
+	_show_carts()
+	_refresh()
+
+
+const CARTS_ON_PAGE := 6
+
+
+## The cartridges to plug in: the player's files and our two, in pages.
+func _cart_menu(pos: Vector2, page := 0) -> void:
+	var live := "Switch the power off first." if bench.is_powered() else ""
+	var cost: int = costs.get("cartridge", 1)
+	var files := Cartridges.list(ui.settings.carts_folder())
+	var pages := maxi(1, ceili(files.size() / float(CARTS_ON_PAGE)))
+	var items: Array[Dictionary] = []
+	for file in files.slice(page * CARTS_ON_PAGE, (page + 1) * CARTS_ON_PAGE):
+		items.append(RadialMenu.item(Cartridges.label(file), cost, file, _plug_cart_file.bind(file), live))
+	if pages > 1:
+		items.append(RadialMenu.item("More…", -1, "Page %d of %d." % [page + 1, pages],
+			_cart_menu.bind(pos, (page + 1) % pages)))
+	items.append(RadialMenu.item("Diag cart", cost, "Our diagnostic cartridge.", _on_cart.bind(true, "diag"), live))
+	items.append(RadialMenu.item("SID test cart", cost, "Our SID test program.", _on_cart.bind(true, "sid"), live))
+	items.append(RadialMenu.item("Add files", -1,
+		"Settings: add .crt files." if OS.has_feature("web") else "Settings: the folder with your .crt files.",
+		func() -> void: ui.settings.visible = true))
+	_show_menu(pos, "Cartridge" if files.size() > 0 else "Cartridge\nno .crt\nfiles yet", items)
 
 
 func _cart_label(kind: String) -> String:
@@ -1668,6 +1715,7 @@ func _show_carts() -> void:
 		var b: Button = pair[0]
 		b.set_pressed_no_signal(inside == pair[1])
 		b.text = "%s: %s" % [b.get_meta("label"), "IN" if inside == pair[1] else "out"]
+	ui.own_cart.tooltip_text = ui.own_cart.get_meta("tip") + ("\nIn the port: " + bench.cart_name() if inside == "own" else "")
 	if ui.has("harness"):
 		var h: bool = bench.has_harness()
 		ui.harness.set_pressed_no_signal(h)
@@ -2368,11 +2416,10 @@ func _place_power_cable() -> void:
 	add_child(power_cable)
 
 
-## New ROM images or cartridge from the settings; returns what is wrong.
+## New ROM images from the settings; returns what is wrong.
 func _on_roms_changed() -> void:
 	var s: RomSettings = ui.settings
-	var problems: Array[String] = [bench.set_roms(s.data.basic, s.data.kernal, s.data.chargen),
-		bench.set_own_cart("Own cartridge", s.data.cart)]
+	var problems: Array[String] = [bench.set_roms(s.data.basic, s.data.kernal, s.data.chargen)]
 	if s.data.disk != _own_disk:  # else what was saved on it would be lost
 		_own_disk = s.data.disk
 		problems.append(bench.set_own_disk(_own_disk))
@@ -2545,16 +2592,25 @@ func _part_menu(pos: Vector2, d: String) -> void:
 		items.append(RadialMenu.item("Magnifier", look, "Look for visible damage.", _magnify.bind(d)))
 	if d == "CN4":
 		items.append(_drive_item())
+	if d == "CN6":
+		if bench.has_cart():
+			items.append(RadialMenu.item("Pull the cartridge", -1, bench.cart_name(), _on_cart.bind(false), live))
+		items.append(RadialMenu.item("Another cartridge" if bench.has_cart() else "Plug in a cartridge", -1,
+			"Choose one of your .crt files or of our test cartridges.", _cart_menu.bind(pos), live))
+	if d == "CN1":
+		var kb_in: bool = not bench.is_removed("KB1")
+		items.append(RadialMenu.item("Unplug the keyboard" if kb_in else "Plug in the keyboard",
+			bench.remove_cost("KB1") if kb_in else bench.install_cost("KB1", false),
+			"The keyboard's ribbon cable.", _on_cable.bind("KB1", not kb_in),
+			"Take the case off first." if case_closed else live))
+	if d == "SW1" and not bench.is_removed("SW1"):
+		items.push_front(_power_item())
 	if d == "CN7":
-		var on: bool = bench.is_powered()
+		items.append(_power_item())
 		var plugged_in: bool = not bench.is_removed("PSU")
-		items.append(RadialMenu.item("Power off" if on else "Power on", 0 if on else costs.get("power_on", 1),
-			"Switch the C64 %s." % ("off" if on else "on"),
-			func() -> void: ui.power.button_pressed = not on,
-			"" if plugged_in else "Plug the power supply's cable in first."))
 		items.append(RadialMenu.item("Unplug the supply" if plugged_in else "Plug in the supply",
 			bench.remove_cost("PSU") if plugged_in else bench.install_cost("PSU", false),
-			"The cable from the power supply.", _on_supply.bind(not plugged_in), live))
+			"The cable from the power supply.", _on_cable.bind("PSU", not plugged_in), live))
 	if d == "KB1":
 		items.append(RadialMenu.item("Clean contacts", costs.get("clean_keys", 4),
 			"Open the keyboard and clean the pads under the keys: brings single dead keys back.", _on_clean_keys, live))
@@ -2563,8 +2619,18 @@ func _part_menu(pos: Vector2, d: String) -> void:
 	_show_menu(pos, d, items)
 
 
-func _on_supply(plug: bool) -> void:
-	_select("PSU")
+## The machine's switch, at SW1 (#122) and at the supply's plug (#110).
+func _power_item() -> Dictionary:
+	var on: bool = bench.is_powered()
+	return RadialMenu.item("Power off" if on else "Power on", 0 if on else costs.get("power_on", 1),
+		"Switch the C64 %s." % ("off" if on else "on"),
+		func() -> void: ui.power.button_pressed = not on,
+		"Plug the power supply's cable in first." if bench.is_removed("PSU") else "")
+
+
+## Plug in or pull the cable of the supply or the keyboard, at its connector.
+func _on_cable(d: String, plug: bool) -> void:
+	_select(d)
 	if plug:
 		_on_install(false)
 	else:
@@ -3655,6 +3721,7 @@ func _magnify(d: String) -> void:
 # #27: the TV picture straight on, in a floating panel that can be dragged.
 const SCREEN_SCALE := 1.25
 var screen_zoom := SCREEN_SCALE
+var _screen_by_power := false  # switching on opened the panel, so switching off closes it (#121)
 
 
 func _build_screen_panel(layer: CanvasLayer) -> void:
@@ -3759,8 +3826,15 @@ func _show_screen_panel(on: bool) -> void:
 	if on and not ui.screen_panel.visible:
 		_clear_of(ui.screen_panel, [ui.scope_panel, ui.meter_panel])
 	ui.screen_panel.visible = on
+	_screen_by_power = false
 	ui.screen_toggle.set_pressed_no_signal(on)
 	_sync_screen_panel()
+
+
+## The machine is off: the panel that opened by itself goes too (#121).
+func _close_power_screen() -> void:
+	if _screen_by_power:
+		_show_screen_panel(false)
 
 
 ## Same picture as the TV in the scene: the emulated frame, or its colour.

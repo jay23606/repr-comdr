@@ -1,30 +1,36 @@
 extends PanelContainer
 ## Settings (issue #104): the player picks their own ROM images, like in other
 ## C64 emulators. The game ships none of Commodore's. Only the paths are kept.
+## Also the folder with cartridge images (#119).
 ## Preloaded, not class_name (see main.gd).
 
 signal changed
 signal workspace_reset
+
+const Cartridges = preload("res://scripts/cartridges.gd")
 
 const SLOTS := [
 	["basic", "BASIC", "8 KB, or the 16 KB BASIC+KERNAL ROM of the C64C (251913)"],
 	["kernal", "KERNAL", "8 KB, or the same 16 KB file"],
 	["chargen", "Characters", "4 KB"],
 	["disk", "Disk in the 1541-II", ".d64; without one, the disk with our test programs. Your file is never changed"],
-	["cart", "Cartridge", ".crt, or an 8 or 16 KB dump, without bank switching"],
 ]
 const GOOD := Color("9fe870")
 const BAD := Color("e05040")
 const DIM := Color(0.6, 0.6, 0.6)
-const MAX_FILE := 1 << 20
+const MAX_FILE := 2 << 20  # an EasyFlash image has a little over 1 MB
+const CARTS := "carts"  # what is being picked: not a slot but the folder
 
 var data := {}  # slot -> PackedByteArray, empty = not chosen
 var paths := {}
+var cart_dir := ""  # chosen folder, "" = the default one
 var _file := ""
 var _notes := {}
 var _names := {}
 var _result: Label
 var _dialog: FileDialog
+var _cart_name: Label
+var _cart_note: Label
 var _picking := ""
 
 
@@ -69,6 +75,21 @@ func _init() -> void:
 		_notes[s[0]] = _text(column, s[2], DIM, 12)
 		_button(grid, "Choose…", _choose.bind(s[0]))
 		_button(grid, "Clear", func() -> void: set_path(s[0], ""))
+	_text(grid, "Cartridges", Color.WHITE)
+	var carts := VBoxContainer.new()
+	carts.add_theme_constant_override("separation", 0)
+	grid.add_child(carts)
+	_cart_name = _text(carts, "", Color.WHITE)
+	_cart_name.clip_text = true
+	_cart_name.mouse_filter = Control.MOUSE_FILTER_STOP
+	_cart_note = _text(carts, "", DIM, 12)
+	if OS.has_feature("web"):
+		_button(grid, "Add…", _choose.bind(CARTS))
+		_button(grid, "Clear", clear_web_carts)
+	else:
+		_button(grid, "Folder…", _choose.bind(CARTS))
+		_button(grid, "Default", func() -> void: set_cart_dir(""))
+	visibility_changed.connect(show_carts)
 	_result = _text(box, "", DIM)
 	_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(HSeparator.new())
@@ -86,6 +107,8 @@ func load_from(file: String) -> void:
 	if cfg.load(file) == OK:
 		for s in SLOTS:
 			_read(s[0], cfg.get_value("roms", s[0], ""))
+		cart_dir = cfg.get_value("cartridges", "folder", "")
+	show_carts()
 	changed.emit()
 
 
@@ -98,6 +121,37 @@ func set_path(slot: String, path: String) -> void:
 		cfg.set_value("roms", s[0], paths[s[0]])
 	cfg.save(_file)
 	changed.emit()
+
+
+## The folder the cartridge port offers.
+func carts_folder() -> String:
+	return cart_dir if cart_dir != "" else Cartridges.default_dir()
+
+
+## Another folder with cartridges ("" = the default one), remembered.
+func set_cart_dir(dir: String) -> void:
+	cart_dir = dir
+	var cfg := ConfigFile.new()
+	cfg.load(_file)
+	cfg.set_value("cartridges", "folder", dir)
+	cfg.save(_file)
+	show_carts()
+
+
+func show_carts() -> void:
+	var dir := carts_folder()
+	var n := Cartridges.list(dir).size()
+	var web := OS.has_feature("web")
+	_cart_name.text = "in this browser" if web else dir
+	_cart_name.tooltip_text = "" if web else dir
+	_cart_note.text = ("%d .crt file(s); " % n if n > 0 else "no .crt files yet; ") \
+		+ "plug one in with a right click on the cartridge port"
+
+
+func clear_web_carts() -> void:
+	for f in Cartridges.list(Cartridges.WEB_DIR):
+		DirAccess.remove_absolute(Cartridges.WEB_DIR.path_join(f))
+	show_carts()
 
 
 ## What the bench said to the images ("" = fine).
@@ -168,16 +222,25 @@ func web_file(file_name: String, size: int, base64: String) -> void:
 		_result.text = "%s is too big." % file_name
 		_result.add_theme_color_override("font_color", BAD)
 		return
-	var folder := "user://roms/" + _picking
+	var carts := _picking == CARTS
+	if carts and file_name.get_extension().to_lower() != "crt":
+		_result.text = "%s is not a .crt file." % file_name
+		_result.add_theme_color_override("font_color", BAD)
+		return
+	var folder := Cartridges.WEB_DIR if carts else "user://roms/" + _picking
 	DirAccess.make_dir_recursive_absolute(folder)
-	for old in DirAccess.get_files_at(folder):
-		DirAccess.remove_absolute(folder.path_join(old))
+	if not carts:  # one file for a slot, but any number of cartridges
+		for old in DirAccess.get_files_at(folder):
+			DirAccess.remove_absolute(folder.path_join(old))
 	var path := folder.path_join(file_name.get_file().validate_filename())
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f != null:
 		f.store_buffer(Marshalls.base64_to_raw(base64))
 		f.close()
-	set_path(_picking, path)
+	if carts:
+		show_carts()
+	else:
+		set_path(_picking, path)
 
 
 func _choose(slot: String) -> void:
@@ -187,15 +250,22 @@ func _choose(slot: String) -> void:
 		return
 	if _dialog == null:
 		_dialog = FileDialog.new()
-		_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		_dialog.access = FileDialog.ACCESS_FILESYSTEM
 		_dialog.use_native_dialog = true
 		_dialog.file_selected.connect(func(path: String) -> void: set_path(_picking, path))
+		_dialog.dir_selected.connect(set_cart_dir)
 		add_child(_dialog)
-	_dialog.title = "Choose the image: " + slot
-	for s in SLOTS:
-		if paths[s[0]] != "":
-			_dialog.current_dir = paths[s[0]].get_base_dir()
+	if slot == CARTS:
+		_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+		_dialog.title = "Choose the folder with cartridges"
+		if DirAccess.dir_exists_absolute(carts_folder()):
+			_dialog.current_dir = carts_folder()
+	else:
+		_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_dialog.title = "Choose the image: " + slot
+		for s in SLOTS:
+			if paths[s[0]] != "":
+				_dialog.current_dir = paths[s[0]].get_base_dir()
 	_dialog.popup_centered(Vector2i(900, 600))
 
 

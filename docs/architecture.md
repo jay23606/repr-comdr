@@ -14,6 +14,7 @@ crates/
     src/sim.rs             vyhodnocení: napájecí větve, signály, příznaky, měření
     src/pla.rs             paměťová mapa C64 podle PLA
     src/machine.rs         běžící stroj: CPU 6510 (crate mos6502) na sběrnici C64 se závadami
+    src/cartridge.rs       cartridge: obrazy .crt a přepínání bank
     src/asm.rs             vlastní dvouprůchodový assembler 6502
     src/firmware.rs        obsah desky ROM: vlastní KERNAL (U4) a znaková ROM (U5)
     src/bin/diagcart.rs    zapíše diagnostickou cartridge do .crt/.bin
@@ -110,9 +111,19 @@ Originální KERNAL potřebuje přerušení: CIA 1 (časovače A/B, i B počíta
 a raster VIC-II táhnou /IRQ, CIA 2 a klávesa RESTORE /NMI. TOD, sprity, bitmapa
 a kolize zatím chybí. S vlastním BASICem se obraz posuzuje jen do prvního
 stisku klávesy, pak platí poslední verdikt (program si s obrazem může dělat
-cokoli). Vyhodnocení opravy běží vždy s naším firmwarem. Cartridge (.crt typu 0
-nebo 8/16KB obraz) jde vybrat také a zapojit tlačítkem „Own cart“. Klávesy
+cokoli). Vyhodnocení opravy běží vždy s naším firmwarem. Klávesy
 PC převádí `c64_keys.gd` podle napsaného znaku.
+
+**Cartridge hráče (#119, #120).** Menu konektoru CN6 (nebo tlačítko „Own cart“)
+nabídne soubory `.crt` ze složky `cartridges` vedle hry (na Macu vedle `.app`,
+ze zdrojáků `game/cartridges`, na webu soubory přidané v Settings a uložené v
+prohlížeči); v Settings jde vybrat jiná složka (`game/scripts/cartridges.gd`).
+Přepínání bank je v `cartridge.rs`: `Mapper` = druh desky, `CartPort` = živý
+stav registrů, linek /GAME a /EXROM. Umí CRT typ 0, 5 Ocean, 7 Fun Play,
+8 Super Games, 15 C64 Game System, 17 Dinamic, 19 Magic Desk a 32 EasyFlash
+(bez zápisu do flash). Registry podle CRT.TXT Petera Scheperse a EasyFlash
+Programmer's Guide. Freezery (Action Replay, Final Cartridge III, Retro Replay)
+zatím ne. Hry z cartridge narazí na to, že VIC-II neumí sprity ani bitmapu.
 
 **Klávesnice a case (#10).** Klávesnice je součástka `KB1` (druh `keyboard`,
 mimo desku, na zástrčce jako zdroj); piny odpovídají CN1. Závady: `dead_key`
@@ -281,13 +292,14 @@ zabarvený teplem (>150 °C). Mrtvý čip vypadá jako dobrý. 1 bod.
 Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F9 zapne plovoucí
 panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
-Zapnutí C64 ho otevře samo (#112). Pravé tlačítko na něm otevře kruhové menu:
+Zapnutí C64 ho otevře samo (#112) a vypnutí ho zase zavře, pokud ho neotevřel
+hráč (#121). Pravé tlačítko na něm otevře kruhové menu:
 zvětšení 2× a 4× (co se nevejde mezi boční panely, se ořízne a obrazem se dá
 posouvat tažením), hlasitost po 10 % a ztlumení.
 
-Zapínání (#110): menu konektoru CN7 nebo zástrčky v něm má „Power on/off“,
+Zapínání (#110, #122): menu vypínače SW1, konektoru CN7 i zástrčky v něm má „Power on/off“,
 ale jen když je kabel zdroje zapojený, a také zapojení a odpojení zdroje
-(`power_cable.gd`). Tlačítko v panelu MACHINE a menu desky kabel neřeší:
+(`power_cable.gd`). Klávesnici stejně odpojí a zapojí menu konektoru CN1 (#118). Tlačítko v panelu MACHINE a menu desky kabel neřeší:
 odpojený zdroj při zapnutí samy zapojí (za běžný bod).
 
 Pracovní plocha (#113, `game/scripts/workspace.gd`): levé tažení za věc na

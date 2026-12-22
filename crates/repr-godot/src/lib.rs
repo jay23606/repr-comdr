@@ -29,8 +29,6 @@ pub struct RepairBench {
     /// ROM contents for the board, kept from job to job.
     #[init(val = Firmware::open())]
     firmware: std::sync::Arc<Firmware>,
-    /// The player's own cartridge image.
-    own_cart: Option<Cartridge>,
     /// The disk for the 1541-II: our tools or the player's own image. While
     /// the drive is plugged in, the disk is in there.
     #[init(val = disk_tools::disk())]
@@ -551,23 +549,26 @@ impl RepairBench {
         let cart = match kind.to_string().as_str() {
             "diag" => Cartridge::diagnostic(),
             "sid" => Cartridge::sid_test(),
-            "own" => match &self.own_cart {
-                Some(c) => c.clone(),
-                None => return GString::from("choose a cartridge image in the settings first"),
-            },
             k => return GString::from(format!("unknown cartridge {k}").as_str()),
         };
-        let Some(s) = self.sim.as_mut() else {
-            return GString::from("no case loaded");
-        };
-        let label = format!("Plug {}", cart.name);
-        match s.insert_cartridge(cart) {
-            Ok(()) => {
-                self.charge(&label, effort::COST_CARTRIDGE);
-                GString::new()
-            }
+        self.plug_cart(cart)
+    }
+
+    /// Plug in a cartridge from an image file (machine off): .crt, or a raw
+    /// 8 or 16 KB dump. "" or the reason.
+    #[func]
+    fn insert_cart_file(&mut self, name: GString, data: PackedByteArray) -> GString {
+        match Cartridge::from_file(&name.to_string(), data.as_slice()) {
+            Ok(c) => self.plug_cart(c),
             Err(e) => GString::from(e.as_str()),
         }
+    }
+
+    /// Name of the cartridge in the port, "" = none.
+    #[func]
+    fn cart_name(&self) -> GString {
+        let cart = self.sim.as_ref().and_then(|s| s.cartridge());
+        GString::from(cart.map_or("", |c| c.name.as_str()))
     }
 
     /// The player's ROM images, used from the next power-on; empty = our open
@@ -596,23 +597,6 @@ impl RepairBench {
     #[func]
     fn has_basic(&self) -> bool {
         self.firmware.has_basic()
-    }
-
-    /// The player's cartridge image for `insert_cart("own")`; no data takes
-    /// it away. "" or the reason.
-    #[func]
-    fn set_own_cart(&mut self, name: GString, data: PackedByteArray) -> GString {
-        self.own_cart = None;
-        if data.is_empty() {
-            return GString::new();
-        }
-        match Cartridge::from_file(&name.to_string(), data.as_slice()) {
-            Ok(c) => {
-                self.own_cart = Some(c);
-                GString::new()
-            }
-            Err(e) => GString::from(e.as_str()),
-        }
     }
 
     /// Plug the 1541-II into the serial port, which switches it on, or pull
@@ -1272,6 +1256,20 @@ impl RepairBench {
         let disk = self.sim.as_ref().and_then(|s| s.drive()?.disk());
         if let Some(d) = disk {
             self.disk = d.clone();
+        }
+    }
+
+    fn plug_cart(&mut self, cart: Cartridge) -> GString {
+        let Some(s) = self.sim.as_mut() else {
+            return GString::from("no case loaded");
+        };
+        let label = format!("Plug {}", cart.name);
+        match s.insert_cartridge(cart) {
+            Ok(()) => {
+                self.charge(&label, effort::COST_CARTRIDGE);
+                GString::new()
+            }
+            Err(e) => GString::from(e.as_str()),
         }
     }
 
