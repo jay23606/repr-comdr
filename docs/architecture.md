@@ -92,9 +92,11 @@ vadném bajtu, takže vadná horní RAM ukáže méně „BYTES FREE“; zdravá
 38911), nastavení VIC-II, úvodní řádek, „READY.“ a blikající kurzor. KERNAL
 čte **klávesnici** (matice 8×8 přes CIA 1: PA vybírá sloupec, PB čte řádky)
 a píše znaky na obrazovku od 7. řádku (písmena, číslice, mezera, RETURN, DEL).
-Ve hře klávesa F3 (nebo „Type on the C64“ v panelu VIEW) udělá z klávesnice PC
+Ve hře klávesa F10 (nebo „Type on the C64“ v panelu VIEW) udělá z klávesnice PC
 klávesnici C64. Totéž platí, dokud je klávesnice C64 vybraný díl (#111): klik
-na ni ji označí, klik vedle nebo Escape psaní ukončí. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
+na ni ji označí, klik vedle nebo Escape psaní ukončí. F1–F8 patří
+C64 (sudé se SHIFT), hra sama používá jen F9 a výš (#114): F9 panel obrazovky,
+F10 psaní. Zaseknutý pin portu CIA 1 tak umlčí celý řádek kláves.
 Referenční deska klávesy nedostává, proto se po psaní obraz porovnává jen nad
 oblastí psaní. BASIC v něm není. V U5 je **vlastní znaková ROM**: náš font
 5×7, malá písmena, vlastní grafické znaky a inverzní poloviny jako na skutečném
@@ -276,7 +278,7 @@ vady (`sim/inspect.rs`): prasklý spoj u pinu, vyboulený elektrolyt s
 usazeninou, propálená pojistka, spálené místo na zkratovaném čipu, díl
 zabarvený teplem (>150 °C). Mrtvý čip vypadá jako dobrý. 1 bod.
 
-Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F2 zapne plovoucí
+Panel obrazovky (#27): skupina VIEW v panelu nástrojů nebo F9 zapne plovoucí
 panel s obrazem TV zpříma (bez perspektivy scény), 1,25× rámec VIC-II
 384×272, tažením za titulek se přesouvá. Ukazuje totéž co TV ve scéně.
 Zapnutí C64 ho otevře samo (#112). Pravé tlačítko na něm otevře kruhové menu:
@@ -473,7 +475,7 @@ Test hlídá, že každý díl desky 250469 má aspoň jeden odkaz.
    větve 9 V AC, ověřit odběry čipů proti datasheetům.
 3. **Emulace:** ~~CPU 6510 na sběrnici se závadami, diagnostická ROM, vlastní
    KERNAL a znaková ROM~~ (hotovo, viz výše), ~~klávesnice~~ (hotovo). ~~jednoduchý
-   monitor~~ (hotovo: v F3 režimu `M aaaa` vypíše 8 bajtů, `W aaaa xx` zapíše
+   monitor~~ (hotovo: v režimu psaní (F10) `M aaaa` vypíše 8 bajtů, `W aaaa xx` zapíše
    bajt, jinak „?“; BASIC zatím ne), ~~rolování~~ (hotovo: pod posledním řádkem
    se vstupní oblast, řádky 6–24, posune o řádek nahoru; úvodní text zůstává). Dál: časování po cyklech (VIC-II krade cykly);
    ~~závady adresních linek DRAM~~ (hotovo), ~~zaseknuté datové piny

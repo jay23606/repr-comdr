@@ -847,7 +847,7 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 			if t[0] == "screen_panel":
 				ui.screen_toggle = Button.new()
 				ui.screen_toggle.toggle_mode = true
-				ui.screen_toggle.text = "Screen panel (F2)"
+				ui.screen_toggle.text = "Screen panel (F9)"
 				ui.screen_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				ui.screen_toggle.tooltip_text = "A floating panel with the TV picture, straight on. Drag it by its title."
 				ui.screen_toggle.toggled.connect(_show_screen_panel)
@@ -884,10 +884,11 @@ func _build_tools_panel(layer: CanvasLayer) -> void:
 			if t[0] == "type":
 				ui.type_toggle = Button.new()
 				ui.type_toggle.toggle_mode = true
-				ui.type_toggle.text = "Type on the C64 (F3)"
+				ui.type_toggle.text = "Type on the C64 (F10)"
 				ui.type_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				ui.type_toggle.tooltip_text = ("Your keyboard becomes the C64 keyboard. Camera keys are off meanwhile.\n"
-					+ "Tab: RUN/STOP   Page Up: RESTORE   Left Alt: C=   F3 or Escape to stop.")
+					+ "Tab: RUN/STOP   Page Up: RESTORE   Left Alt: C=   F1-F8: as on the C64\n"
+					+ "F10 or Escape to stop.")
 				ui.type_toggle.toggled.connect(_on_typing)
 				box.add_child(ui.type_toggle)
 				continue
@@ -1923,7 +1924,7 @@ func _put_tools_away() -> bool:
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or event.echo:
 		return
-	if event.pressed and event.keycode == KEY_F3 and ui.has("type_toggle"):
+	if event.pressed and event.keycode == KEY_F10 and ui.has("type_toggle"):
 		ui.type_toggle.button_pressed = not ui.type_toggle.button_pressed
 		get_viewport().set_input_as_handled()
 		return
@@ -1933,9 +1934,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _typing():
 		return
+	if event.keycode == KEY_F9:  # the screen panel, also while typing
+		return
 	if not ui.type_toggle.button_pressed:  # by the selected keyboard only
-		if event.keycode == KEY_F2:
-			return
 		if event.pressed and event.keycode == KEY_ESCAPE:
 			_select("")
 			get_viewport().set_input_as_handled()
@@ -1944,7 +1945,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## The PC keyboard types on the C64: switched on with F3, or while the C64's
+## The PC keyboard types on the C64: switched on with F10, or while the C64's
 ## keyboard is the selected part (#111).
 func _typing() -> bool:
 	if not ui.has("type_toggle"):
@@ -2457,7 +2458,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN:
 				cam_dist = minf(CAM_DIST_MAX, cam_dist * 1.1)
 				_update_camera()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_F2:
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		_show_screen_panel(not ui.screen_panel.visible)
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		cam_target = CAM_TARGET_HOME
