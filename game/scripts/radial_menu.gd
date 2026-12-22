@@ -107,6 +107,8 @@ func _draw() -> void:
 		draw_colored_polygon(ring, fill)
 		var edge := Vector2.from_angle(from)
 		draw_line(center + edge * INNER, center + edge * OUTER, Color(0.45, 0.45, 0.5), 1.5, true)
+	for i in n:  # over all the segments: a wide label may reach into the next one
+		var usable: bool = items[i].why == ""
 		var lines := _wrap(font, items[i].label)
 		if items[i].cost >= 0:
 			lines.append("·%d" % items[i].cost)

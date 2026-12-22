@@ -1039,21 +1039,16 @@ func _initialize() -> void:
 	check(again.data.kernal == fake_kernal, "the choice is remembered")
 	again.free()
 	scene.ui.power.button_pressed = false
-	scene.ui.own_cart.button_pressed = true
-	check(scene.bench.cart_kind() == "" and scene.ui.log.text.contains("settings"), scene.ui.log.text)
-	st.set_path("cart", save.call("test_cart.bin", fake_basic))
-	scene.ui.own_cart.button_pressed = true
-	check(scene.bench.cart_kind() == "own", "own cartridge plugged in")
-	scene.ui.own_cart.button_pressed = false
+	_cartridge_tests(scene, st, fake_basic)
 	st._picking = "kernal"
 	st.web_file("my kernal.bin", fake_kernal.size(), Marshalls.raw_to_base64(fake_kernal))
 	check(st.data.kernal == fake_kernal and st.paths.kernal == "user://roms/kernal/my kernal.bin",
 		"a file from the browser: " + st.paths.kernal)
 	DirAccess.remove_absolute(st.paths.kernal)
-	for slot in ["basic", "kernal", "cart"]:
+	for slot in ["basic", "kernal"]:
 		st.set_path(slot, "")
 	check(not scene.bench.has_basic(), "cleared: our own KERNAL again")
-	for name in ["test_basic.bin", "test_kernal.bin", "test_chargen.bin", "test_cart.bin", "test_settings.cfg"]:
+	for name in ["test_basic.bin", "test_kernal.bin", "test_chargen.bin", "test_settings.cfg"]:
 		DirAccess.remove_absolute("user://" + name)
 
 	# The 1541-II (#106): the cable switches it on, the light shows the self test.
@@ -1197,7 +1192,8 @@ func _workspace_tests(scene: Node) -> void:
 	menu.choose(find.call("Unplug the supply"))
 	check(not scene.bench.is_removed("PSU"), "the live supply stays plugged in")
 	menu.choose(find.call("Power off"))
-	check(not scene.bench.is_powered() and scene.ui.screen_panel.visible, "power off at CN7, the panel stays")
+	check(not scene.bench.is_powered() and not scene.ui.screen_panel.visible,
+		"power off at CN7 closes the panel that opened by itself (#121)")
 	scene._part_menu(at, "CN7")
 	menu.choose(find.call("Unplug the supply"))
 	check(scene.bench.is_removed("PSU"), "supply unplugged")
@@ -1208,6 +1204,41 @@ func _workspace_tests(scene: Node) -> void:
 	scene.ui.power.button_pressed = true
 	check(scene.bench.is_powered() and scene.bench.power_led() and not scene.bench.is_removed("PSU"),
 		"the MACHINE panel needs no cable")
+
+	# #121: a panel the player opened stays, also when it was closed meanwhile.
+	scene.ui.power.button_pressed = false
+	check(not scene.ui.screen_panel.visible, "MACHINE panel: off closes it too")
+	scene._show_screen_panel(true)
+	scene.ui.power.button_pressed = true
+	scene.ui.power.button_pressed = false
+	check(scene.ui.screen_panel.visible, "the player's own panel stays")
+	scene._show_screen_panel(false)
+	scene.ui.power.button_pressed = true
+	scene._load_case("004_char_rom")
+	check(not scene.ui.screen_panel.visible, "a new job starts without it")
+
+	# #122: the switch itself.
+	scene._part_menu(at, "SW1")
+	menu.choose(find.call("Power on"))
+	check(scene.bench.is_powered(), "power on at SW1")
+	scene._part_menu(at, "SW1")
+	menu.choose(find.call("Power off"))
+	check(not scene.bench.is_powered(), "power off at SW1")
+
+	# #118: the keyboard's cable at CN1.
+	scene._part_menu(at, "CN1")
+	menu.choose(find.call("Unplug the keyboard"))
+	check(scene.bench.is_removed("KB1") and scene.ui.log.text.contains("keyboard"), "keyboard unplugged: " + scene.ui.log.text)
+	scene.ui.power.button_pressed = true
+	scene._part_menu(at, "CN1")
+	menu.choose(find.call("Plug in the keyboard"))
+	check(scene.bench.is_removed("KB1"), "not while the machine is on")
+	menu.close()
+	scene.ui.power.button_pressed = false
+	scene._part_menu(at, "CN1")
+	menu.choose(find.call("Plug in the keyboard"))
+	check(not scene.bench.is_removed("KB1"), "keyboard plugged in")
+	scene.ui.power.button_pressed = true
 
 	# #112
 	scene._screen_menu(at)
@@ -1348,3 +1379,71 @@ func _workspace_tests(scene: Node) -> void:
 	again.load_from(scene.settings_path)
 	check(again.places.is_empty(), "also in the file")
 	DirAccess.remove_absolute(scene.settings_path)
+
+
+## #119, #120: the player's cartridges from a folder, at the connector CN6.
+func _cartridge_tests(scene: Node, st: Node, rom: PackedByteArray) -> void:
+	var menu: Control = scene.ui.menu
+	var labels := func() -> Array: return menu.items.map(func(i: Dictionary) -> String: return i.label)
+	var at := Vector2(600, 400)
+	var dir := ProjectSettings.globalize_path("user://test_carts")
+	DirAccess.make_dir_recursive_absolute(dir)
+	st.set_cart_dir(dir)
+	scene._cart_menu(at)
+	check(labels.call() == ["Diag cart", "SID test cart", "Add files"], "empty folder: %s" % [labels.call()])
+	menu.close()
+	# Magic Desk with two banks, and one of a kind the game does not know.
+	var crt := func(type: int) -> PackedByteArray:
+		var d := "C64 CARTRIDGE   ".to_ascii_buffer()
+		d.append_array([0, 0, 0, 0x40, 1, 0, 0, type])
+		d.resize(0x40)
+		for bank in 2:
+			d.append_array("CHIP".to_ascii_buffer())
+			d.append_array([0, 0, 0x20, 0x10, 0, 0, 0, bank, 0x80, 0, 0x20, 0])
+			d.append_array(rom)
+		return d
+	var names := ["Freezer.crt", "Magic_Desk-game.CRT"]
+	for i in 7:
+		names.append("Game %d.crt" % i)
+	names.append("notes.txt")
+	for n: String in names:
+		var f := FileAccess.open(dir.path_join(n), FileAccess.WRITE)
+		f.store_buffer(crt.call(1 if n == "Freezer.crt" else 19))
+		f.close()
+	st.show_carts()
+	check(st._cart_note.text.begins_with("9 .crt"), "Settings count the files: " + st._cart_note.text)
+	scene._part_menu(at, "CN6")
+	menu.choose(labels.call().find("Plug in a cartridge"))
+	check(menu.visible and labels.call()[0] == "Freezer" and labels.call()[6] == "More…", "first page: %s" % [labels.call()])
+	menu.choose(0)
+	check(scene.bench.cart_kind() == "" and scene.ui.log.text.contains("freezer"), scene.ui.log.text)
+	scene._cart_menu(at)
+	menu.choose(6)
+	check(labels.call()[2] == "Magic Desk game", "second page: %s" % [labels.call()])
+	menu.choose(2)
+	check(scene.bench.cart_kind() == "own" and scene.bench.cart_name() == "Magic_Desk-game.CRT", scene.ui.log.text)
+	check(scene.ui.own_cart.button_pressed, "the tools panel shows it")
+	scene._part_menu(at, "CN6")
+	menu.choose(labels.call().find("Pull the cartridge"))
+	check(not scene.bench.has_cart(), "pulled out")
+	scene.ui.own_cart.button_pressed = true
+	check(menu.visible and not scene.ui.own_cart.button_pressed, "the panel's button asks which one")
+	menu.close()
+	var again: Node = load("res://scripts/rom_settings.gd").new()
+	again.load_from(scene.settings_path)
+	check(again.carts_folder() == dir, "the folder is remembered")
+	again.free()
+	st.set_cart_dir("")
+	check(st.carts_folder().ends_with("game/cartridges"), "default folder: " + st.carts_folder())
+	var beside: Callable = scene.Cartridges.beside
+	check(beside.call("/games/repr/repr-comdr.x86_64") == "/games/repr/cartridges"
+		and beside.call("/Applications/repr-comdr.app/Contents/MacOS/repr-comdr") == "/Applications/cartridges",
+		"beside the game, on a Mac beside the .app")
+	for n: String in names:
+		DirAccess.remove_absolute(dir.path_join(n))
+	st._picking = st.CARTS
+	st.web_file("web game.crt", rom.size(), Marshalls.raw_to_base64(rom))
+	check(scene.Cartridges.list(scene.Cartridges.WEB_DIR) == ["web game.crt"], "a cartridge added in the browser")
+	st.clear_web_carts()
+	check(scene.Cartridges.list(scene.Cartridges.WEB_DIR).is_empty(), "and cleared")
+	DirAccess.remove_absolute(dir)

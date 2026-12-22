@@ -19,6 +19,7 @@
 
 pub mod asm;
 pub mod board;
+pub mod cartridge;
 pub mod case;
 pub mod d64;
 pub mod disk_tools;

@@ -240,6 +240,10 @@ package() {  # package <target>: add docs, archive into build/dist
   mkdir -p "$DIST"
   cp LICENSE THIRD_PARTY.md "$dir/"
   printf '%s %s (%s), built %s\n' "$APP" "$VERSION" "$REV" "$(date -u +%F)" >"$dir/VERSION.txt"
+  if [[ $1 != web ]]; then  # where the game looks for .crt files
+    mkdir -p "$dir/cartridges"
+    cp game/cartridges/README.txt "$dir/cartridges/"
+  fi
   rm -f "$DIST/$name".*
   case "$1" in
     linux)
@@ -247,7 +251,7 @@ package() {  # package <target>: add docs, archive into build/dist
       tar -C "$OUT" -czf "$DIST/$name.tar.gz" --transform "s|^linux|$name|" linux ;;
     macos)  # Godot already produced a .zip with the .app; add the docs to it
       mv "$dir/$APP.zip" "$DIST/$name.zip"
-      (cd "$dir" && zip -q "$DIST/$name.zip" LICENSE THIRD_PARTY.md VERSION.txt) ;;
+      (cd "$dir" && zip -qr "$DIST/$name.zip" LICENSE THIRD_PARTY.md VERSION.txt cartridges) ;;
     *)
       (cd "$OUT" && rm -rf "$name" && cp -R "$1" "$name" && zip -qr "$DIST/$name.zip" "$name" && rm -rf "$name") ;;
   esac

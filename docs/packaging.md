@@ -17,7 +17,8 @@ Volby: `--install-godot` (stáhne Godot a export šablony, ~1 GB, ověří SHA-5
 Co skript dělá: `cargo test`, debug build knihovny pro editor, import projektu,
 pak pro každý cíl release build Rust knihovny na místo, které čeká
 `game/repr_comdr.gdextension`, export Godotem podle `game/export_presets.cfg`
-a zabalení spolu s `LICENSE`, `THIRD_PARTY.md` a `VERSION.txt` (verze z
+a zabalení spolu s `LICENSE`, `THIRD_PARTY.md`, složkou `cartridges/` (jen
+návod, sem hráč dává své `.crt`) a `VERSION.txt` (verze z
 `Cargo.toml` + commit). Testovací skripty `game/tests/` se do balíčku nedávají.
 
 Verze Godotu je v `GODOT_VERSION` (stejně jako v `dev-build.sh` a CI). Šablony

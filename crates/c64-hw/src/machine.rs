@@ -21,8 +21,10 @@ use mos6502::memory::Bus;
 
 use std::sync::Arc;
 
+use crate::cartridge::CartPort;
+pub use crate::cartridge::Cartridge;
 use crate::drive::{Drive, Pulls};
-use crate::firmware::{self, Firmware};
+use crate::firmware::Firmware;
 use crate::pla::{self, Lines, Target};
 use crate::sid::Sid;
 use crate::sim::LogicLevel;
@@ -177,144 +179,6 @@ impl Wiring {
             sid_filter: [crate::sid::FilterCap::NOMINAL; 2],
             serial: true,
         }
-    }
-}
-
-/// A cartridge in the expansion port.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cartridge {
-    pub name: String,
-    /// Ultimax mode: /GAME low, /EXROM high; ROMH at $E000.
-    pub ultimax: bool,
-    /// 8 KB at $8000, empty = not fitted.
-    pub roml: Vec<u8>,
-    /// 8 KB at $E000 (Ultimax) or $A000, empty = not fitted.
-    pub romh: Vec<u8>,
-}
-
-impl Cartridge {
-    /// Our own diagnostic cartridge (rom/diag.s), assembled on the fly.
-    pub fn diagnostic() -> Cartridge {
-        Cartridge {
-            name: "repr-comdr diagnostic cartridge".into(),
-            ultimax: true,
-            roml: Vec::new(),
-            romh: firmware::diag_romh().to_vec(),
-        }
-    }
-
-    /// Our own SID test cartridge (rom/sidtest.s): scales on every voice
-    /// and waveform, then a volume sweep.
-    pub fn sid_test() -> Cartridge {
-        Cartridge {
-            name: "repr-comdr SID test cartridge".into(),
-            ultimax: true,
-            roml: Vec::new(),
-            romh: firmware::sidtest_romh().to_vec(),
-        }
-    }
-
-    /// A cartridge image: a .crt file of a plain cartridge (8 KB, 16 KB or
-    /// Ultimax, no bank switching) or a raw dump of $8000 with 8 or 16 KB.
-    pub fn from_file(name: &str, data: &[u8]) -> Result<Cartridge, String> {
-        let mut cart = Cartridge {
-            name: name.into(),
-            ultimax: false,
-            roml: Vec::new(),
-            romh: Vec::new(),
-        };
-        if !data.starts_with(b"C64 CARTRIDGE   ") {
-            match data.len() {
-                0x2000 => cart.roml = data.to_vec(),
-                0x4000 => {
-                    cart.roml = data[..0x2000].to_vec();
-                    cart.romh = data[0x2000..].to_vec();
-                }
-                n => return Err(format!("{n} bytes: not a .crt file, nor 8 or 16 KB of ROM")),
-            }
-            return Ok(cart);
-        }
-        let short = || "the .crt file is cut short".to_string();
-        let be16 = |at: usize| {
-            data.get(at..at + 2)
-                .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
-                .ok_or_else(short)
-        };
-        let be32 = |at: usize| Ok::<_, String>((be16(at)? << 16) | be16(at + 2)?);
-        if be16(0x16)? != 0 {
-            return Err("cartridges with bank switching are not supported yet".into());
-        }
-        let lines = data.get(0x18..0x1A).ok_or_else(short)?;
-        cart.ultimax = lines[0] != 0 && lines[1] == 0;
-        let mut at = be32(0x10)?;
-        while at < data.len() {
-            let (len, load, size) = (be32(at + 4)?, be16(at + 0x0C)?, be16(at + 0x0E)?);
-            let rom = data.get(at + 0x10..at + 0x10 + size).ok_or_else(short)?;
-            if data[at..at + 4] != *b"CHIP" || size == 0 || size > 0x4000 {
-                return Err("the .crt file is damaged".into());
-            }
-            // Smaller ROMs repeat inside their 8 KB window.
-            let window = |r: &[u8]| r.iter().copied().cycle().take(0x2000).collect::<Vec<u8>>();
-            match load {
-                0x8000 => {
-                    cart.roml = window(&rom[..size.min(0x2000)]);
-                    if size > 0x2000 {
-                        cart.romh = window(&rom[0x2000..]);
-                    }
-                }
-                0xA000 | 0xE000 => cart.romh = window(&rom[..size.min(0x2000)]),
-                // A 4 KB Ultimax ROM at the very top.
-                0xF000 => cart.romh = window(&rom[..size.min(0x1000)]),
-                a => {
-                    return Err(format!(
-                        "the cartridge has a ROM at ${a:04X}, not supported"
-                    ));
-                }
-            }
-            at += len.max(0x10);
-        }
-        if cart.roml.is_empty() && cart.romh.is_empty() {
-            return Err("the .crt file has no ROM in it".into());
-        }
-        Ok(cart)
-    }
-
-    /// /GAME and /EXROM as the cartridge ties them (true = high).
-    fn game_exrom(&self) -> (bool, bool) {
-        if self.ultimax {
-            (false, true)
-        } else {
-            (self.romh.is_empty(), false)
-        }
-    }
-
-    /// The cartridge as a .crt file (the format C64 emulators and the C64
-    /// Ultimate load), so the same ROM runs on real hardware.
-    pub fn to_crt(&self) -> Vec<u8> {
-        let mut v = Vec::with_capacity(0x40 + 0x10 + self.romh.len());
-        v.extend_from_slice(b"C64 CARTRIDGE   ");
-        v.extend_from_slice(&0x40u32.to_be_bytes());
-        v.extend_from_slice(&0x0100u16.to_be_bytes()); // version 1.0
-        v.extend_from_slice(&0u16.to_be_bytes()); // hardware type 0: normal
-        // EXROM and GAME line state: 0 = active (low).
-        let (exrom, game) = if self.ultimax { (1u8, 0u8) } else { (0, 1) };
-        v.push(exrom);
-        v.push(game);
-        v.extend_from_slice(&[0; 6]);
-        let mut name = [0u8; 32];
-        for (d, s) in name.iter_mut().zip(self.name.to_ascii_uppercase().bytes()) {
-            *d = s;
-        }
-        v.extend_from_slice(&name);
-        v.extend_from_slice(b"CHIP");
-        v.extend_from_slice(&(0x10 + self.romh.len() as u32).to_be_bytes());
-        v.extend_from_slice(&0u16.to_be_bytes()); // ROM
-        v.extend_from_slice(&0u16.to_be_bytes()); // bank 0
-        let load: u16 = if self.ultimax { 0xE000 } else { 0xA000 };
-        v.extend_from_slice(&load.to_be_bytes());
-        v.extend_from_slice(&(self.romh.len() as u16).to_be_bytes());
-        v.extend_from_slice(&self.romh);
-        v
     }
 }
 
@@ -611,6 +475,8 @@ pub struct C64Bus {
     wiring: Wiring,
     fw: Arc<Firmware>,
     cart: Option<Cartridge>,
+    /// What the cartridge's logic was last told.
+    port: CartPort,
     ram: Vec<u8>,
     color: [u8; 1024],
     /// Pressed keys: bit r of `keys[c]` = key at keyboard column c, row r.
@@ -714,6 +580,7 @@ impl C64Bus {
         C64Bus {
             wiring,
             fw,
+            port: CartPort::new(cart.as_ref()),
             cart,
             ram,
             color: [0; 1024],
@@ -738,16 +605,12 @@ impl C64Bus {
     fn lines(&self) -> Lines {
         // Port pins that are inputs are pulled up.
         let p = self.port_data | !self.port_ddr;
-        let (game, exrom) = self
-            .cart
-            .as_ref()
-            .map_or((true, true), Cartridge::game_exrom);
         Lines {
             loram: p & 1 != 0,
             hiram: p & 2 != 0,
             charen: p & 4 != 0,
-            game,
-            exrom,
+            game: self.port.game,
+            exrom: self.port.exrom,
         }
     }
 
@@ -821,9 +684,8 @@ impl C64Bus {
         }
         let l = self.lines();
         let ultimax = l.ultimax();
-        let rom = |r: &[u8]| r.get((addr & 0x1FFF) as usize).copied();
-        let romh = |s: &Self| s.cart.as_ref().and_then(|c| rom(&c.romh));
-        let roml = |s: &Self| s.cart.as_ref().and_then(|c| rom(&c.roml));
+        let romh = |s: &Self| s.cart.as_ref().and_then(|c| s.port.romh(c, addr));
+        let roml = |s: &Self| s.cart.as_ref().and_then(|c| s.port.roml(c, addr));
         if ultimax {
             return match addr {
                 0x0000..=0x0FFF => {
@@ -971,7 +833,9 @@ impl C64Bus {
             }
             _ => {
                 self.select(Some(Sig::Io));
-                (0, 0)
+                let cart = self.cart.as_ref();
+                let v = cart.and_then(|c| self.port.io_read(c, addr));
+                v.map_or((0, 0), |v| (v, 0xFF))
             }
         }
     }
@@ -1046,7 +910,12 @@ impl C64Bus {
                     self.cia2.write((addr & 0x0F) as u8, val, now);
                 }
             }
-            _ => self.select(Some(Sig::Io)),
+            _ => {
+                self.select(Some(Sig::Io));
+                if let Some(c) = &self.cart {
+                    self.port.io_write(c, addr, val);
+                }
+            }
         }
     }
 
@@ -1074,7 +943,7 @@ impl C64Bus {
             return self
                 .cart
                 .as_ref()
-                .and_then(|c| c.romh.get((0x1000 | (va & 0x0FFF)) as usize).copied())
+                .and_then(|c| self.port.romh(c, 0x1000 | (va & 0x0FFF)))
                 .unwrap_or(0xFF);
         }
         if !ultimax && bank & 1 == 0 && va & 0x3000 == 0x1000 {
@@ -1854,7 +1723,8 @@ start:  lda #$42
         cli
 loop:   jmp loop
 ";
-        let rom = |src: &str, at: u16| firmware::assemble_builtin("test", src).window(at, 0x2000);
+        let rom =
+            |src: &str, at: u16| crate::firmware::assemble_builtin("test", src).window(at, 0x2000);
         Firmware::from_images(&rom(basic, 0xA000), &rom(kernal, 0xE000), &[]).unwrap()
     }
 
@@ -1900,28 +1770,6 @@ loop:   jmp loop
         assert_eq!(c.read(6, 25, 0), 0);
         assert_eq!(c.read(0x0D, 35, 0), 3, "the third time B fires");
         assert_eq!(c.read(0x0D, 35, 0), 0, "reading clears the flags");
-    }
-
-    #[test]
-    fn cartridge_files() {
-        let rom = |v: u8| vec![v; 0x2000];
-        let c = Cartridge::from_file("8k", &rom(1)).unwrap();
-        assert_eq!((c.roml.len(), c.romh.len(), c.ultimax), (0x2000, 0, false));
-        let c = Cartridge::from_file("16k", &[rom(1), rom(2)].concat()).unwrap();
-        assert_eq!((c.roml[0], c.romh[0]), (1, 2));
-        // Our own .crt comes back as it was.
-        let diag = Cartridge::diagnostic();
-        let again = Cartridge::from_file(&diag.name, &diag.to_crt()).unwrap();
-        assert_eq!(again, diag);
-        assert!(Cartridge::from_file("cut", &diag.to_crt()[..100]).is_err());
-        assert!(Cartridge::from_file("text", b"hello").is_err());
-        let mut banked = diag.to_crt();
-        banked[0x17] = 5;
-        assert!(
-            Cartridge::from_file("ocean", &banked)
-                .unwrap_err()
-                .contains("bank")
-        );
     }
 
     #[test]
