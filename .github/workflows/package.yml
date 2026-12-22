@@ -1,5 +1,6 @@
 # Distributable packages (docs/packaging.md). Run by hand from the Actions tab,
-# or by pushing a tag v*. Archives are attached to the run as artifacts.
+# or by pushing a tag v*. Archives are attached to the run as artifacts; a tag
+# also publishes them as a GitHub release.
 name: Package
 
 on:
@@ -62,3 +63,30 @@ jobs:
           name: repr-comdr-${{ matrix.name == 'Web' && 'Web' || runner.os }}
           path: build/dist/*
           if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version in Cargo.toml
+        run: grep -qx "version = \"${TAG#v}\"" Cargo.toml
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        run: |
+          cd dist
+          ls -l
+          [ "$(ls | wc -l)" = 4 ]    # linux, windows, macos, web
+          sha256sum -- * > SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "repr-comdr ${TAG#v}" --notes-file ../.github/release-notes.md -- *

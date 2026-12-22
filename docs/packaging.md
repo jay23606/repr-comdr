@@ -82,6 +82,14 @@ Vlastní ROM vybírá hráč dialogem prohlížeče a zůstávají jen u něj.
 Lokálně vyzkoušet: `cd build/web && python3 -m http.server`, pak
 `http://localhost:8000`.
 
+## Vydání (release)
+
+1. Zvyš `version` v `Cargo.toml` a uprav `.github/release-notes.md`, pošli do `main`.
+2. `git tag v0.2.0 && git push origin v0.2.0` (tag musí odpovídat verzi).
+
+Workflow „Package“ pak sestaví všechny čtyři balíčky a vydá je na GitHubu
+v *Releases* i s kontrolními součty. Trvá to asi půl hodiny, nejdéle macOS.
+
 ## Ověřeno
 
 Linux a Windows balíčky postavené na Linuxu (Godot 4.8); Linux balíček po
